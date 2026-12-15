@@ -48,7 +48,8 @@
         "sram": { "location": [3.36, 3.78], "orientation": "FS" }
       },
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_256x16_c2_bm_bist.gds"],
-      "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_256x16_c2_bm_bist.lef"],
+      "//": "LEF: the PDK's, with the Metal4 OBS carved out of the VDD!/VDDARRAY! column gaps (tools/carve_sram_lef.py), else OpenROAD 26Q2 IR drop fails with PSM-0043/0069.",
+      "lef": ["dir::../macros/RM_IHPSG13_1P_256x16_c2_bm_bist.lef"],
       "lib": {
         "*_typ_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x16_c2_bm_bist_typ_1p20V_25C.lib"],
         "*_fast_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x16_c2_bm_bist_fast_1p32V_m55C.lib"],
