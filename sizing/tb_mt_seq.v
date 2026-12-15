@@ -63,7 +63,9 @@ module tb_mt_seq;
       chk(0, 0, 16'h0000); chk(0, 1, 16'd15); chk(0, 2, 16'h1234); chk(0, 3, 16'h0123);
       if (u.halt[0] !== 1'b1) begin $display("  FAIL T0 not halted"); errs = errs + 1; end
       if (both) begin
-        chk(1, 0, 16'h0077); chk(1, 1, 16'h0042); chk(1, 2, 16'h0042); chk(1, 3, 16'h7007);
+        chk(1, 0, 16'h0007); chk(1, 1, 16'h0070); chk(1, 2, 16'h0042); chk(1, 3, 16'h7007);
+        hw(6'h10, 8'h07); repeat (20) @(posedge clk);   // host debug read of T1 R3
+        if (u.dq !== 16'h7007) begin $display("  FAIL debug read = %h", u.dq); errs = errs + 1; end
         if (u.sig[0] !== 1'b0) begin $display("  FAIL sig0 not cleared by WAIT"); errs = errs + 1; end
         if (u.halt[1] !== 1'b1) begin $display("  FAIL T1 not halted"); errs = errs + 1; end
       end

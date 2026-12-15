@@ -74,9 +74,15 @@ module tt_um_asmit203_weave (
       .pin_we(pin_we), .pin_val(pin_val), .bank_we(bank_we), .bank_val(bank_val),
       .cfg_wr(scfg_wr), .cfg_tgt(scfg_t), .cfg_waddr(scfg_a), .cfg_wdata(scfg_d), .irq(sirq));
 
+  // SRAM inputs go through a fixed delay cell: the macro's hold requirement
+  // in the fast corner is larger than a flop -> pin path gives, and hold
+  // repair does not fix paths that end on macro pins (M3: 7 violations, -61 ps).
+  wire [28:0] im_d;
+  sram_dly #(.N(29)) u_imdly (.a({im_men, im_wen, im_ren, im_addr, im_din}), .x(im_d));
+
   RM_IHPSG13_1P_1024x16_c2_bm_bist imem (
-      .A_CLK(clk), .A_MEN(im_men), .A_WEN(im_wen), .A_REN(im_ren), .A_ADDR(im_addr),
-      .A_DIN(im_din), .A_DLY(1'b1), .A_DOUT(im_q), .A_BM(16'hFFFF),
+      .A_CLK(clk), .A_MEN(im_d[28]), .A_WEN(im_d[27]), .A_REN(im_d[26]), .A_ADDR(im_d[25:16]),
+      .A_DIN(im_d[15:0]), .A_DLY(1'b1), .A_DOUT(im_q), .A_BM(16'hFFFF),
       .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
       .A_BIST_ADDR(10'd0), .A_BIST_DIN(16'd0), .A_BIST_BM(16'd0));
 
@@ -146,9 +152,12 @@ module tt_um_asmit203_weave (
     if (pb_rd1) pb_hold <= pb_q;
   end
 
+  wire [43:0] pb_d;
+  sram_dly #(.N(44)) u_pbdly (.a({pb_men, pb_wen, pb_ren, pb_addr, pb_din}), .x(pb_d));
+
   RM_IHPSG13_1P_512x32_c2_bm_bist pbuf (
-      .A_CLK(clk), .A_MEN(pb_men), .A_WEN(pb_wen), .A_REN(pb_ren), .A_ADDR(pb_addr),
-      .A_DIN(pb_din), .A_DLY(1'b1), .A_DOUT(pb_q), .A_BM(32'hFFFFFFFF),
+      .A_CLK(clk), .A_MEN(pb_d[43]), .A_WEN(pb_d[42]), .A_REN(pb_d[41]), .A_ADDR(pb_d[40:32]),
+      .A_DIN(pb_d[31:0]), .A_DLY(1'b1), .A_DOUT(pb_q), .A_BM(32'hFFFFFFFF),
       .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
       .A_BIST_ADDR(9'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0));
 
@@ -191,4 +200,16 @@ module tt_um_asmit203_weave (
 
   wire _unused = &{ena, pop, 1'b0};
 
+endmodule
+
+// One delay cell per SRAM input pin (see the IMEM comment above).
+module sram_dly #(parameter N = 1) (input wire [N-1:0] a, output wire [N-1:0] x);
+`ifdef SIM
+  assign x = a;
+`else
+  genvar i;
+  generate for (i = 0; i < N; i = i + 1) begin : g
+    (* keep *) sg13cmos5l_dlygate4sd3_1 u (.A(a[i]), .X(x[i]));
+  end endgenerate
+`endif
 endmodule

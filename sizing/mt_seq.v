@@ -19,8 +19,10 @@
  *
  * Host bytes: 0x00 halt mask, 0x01 step mask, 0x02-0x04 shadow table (8x3),
  * 0x05 commit, 0x06-0x07 kit bind (6x2), 0x08-0x0D bases, 0x0E doorbell set,
+ * 0x10 register debug select {t[2:0], r[1:0]} (captured in a slot where no
+ * instruction is in S2, e.g. the halted thread's own slot),
  * 0x18-0x19 IMEM addr, 0x1A data lo, 0x1B data hi + queue write,
- * reads: 0x0E IRQ code, 0x0F signals, 0x20 + t PC, 0x28 + 4t + r R (xor-folded).
+ * reads: 0x0E IRQ code, 0x0F signals, 0x20 + t PC, 0x28 / 0x29 selected R lo / hi.
  */
 `default_nettype none
 
@@ -82,6 +84,8 @@ module mt_seq #(
   reg [3:0]     sig;
   reg [7:0]     irqc;
   reg [31:0]    tsc, tsl;
+  reg [4:0]     dsel;
+  reg [15:0]    dq;
 
   // ------------------------------------------------------------ contexts
   reg [8*T-1:0]  pc;       // architectural PC
@@ -141,7 +145,9 @@ module mt_seq #(
   wire [15:0] opb  = is_alui ? {8'd0, imm} : rb;
   wire        dosub = (is_alu && (fn == ALU_SUB || fn == ALU_CMP)) || (is_alui && f2 == ALUI_CMPI);
   wire [16:0] as   = dosub ? {1'b0, ra} - {1'b0, opb} : {1'b0, ra} + {1'b0, opb};
-  wire [31:0] rr   = {rb, rb} >> sham;
+  // one rotator for SHL / SHR / ROR: SHL n = rotate right by 16 - n, then mask
+  wire [4:0]  amt  = fn == ALU_SHL ? 5'd16 - {1'b0, sham} : {1'b0, sham};
+  wire [31:0] rr   = {rb, rb} >> amt;
   reg  [15:0] ar;
   reg         aw, arith;
   integer bi;
@@ -161,8 +167,8 @@ module mt_seq #(
       ALU_XOR:  ar = ra ^ rb;
       ALU_MOVR: ar = rb;
       ALU_NOT:  ar = ~rb;
-      ALU_SHL:  ar = rb << sham;
-      ALU_SHR:  ar = rb >> sham;
+      ALU_SHL:  ar = rr[15:0] & (16'hFFFF << sham);
+      ALU_SHR:  ar = rr[15:0] & (16'hFFFF >> sham);
       ALU_ROR:  ar = rr[15:0];
       ALU_REV:  begin ar = 16'd0; for (bi = 0; bi < 8; bi = bi + 1) ar[bi] = rb[7 - bi]; end
       ALU_TST:  begin ar = ra & rb; aw = 1'b0; end
@@ -263,7 +269,8 @@ module mt_seq #(
   end endgenerate
 
   wire [2:0]  t2m   = t2 % T;
-  wire [63:0] rf_t2 = rf[t2m*64 +: 64];
+  wire [2:0]  t2w   = v2 ? t2m : dsel[4:2];   // host debug read borrows empty S2 slots
+  wire [63:0] rf_t2 = rf[t2w*64 +: 64];
   wire        byp   = we && te == t2m;
   wire [63:0] win_n;
   genvar wi;
@@ -280,7 +287,7 @@ module mt_seq #(
       halt <= {T{1'b1}}; step <= {T{1'b0}}; db <= {T{1'b0}};
       tbl <= 24'o76543210; tbl_sh <= 24'd0; commit <= 1'b0;
       kit <= 16'd0; base <= {6*T{1'b0}}; h_pend <= 1'b0; cnt <= 3'd0;
-      sig <= 4'd0; irqc <= 8'd0; tsc <= 32'd0; tsl <= 32'd0;
+      sig <= 4'd0; irqc <= 8'd0; tsc <= 32'd0; tsl <= 32'd0; dsel <= 5'd0;
       v1 <= 1'b0; v2 <= 1'b0; v3 <= 1'b0; t1 <= 3'd0; t2 <= 3'd0; t3 <= 3'd0;
       p1 <= 8'd0; p2 <= 8'd0; p3 <= 8'd0; ir <= 16'd0;
       win <= 64'd0; kb3 <= 2'd0; cf3 <= 2'd0; db3 <= 1'b0;
@@ -303,6 +310,7 @@ module mt_seq #(
         6'h05: commit <= 1'b1;
         6'h06: kit[7:0] <= wdata;
         6'h07: kit[15:8] <= wdata;
+        6'h10: dsel <= wdata[4:0];
         6'h18: h_addr[7:0] <= wdata;
         6'h19: h_addr[9:8] <= wdata[1:0];
         6'h1A: h_lo <= wdata;
@@ -332,6 +340,7 @@ module mt_seq #(
       v3 <= v2 && !(redirect && t2 == t3);
       t3 <= t2; p3 <= p2; ir <= imem_q;
       win <= win_n;
+      if (!v2) dq <= rf_t2[dsel[1:0]*16 +: 16];
       kb3 <= kit[t2m*2 +: 2];
       cf3 <= (cf_w && te == t2m) ? cf_n : cf[t2m*2 +: 2];
       db3 <= db[t2m] & ~(clr && cidx == FL_HOST && te == t2m);
@@ -377,7 +386,6 @@ module mt_seq #(
 
   always @(posedge clk) begin
     if (raddr >= 6'h20 && raddr < 6'h20 + T) rdata <= pc[(raddr - 6'h20)*8 +: 8];
-    else if (raddr >= 6'h28 && raddr < 6'h28 + 4*T) rdata <= rf[(raddr - 6'h28)*16 +: 8] ^ rf[(raddr - 6'h28)*16 + 8 +: 8];
     else case (raddr)
       6'h00: rdata <= {{(8-T){1'b0}}, halt};
       6'h02: rdata <= tbl[7:0];
@@ -387,6 +395,8 @@ module mt_seq #(
       6'h07: rdata <= kit[15:8];
       6'h0E: rdata <= irqc;
       6'h0F: rdata <= {db[3:0], sig};
+      6'h28: rdata <= dq[7:0];
+      6'h29: rdata <= dq[15:8];
       default: rdata <= cf[7:0];
     endcase
   end

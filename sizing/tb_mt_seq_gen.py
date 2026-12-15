@@ -56,7 +56,9 @@ t1 = [
     ldi(1, 0x42),                                                  # 7
     enc("ALU", rd=2, rs=1, alufn=I.ALU_FNS["REV"]),                # 8 R2 = rev8(0x42) = 0x42
     enc("ALU", rd=3, rs=0, alufn=I.ALU_FNS["ROR"], sham=4),        # 9 R3 = ror(0x0077, 4) = 0x7007
-    sys_("HALT"),                                                  # 10
+    enc("ALU", rd=1, rs=3, alufn=I.ALU_FNS["SHL"], sham=4),        # 10 R1 = 0x7007 << 4 = 0x0070
+    enc("ALU", rd=0, rs=3, alufn=I.ALU_FNS["SHR"], sham=12),       # 11 R0 = 0x7007 >> 12 = 0x0007
+    sys_("HALT"),                                                  # 12
 ]
 for i, w in enumerate(t0):
     prog[i] = w
