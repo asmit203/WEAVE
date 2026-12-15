@@ -127,7 +127,7 @@ written from the spec by a different author/session than the YAML, cited by spec
 | 58 | HDLC / SDLC (flags, 0-bit stuffing, CRC-16/X.25) | D | T S SR F M CRC ST | 2 PP | â€“ | up to 4 Mbps | own model |
 | 59 | USB 1.1 low-speed (NRZI, stuffing, CRC5/16, SYNC/EOP) | D | T E S BC SR F M CRC NZ ST DP RR | 2 DP | 1.5k pull, series R | 1.5 Mbps | sigrok `usb_signalling`/`usb_packet` |
 | 60 | USB Power Delivery BMC (4b5b, CRC-32) | D | T S BP LUT SR F M CRC | 1-2 | CC transceiver | 300 kbps | sigrok `usb_power_delivery` |
-| 61 | 10BASE-T (Manchester, NLP, CRC-32) | D | T E S BP SR F M CRC | 2-4 | magnetics + oscillator | 10 Mbps | own model + Wireshark pcap |
+| 61 | 10BASE-T (Manchester, NLP, CRC-32) | D | T E S BP SR F M CRC + **packet buffer** | 2-4 | magnetics + oscillator | 10 Mbps | own model + Wireshark pcap |
 | 62 | MIL-STD-1553B (Manchester II, 3-bit sync) | F | T S BP SR F M CRC(parity) | 2-3 | 1553 xcvr | 1 Mbps | own model |
 | 63 | ARINC 429 (bipolar RZ, label, parity) | D | T PC SR F CRC(parity) BRZ | 2 BRZ | line driver | 12.5k / 100k | own model |
 | 64 | S/PDIF (biphase-mark, B/M/W preambles) | D | T S BP SR F M | 1 PP | optical or coax driver | 48 kHz frames | sigrok `spdif` |
@@ -166,6 +166,14 @@ written from the spec by a different author/session than the YAML, cited by spec
 - Frequency/period counter
 - Logic-analyser capture (sniffer mode)
 - Clock generator
+
+## M2 sizing recount (2026-12-15)
+
+The M2 cuts (2 lanes, a pool of 1, no config bank B, 2-deep lane FIFOs) were checked one by one in
+`docs/architecture.md` §5. **69 core protocols stay reachable; #61 10BASE-T also needs the
+512x32 packet-buffer SRAM (decision D4), which makes 70.** The host link (~4.5 Mbit/s) caps the
+*sustained* rate of HUB75 (#70), ARM SWO (#67) and 3 Mbaud UART (#1): they still count, at the
+rates the CI tests use.
 
 ## Block coverage check
 

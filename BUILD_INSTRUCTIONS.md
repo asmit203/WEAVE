@@ -127,6 +127,8 @@ Single port goes from 64x16 to 8192x32; dual port (2P) goes up to 1024x32. **Lis
 
 ## 4. Architecture: hybrid configurable datapath + sequencer
 
+> **M2 sizing (2026-12-15) changed the counts below: 2 lanes, a pool of 1 (+ 2 fault injectors), no config bank B, 2-deep lane FIFOs, a 512x32 packet-buffer SRAM, gated config flops.** `docs/architecture.md` has the numbers and wins wherever it differs from this section.
+
 Working name: **WEAVE**. A config table wires reusable bit-level blocks into a per-protocol datapath,
 and a tiny sequencer program per lane decides *when* the blocks act.
 
@@ -402,18 +404,17 @@ Style: Verilog-2005/SV subset that yosys + iverilog + verilator all accept, `` `
 
 ## 8. Toolchain / environment
 
-- Local Windows machine with the **IIC-OSIC-TOOLS** container (MCP `iic-osic-tools`). Container `/foss/designs` = host `D:\silicon\design\eda\designs`; the repo is copied to `/foss/designs/asmit/weave` for runs. The container ships LibreLane 3.0.3, which is **too old** for CMOS5L. The `ttihp27a` action pins **`librelane==3.1.0rc1`** (checked 2026-12-14 in tt-gds-action action.yml), so use the venv at `/foss/designs/asmit/ttsetup/venv`.
-- Local hardening (TT guide, https://tinytapeout.com/guides/local-hardening/):
-  ```
-  git clone https://github.com/TinyTapeout/tt-support-tools tt
-  export PDK_ROOT=<parent dir> PDK=ihp-sg13cmos5l LIBRELANE_TAG=3.1.0rc1
-  pip install -r tt/requirements.txt librelane==$LIBRELANE_TAG
-  ./tt/tt_tool.py --pdk $PDK --create-user-config
-  ./tt/tt_tool.py --pdk $PDK --harden
-  ./tt/tt_tool.py --pdk $PDK --print-warnings
-  ```
+- Local Windows machine with the **IIC-OSIC-TOOLS** containers (MCP `iic-osic-tools`). Container `/foss/designs` = host `D:\silicon\design\eda\designs`; the repo is copied to `/foss/designs/asmit/weave` for runs. Two containers share that mount: `iic-osic-tools_xvnc` (2026.05, LibreLane 3.0.3: too old for CMOS5L) and `iic-osic-tools_2612` (2026.12). Use the 2026.12 one for Python tooling.
+- **Local hardening = CI, bit for bit** (M2, 2026-12-15: the 2-lane sizing proxy gave the same synthesis area to 0.01 ตmฒ as CI). It copies what `tt-gds-action@ttihp27a` does:
+  - LibreLane **3.1.0rc1 in its own Docker image** `ghcr.io/librelane/librelane:3.1.0rc1` (8.3 GB, pulled on the host). CI runs LibreLane `--dockerized`, so the tool versions come from that image, not from IIC-OSIC-TOOLS.
+  - IHP PDK from **ciel at commit `e73adb4045731ddec21634146d536380057f6a26`** (the CI commit), in `/foss/designs/.ttlocal/pdk`.
+  - tt-support-tools for `--create-user-config`, in a venv at `/foss/designs/.ttlocal/venv` (`unset PYTHONPATH` first, or the container's system pip breaks the venv).
+  - One-time setup: `tools/setup_local_harden.sh` (in the 2026.12 container, ~8 min) + `docker pull ghcr.io/librelane/librelane:3.1.0rc1` (host).
+  - Run: copy the project to `/foss/designs/<dir>` with tt-support-tools in `<dir>/tt`, then `tools/harden_local.sh <dir>` from Git Bash on the host. Results in `<dir>/runs/wokwi`.
+  - Two hardens run in parallel fine on this machine (32 cores, 31 GB).
+  - Quicker but not CI-exact: `/foss/designs/asmit/ttsetup/harden_local.sh` inside the 2026.12 container (its own LibreLane 3.1.0.dev8 + `/foss/tools/openroad-librelane`, ~5 min). Use it to iterate; confirm results with the CI-exact path.
   GL test: copy `runs/wokwi/final/nl/$TOP.nl.v` to `test/gate_level_netlist.v`, then run `make -B GATES=yes`.
-- GitHub Actions is the source of truth for submission. Push often and watch the gds/precheck run time (6-hour limit).
+- Iterate locally; push to GitHub Actions for milestones and the submission (precheck and the official GDS still come from CI). Watch the gds/precheck run time (6-hour limit).
 
 ---
 
@@ -481,8 +482,8 @@ overlaps marked โ are what make the plan fit.
 4. Whether the template's `PDN_*` names and the SRAM example's `FP_PDN_*` names both work in that version.
 5. How the demo-board MicroPython SDK accesses the project pins and clock (for the host loader).
 6. The final submission form URL (blog page, January).
-7. M2 area numbers: cells per lane, per Group C block, and for the config table + muxes. These decide lane count (4 is the target) and pool size (2 of each is the target).
-8. Area of the pulse codec and the biphase family block; whether the NRZI and LUT blocks earn their area (see the block coverage check in `PROTOCOLS.md`).
+7. ~~M2 area numbers~~ Done: `docs/architecture.md` ง3-ง4 (2 lanes, pool of 1 + 2 fault injectors).
+8. ~~Pulse codec / biphase area~~ Done: 9.0k / 2.4k ตmฒ. NRZI is 0.4k ตmฒ (kept). The LUT is kept forward-only (18k ตmฒ, the reverse CAM was cut).
 9. Which sigrok decoders exist in the installed libsigrokdecode (`sigrok-cli -L`); fix the Oracle column in `PROTOCOLS.md`.
 10. Pin counts for the parallel protocols (HUB75 needs 13 outputs) against the final pin plan in ยง4.9.
 

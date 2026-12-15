@@ -10,9 +10,12 @@ WEAVE has four parts:
 - a target of 60+ protocols, all expressed as firmware;
 - a hardware fault injector, which can corrupt any of those protocols on purpose.
 
-Status: **M1** (datapath proof): host SPI bridge, one lane running UART TX/RX built from generic
-blocks (baud, edge, sampler, bit counter, shift register, FIFO), SRAM reachable through the bridge.
-See [docs/info.md](docs/info.md) for the register map.
+Status: **M2** (sizing): the silicon in this repo is still the M1 datapath proof (host SPI bridge,
+one lane running UART TX/RX built from generic blocks). M2 added every pool block (CRC, NRZI,
+stuffer, biphase family, pulse codec, symbol LUT, fault injector, pattern matcher) with unit
+tests, and fixed the architecture from hardened proxies: 2 lanes, a pool of 1 + 2 fault
+injectors, a packet-buffer SRAM. See [docs/architecture.md](docs/architecture.md) and
+[docs/info.md](docs/info.md) (register map).
 
 - Build plan: [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md)
 - Protocol catalogue: [PROTOCOLS.md](PROTOCOLS.md)

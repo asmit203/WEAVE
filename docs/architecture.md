@@ -1,0 +1,120 @@
+# WEAVE architecture decisions (M2 sizing)
+
+This file records what M2 measured and what it decided. `BUILD_INSTRUCTIONS.md` §4 is the
+design intent; where they differ, this file wins and §4 gets a pointer here.
+
+## 1. Decisions
+
+| # | Question | Decision | Why (numbers in §3-§4) |
+|---|---|---|---|
+| D1 | Lane count | **2** | Hardened proxies (CI-exact, �4): 2 lanes = 38.6% utilization, 0 DRC, 87 MHz worst corner. 3 lanes route but at 53.8% with a -10 ps hold violation and 66.6 MHz: no room left for the M3 extras (response rules, timestamp, trigger, chaining, debug port). 4 lanes cannot fit (49% before LibreLane's 1.3x synthesis factor). Protocol count does not depend on lanes |
+| D2 | Pool | **2 copies** of CRC, pulse codec, fault injector, biphase, stuffer, NRZI; **1** symbol LUT | Two lanes can each run a CRC / pulse / attack protocol at once; USB LS uses both CRCs (CRC5 + CRC16) with no bank switch. A pool copy is ~60k µm², mostly config |
+| D3 | IMEM | `RM_IHPSG13_1P_256x16_c2_bm_bist`, one per lane (4 slots x 64 words) | 28.1k µm² of macro vs ~200k µm² as flops; the macro is already proven in M0/M1 (IR drop, LVS, carved LEF) |
+| D4 | Deep FIFO SRAM | **Yes: one `RM_IHPSG13_1P_512x32_c2_bm_bist` (2 KB) shared packet buffer**, movable TX/RX split per lane. Hard gate in M3: final utilization <= 45%, else drop it | Costs 79.7k �m� of macro area but only ~4k �m� of logic. Brings back 10BASE-T (a full 1518-byte frame fits), long USB / HUB75 frames, and gives sniffer mode a capture buffer. The 2-lane floorplan has the bottom-edge room (2 x 237 + 417 �m of 1724) |
+| D5 | Lane FIFOs | 2 x 32 TX + 2 x 32 RX, flops | Depth 4 costs +10.6k µm² per lane and buys nothing: the host link (SPI <= clk/8, ~4.5 Mbit/s payload) is the bottleneck, not the FIFO |
+| D6 | Config storage | Flops, **one clock-gate cell per byte** (`cfg_store.v`), no reset | 52 µm²/bit instead of 69 (write-enable mux) or 82 (with reset): -25% on ~2700 config bits |
+| D7 | Config banks | Bank B only for the 80-bit **route word** per lane (source selects + coder enables), not all parameters | Doubling every parameter cost +40k µm² per lane. Mid-packet switches (USB SYNC -> data, CAN arbitration -> data) change wiring, not dividers or polynomials. The sequencer's `CFG` writes cover the rest |
+| D8 | Source mux width | 8 candidates (3-bit select), 24 muxes per lane, registered | 24 x 3 = 72 select bits; 3.5k µm² per lane. 16 candidates would double select bits for little reach |
+| D9 | Symbol LUT | Forward lookup only; decode = lookup in an inverse table (bit 7 = illegal code) | The reverse CAM search cost 28k µm²; the inverse table costs nothing and covers 4b5b, GCR, 4b/6b |
+| D10 | Pulse codec | 16 segments x {last, level, 8-bit duration}; RX widths and thresholds 10-bit | 8-bit durations with the tick from a lane timer cover WS2812 (1 tick = 1 clk), NEC IR (1 tick = 562.5 µs unit), 1-Wire, SENT. -44 config bits per copy |
+| D11 | Shift register | No per-register right-align barrel; one barrel per lane at the RX FIFO input | 7.8k -> 5.1k µm² per shift register |
+| D12 | Hold fixing | Keep LibreLane's repair, margins 0.05 ns (placement) / 0.02 ns (routing); M3 adds a custom SDC with a smaller post-CTS hold uncertainty | 1,909 hold buffers on the 2-lane proxy (~2.5% utilization) even at the lower margins. Main source: the IHP SRAM pins (-0.8 ns hold) and the generic SDC's 0.25 ns uncertainty, applied on top of propagated clocks |
+| D13 | Floorplan | IMEM macros on the bottom edge, x = 3.36 + k x 44.96 µm (on the PDN stripe pitch), FS orientation, spread evenly; logic above | The die is 1724 x 711 µm; every macro is on the Metal4 stripe grid, so ExtendPowerStripes powers it with no new PDN code |
+
+## 2. Platform facts used
+
+| Fact | Value | Source |
+|---|---|---|
+| Die (8x4 tiles, ttihp27a) | 1724.16 x 710.64 µm, core 1,208,173 µm² | M0 floorplan log |
+| Routing layers | Metal1-Metal4 (0.48/0.42 µm pitch) + TopMetal1 (3.28 µm, PDN) | `sg13cmos5l_tech.lef` |
+| Flop | `dfrbpq_1` 49.0 µm² (all flops have async reset) | typ 1.20 V lib |
+| Clock gate | `lgcp_1` 27.2 µm² | typ lib |
+| Latch | `dlhq_1` 30.8 µm² (not used: STA/hold risk) | typ lib |
+| SRAM 256x16 / 512x32 / 1024x16 | 28.1k / 79.7k / 79.7k µm² | PDK LEFs |
+| Utilization ceiling (planning) | 40% of the core outside macros | 4 routing layers only; M0/M1 ran at 2.6% / 8.8% |
+
+## 3. Measured block areas
+
+Yosys 0.65 + ABC, `sg13cmos5l_stdcell_typ_1p20V_25C`, each block alone with its config as ports
+(`sizing/size.sh`). Logic only: config storage is counted in §4.
+
+| Block | Area µm² | Notes |
+|---|---|---|
+| Baud/timer (16.8 frac, 24-bit) | 3,806 | |
+| Edge detector | 147 | |
+| Sampler | 287 | |
+| Bit counter | 751 | |
+| Shift register (with barrel) | 7,766 | 5,074 without (D11) |
+| FIFO 8 x 32 / 4 x 32 / 2 x 32 | 21,292 / 10,598 / 5,387 | |
+| Pattern matcher (32-bit) | 3,112 | |
+| CRC (any poly <= 32) | 9,741 | |
+| NRZI | 367 | |
+| Bit stuffer | 996 | |
+| Biphase family (4 modes, violations) | 2,362 | |
+| Pulse codec (12-bit version) | 8,976 | |
+| Symbol LUT with reverse CAM | 28,084 | 18,149 forward-only with gated config (D9) |
+| Fault injector | 6,161 | |
+| Sequencer proxy (§4.5 parts at real widths) | 23,427 | M3 target ~15k |
+| Host SPI bridge | 8,031 | |
+| Config, 256 bits: 2 banks / 1 bank / no reset / write-only | 62,233 / 22,473 / 21,098 / 17,618 | gated: 52/bit (D6) |
+| 32 source muxes (8:1, registered) | 4,587 | |
+| Pin router (4 lanes, 19 pins, sync + filter) | 15,028 | |
+
+## 4. Whole-chip proxy
+
+`sizing/size_top.v` wires L proxy lanes (`size_lane.v`: every per-lane block, sequencer proxy,
+config table, source muxes, IMEM macro) + 2 pool copies (`size_pool.v`) + router + the real host
+bridge. All of it is observable from the host, so nothing is trimmed. It is not functional RTL.
+
+| | 3 lanes | 4 lanes |
+|---|---|---|
+| Std-cell area after synthesis (gated config, D5-D11) | 440,213 µm² | 534,353 µm² |
+| Flops / clock gates | 4,731 / 303 | 5,665 / 347 |
+| Core outside IMEM macros | 1,123,800 µm² | 1,095,700 µm² |
+| Synthesis utilization | 39% | 49% |
+
+| **Hardened (LibreLane 3.1.0rc1, CI-exact)** | **3 lanes** | **2 lanes** |
+| LibreLane synthesis area | 471,082 �m� | 335,876 �m� |
+| Utilization placed / final (with hold buffers) | 47.1% / 53.8% | 33.3% / 38.6% |
+| Hold buffers | 2,369 | 1,909 |
+| Routing use Metal2 / Metal3 / Metal4 | 51% / 64% / 6% | 33% / 38% / 5% |
+| Detailed-route DRC, LVS, antenna | 0, clean, 0 | 0, clean, 0 |
+| Hold / setup worst slack | **-0.010 ns** (1 path) / 1.59 ns | +0.026 ns / 5.14 ns |
+| Worst-corner Fmax (needed: 60 MHz) | 66.6 MHz | 87.3 MHz |
+| Worst IR drop | 0.06% | 0.05% |
+
+These two rows use the slimmer proxies (1 pool + 2nd fault injector, no bank B, depth-2 FIFOs,
+lean sequencer; synthesis 361k / 276k �m� in `size.sh`). A first CI run of the fatter 3-lane +
+2-pool proxy (572k �m� LibreLane synthesis, 64% after 2,992 hold buffers) failed in detailed
+routing (Metal3 at 95%).
+
+Per lane ~95k µm² (sequencer 23k, glue 21k, config 19k, FIFOs 11k, shift 10k, timers 7k);
+per pool copy ~60k µm² (+18k with the LUT), about half of it config.
+
+## 5. Protocol recount after the cuts
+
+Every M2 cut checked against `PROTOCOLS.md` (70 core):
+
+| Cut | Protocols that use it | Effect | Lost |
+|---|---|---|---|
+| One pool copy (1 CRC, 1 pulse codec, 1 biphase, 1 stuffer, 1 NRZI) | All CRC / pulse / line-code protocols | Each protocol needs at most one of each per lane. USB LS needs CRC5 and CRC16 but never in the same packet: the sequencer rewrites the CRC config (<= 9 `CFG` writes) between token and data packets. Only limits *simultaneous* protocols, which is not counted | 0 |
+| No config bank B | CAN FD bit-rate switch (stretch S1), USB SYNC -> data | The sequencer writes the 1-3 changed bytes with `CFG` at a fixed point in the bit (deterministic, a few cycles). S1 stays a stretch item | 0 |
+| No deep-FIFO SRAM, lane FIFOs 2 x 32 | 10BASE-T (#61) | 10 Mbit/s each way, frames >= 64 bytes, but the host link carries ~4.5 Mbit/s and the lane holds 3 words. Not reachable without a packet buffer | **1** (#61) |
+| | HUB75 (#70), ARM SWO (#67), UART at 3 Mbaud (#1) | Sustained rate capped by the host link: HUB75 runs with a slower refresh, SWO target lowered to <= 4 Mbit/s, UART 3 Mbaud in bursts. Protocols still count (the speed column is a target, not a counting rule) | 0 |
+| Pulse codec 8-bit durations | WS2812, DShot, NEC/SIRC, 1-Wire, SENT, ARINC 429, CEC, Joybus, J1850, IRIG-B, Wiegand, IrDA | All fit with the tick from a lane timer: e.g. 1-Wire 2 �s tick (reset 240), CEC 50 �s, IRIG-B 100 �s, NEC 562.5 �s unit, WS2812 / DShot 1 clk, J1850 VPW 1 �s (SOF 200) | 0 |
+| LUT forward-only | USB PD 4b5b, DShot GCR | Decoding uses an inverse table (32 entries cover every 5-bit code) | 0 |
+| Lane count (2) | Bridge demo (lane chaining), sniff-while-drive | Protocol count does not depend on lanes: every protocol runs in one lane | 0 |
+
+**Result: 69 core protocols reachable without the packet buffer, 70 with it (D4). Target >= 60: met with 9-10 spare.**
+
+## 6. Risks carried into M3
+
+1. **Hold buffers.** 1,909 on the 2-lane proxy even with margins 0.05/0.02 ns (2,992 on the
+   3-lane at 0.1/0.05), ~1 per 1.6 flops, from the SRAM pins (-0.8 ns) and the 0.25 ns hold
+   uncertainty of the generic SDC. M3: custom SDC with a smaller hold uncertainty after CTS,
+   and register the SRAM inputs on the falling edge or add a fixed delay cell.
+2. **Synthesis factor.** LibreLane's synthesis is 1.22-1.30x the area of the plain Yosys+ABC
+   flow in `sizing/size.sh`. Use `tools/harden_local.sh` (CI-exact) for real numbers.
+3. **Sequencer area.** The proxy is 23k �m�. The real one must land at or below it.
+4. **Host link bandwidth** (~4.5 Mbit/s) is now the limit for fast streaming protocols; a burst
+   push command (fixed-address stream into TXDATA) is worth adding to the bridge in M3.

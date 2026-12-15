@@ -17,3 +17,6 @@ test/gate_level_netlist.v
 reference/
 COMPETITORS.md
 tt/
+test/blocks/sim_build
+test/blocks/__pycache__/
+test/blocks/*.xml

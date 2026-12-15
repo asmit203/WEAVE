@@ -31,6 +31,9 @@ jobs:
           # make will return success even if the tests fail, so check results.xml for failed tests
           python -m cocotb_tools.check_results results.xml
 
+      - name: Block unit tests
+        run: python test/blocks/run_blocks.py
+
       - name: Test Summary
         uses: test-summary/action@v2.6
         with:
