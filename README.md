@@ -10,8 +10,9 @@ WEAVE has four parts:
 - a target of 60+ protocols, all expressed as firmware;
 - a hardware fault injector, which can corrupt any of those protocols on purpose.
 
-Status: **M0** (template + IHP SRAM macro bring-up). The design is the SRAM demo from
-[ttihp-cmos5l-sram-example](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example) and will be replaced in M1.
+Status: **M1** (datapath proof): host SPI bridge, one lane running UART TX/RX built from generic
+blocks (baud, edge, sampler, bit counter, shift register, FIFO), SRAM reachable through the bridge.
+See [docs/info.md](docs/info.md) for the register map.
 
 - Build plan: [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md)
 - Protocol catalogue: [PROTOCOLS.md](PROTOCOLS.md)

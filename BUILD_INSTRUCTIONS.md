@@ -310,7 +310,7 @@ Every cut has to be checked against `PROTOCOLS.md`: recount which protocols are 
 
 ### 4.9 Clock and pin plan (draft; update the `info.yaml` pinout to match)
 - Clock target: **60 MHz** (matches the demo board). Set `CLOCK_PERIOD` to 16.6 ns; fall back to 50 MHz / 20 ns.
-- Host bridge (4 pins): `ui_in[7]`=HOST_CS_N, `ui_in[6]`=HOST_SCK, `ui_in[5]`=HOST_MOSI, `uo_out[7]`=HOST_MISO. The host bridge oversamples SCK with clk (host SCK ≤ clk/4).
+- Host bridge (4 pins): `ui_in[7]`=HOST_CS_N, `ui_in[6]`=HOST_SCK, `ui_in[5]`=HOST_MOSI, `uo_out[7]`=HOST_MISO. The host bridge oversamples SCK with clk through 2-flop synchronisers and changes MISO right after the detected rising edge, so host SCK ≤ clk/8 (7.5 MHz at 60 MHz; clk/4 leaves no MISO setup margin). SPI mode 0. Frame: cmd (0x02 write / 0x03 read with auto-increment, 0x0A / 0x0B fixed address), addr hi, addr lo, [read: 1 dummy byte], data. A read byte is popped only once the host starts clocking the next byte.
 - Optional `uo_out[6]`=IRQ to host.
 - Protocol pins for the router: `ui_in[4:0]` (in), `uo_out[5:0]` (out), `uio[7:0]` (bidir / open-drain / diff pair).
 - Keep TT's recommended Pmod pinouts reachable through the router (https://tinytapeout.com/specs/pinouts/):
