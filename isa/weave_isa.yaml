@@ -1,0 +1,227 @@
+# WEAVE sequencer ISA: single source of truth (frozen at M3, D19).
+#
+# tools/gen_isa.py turns this file into
+#   src/weave_isa.vh   (Verilog localparams, `include'd by the sequencer and kits)
+#   isa/weave_isa.py   (tables for the assembler and the Python model)
+# `python tools/gen_isa.py --check` fails when a generated file drifts (CI).
+#
+# Machine model (architecture.md D14-D16):
+#   - 16-bit instruction words, one IMEM (1024x16) shared by up to 6 threads.
+#   - Each thread: 8-bit PC (a 256-word window at base*16), R0..R3 (16 bit),
+#     32 flags, bound to one protocol kit (its actions and events).
+#   - Every instruction issues in one slot of the 8-entry slot table.
+#     Branch cost: predicted pc+1. A taken branch / repeating WAIT kills the
+#     thread's own fetches still in flight, so it costs 0 extra slots when the
+#     thread's slots are >= 3 cycles apart, else up to 2 slots.
+#   - No per-instruction [delay] field: issue rate depends on the slot table, so
+#     bit timing comes from kit timers + WAIT. Instruction counts never set timing.
+#   - Registers have no reset: programs initialise them (LDI) before use.
+
+version: 1
+word_bits: 16
+pc_bits: 8
+regs: 4
+
+# ---------------------------------------------------------------- fields
+# Bit ranges are [hi, lo], inclusive.
+fields:
+  op:    [15, 12]
+  sub:   [11, 8]    # SYS sub-opcode
+  rd:    [11, 10]   # destination / operand register
+  rs:    [9, 8]     # source register
+  imm8:  [7, 0]
+  addr8: [7, 0]     # absolute jump target in the thread window
+  rel7:  [11, 5]    # signed PC-relative offset (JF / JNF), target = pc + 1 + rel7
+  flag:  [4, 0]     # flag index (0..31)
+  flagb: [9, 5]     # second flag of WAIT
+  wclr:  [10, 10]   # WAIT: clear the flag that fired (sticky flags only)
+  wpol:  [11, 11]   # WAIT: 1 = wait for set, 0 = wait for clear
+  agrp:  [11, 10]   # ACT group
+  amask: [9, 0]     # ACT mask: bit i = action agrp*10 + i
+  jcond: [9, 8]     # JMP condition
+  jtw:   [9, 8]     # JTAB table size code
+  ldm:   [9, 8]     # LDI mode
+  alufn: [7, 4]     # ALU function
+  sham:  [3, 0]     # ALU shift amount
+  aluif: [9, 8]     # ALUI function
+  mdir:  [9, 9]     # MOV: 0 = kit -> Rd, 1 = Rd -> kit
+  mport: [8, 5]     # MOV port
+  ctgt:  [9, 8]     # CFG target block
+  pmask: [11, 8]    # SETP: pins to change
+  poe:   [7, 4]     # SETP: output enables
+  pout:  [3, 0]     # SETP: output levels
+
+# ---------------------------------------------------------------- opcodes
+opcodes:
+  - {name: SYS,  op: 0x0, fmt: "sub imm8",       doc: "System group, see sys"}
+  - {name: ACT,  op: 0x1, fmt: "agrp amask",     doc: "Pulse every action in the mask (same edge, up to 10)"}
+  - {name: WAIT, op: 0x2, fmt: "wpol wclr flagb flag", doc: "Repeat until flag or flagb matches wpol; WAIT f == WAIT f, f. Timeout = flagb from a timer"}
+  - {name: JMP,  op: 0x3, fmt: "rd jcond addr8", doc: "Jump to addr8 if jcond holds on Rd"}
+  - {name: JF,   op: 0x4, fmt: "rel7 flag",      doc: "Jump pc+1+rel7 if flag set (does not clear)"}
+  - {name: JNF,  op: 0x5, fmt: "rel7 flag",      doc: "Jump pc+1+rel7 if flag clear"}
+  - {name: JTAB, op: 0x6, fmt: "rd jtw addr8",   doc: "Jump to addr8 + (Rd & (2^size - 1)), size from jtw"}
+  - {name: LDI,  op: 0x7, fmt: "rd ldm imm8",    doc: "Load immediate, see ldi_modes"}
+  - {name: ALUI, op: 0x8, fmt: "rd aluif imm8",  doc: "Rd = Rd fn zext(imm8), see alui_fns; sets eq/lt (see flags)"}
+  - {name: ALU,  op: 0x9, fmt: "rd rs alufn sham", doc: "Rd = Rd fn Rs, see alu_fns; sets eq/lt (see flags)"}
+  - {name: MOV,  op: 0xA, fmt: "rd mdir mport",  doc: "Move between Rd (or Rd+1:Rd for 32-bit ports) and a kit port"}
+  - {name: CFG,  op: 0xB, fmt: "rd ctgt imm8",   doc: "Write Rd[7:0] to config byte imm8 of the target owned by this thread's kit"}
+  - {name: SETP, op: 0xC, fmt: "pmask poe pout", doc: "Set the kit's sequencer-driven pins (route source 'seq pin')"}
+  - {name: RSVD_D, op: 0xD, fmt: "", doc: "Reserved: executes as NOP"}
+  - {name: RSVD_E, op: 0xE, fmt: "", doc: "Reserved: executes as NOP"}
+  - {name: RSVD_F, op: 0xF, fmt: "", doc: "Reserved: executes as HALT (catches erased / uninitialised IMEM)"}
+
+sys:
+  - {name: NOP,    sub: 0x0, doc: "0x0000"}
+  - {name: HALT,   sub: 0x1, doc: "Set this thread's halt bit; PC stays"}
+  - {name: IRQ,    sub: 0x2, doc: "Raise the host IRQ with code imm8 (latched per thread)"}
+  - {name: SIG,    sub: 0x3, doc: "Set shared signal flag imm8[1:0] (flags 24-27)"}
+  - {name: CLRF,   sub: 0x4, doc: "Clear sticky flag imm8[4:0]"}
+  - {name: BANK,   sub: 0x5, doc: "Select route bank imm8[0] of this thread's kit (D7)"}
+  - {name: TSLAT,  sub: 0x6, doc: "Latch the 32-bit timestamp (read with MOV ts_lo / ts_hi)"}
+  - {name: WDOG,   sub: 0x7, doc: "Kick this thread's watchdog (same as ACT wdog_kick)"}
+
+jmp_conds:
+  - {name: ALWAYS, code: 0}
+  - {name: Z,      code: 1, doc: "Rd == 0"}
+  - {name: NZ,     code: 2, doc: "Rd != 0"}
+  - {name: DJNZ,   code: 3, doc: "Rd = Rd - 1; jump if the new Rd != 0"}
+
+jtab_sizes:     # jtw -> entries
+  - {code: 0, entries: 2}
+  - {code: 1, entries: 4}
+  - {code: 2, entries: 16}
+  - {code: 3, entries: 256}
+
+ldi_modes:
+  - {name: LO,  code: 0, doc: "Rd = zext(imm8)"}
+  - {name: HI,  code: 1, doc: "Rd[15:8] = imm8, Rd[7:0] kept"}
+  - {name: SX,  code: 2, doc: "Rd = sext(imm8)"}
+  - {name: ONES, code: 3, doc: "Rd = {imm8, 8'hFF}"}
+
+alui_fns:
+  - {name: ADDI, code: 0}
+  - {name: ANDI, code: 1}
+  - {name: ORI,  code: 2}
+  - {name: CMPI, code: 3, doc: "Flags only: eq = Rd == imm, lt = Rd < imm (unsigned)"}
+
+alu_fns:
+  - {name: ADD,  code: 0x0}
+  - {name: SUB,  code: 0x1}
+  - {name: AND,  code: 0x2}
+  - {name: OR,   code: 0x3}
+  - {name: XOR,  code: 0x4}
+  - {name: MOVR, code: 0x5, doc: "Rd = Rs"}
+  - {name: NOT,  code: 0x6, doc: "Rd = ~Rs"}
+  - {name: CMP,  code: 0x7, doc: "Flags only: eq = Rd == Rs, lt = Rd < Rs (unsigned)"}
+  - {name: SHL,  code: 0x8, doc: "Rd = Rs << sham"}
+  - {name: SHR,  code: 0x9, doc: "Rd = Rs >> sham"}
+  - {name: ROR,  code: 0xA, doc: "Rd = Rs rotated right by sham"}
+  - {name: REV,  code: 0xB, doc: "Rd = bit-reverse of Rs[7:0] (LSB/MSB-first byte swap)"}
+  - {name: TST,  code: 0xC, doc: "Flags only: eq = (Rd & Rs) == 0"}
+  # 0xD-0xF reserved (NOP, no write)
+
+# ---------------------------------------------------------------- MOV ports
+# Reads (mdir 0) write Rd. 32-bit reads put the low half in Rd only; use the
+# _hi port for the high half. Writes (mdir 1) marked wide take {Rd+1, Rd}
+# (Rd must be even).
+mov_read:
+  - {name: rx_lo,   port: 0, doc: "RX FIFO head [15:0] (peek)"}
+  - {name: rx_hi,   port: 1, doc: "RX FIFO head [31:16] (peek)"}
+  - {name: rx_pop,  port: 2, doc: "RX FIFO head [15:0], then pop"}
+  - {name: sh_lo,   port: 3, doc: "Shift register aligned [15:0]"}
+  - {name: sh_hi,   port: 4, doc: "Shift register aligned [31:16]"}
+  - {name: bcnt,    port: 5, doc: "Bit counter"}
+  - {name: pool_lo, port: 6, doc: "Owned pool unit result [15:0] (CRC, pulse width, LUT)"}
+  - {name: pool_hi, port: 7, doc: "Owned pool unit result [31:16]"}
+  - {name: ts_lo,   port: 8, doc: "Latched timestamp [15:0]"}
+  - {name: ts_hi,   port: 9, doc: "Latched timestamp [31:16]"}
+  - {name: pins,    port: 10, doc: "{fifo levels, 4 synchronised kit pins}"}
+  - {name: x_lo,    port: 11, doc: "Owned extras-pool shift register [15:0]"}
+  # 12-15 reserved (read 0)
+mov_write:
+  - {name: tx_push, port: 0, wide: true,  doc: "Push {Rd+1, Rd} into the TX FIFO"}
+  - {name: sh_load, port: 1, wide: true,  doc: "Load the shift register"}
+  - {name: rx_push, port: 2, wide: true,  doc: "Push into the RX FIFO (loopback, sniff tagging)"}
+  - {name: pool_in, port: 3, wide: false, doc: "Data into the owned pool unit (LUT index, pulse symbol)"}
+  - {name: x_load,  port: 4, wide: false, doc: "Load the owned extras-pool shift register"}
+  - {name: pb_push, port: 5, wide: true,  doc: "Push into the packet buffer (if this kit owns it)"}
+  # 6-15 reserved (no effect)
+
+cfg_targets:
+  - {name: KIT,   code: 0}
+  - {name: POOL,  code: 1}
+  - {name: XPOOL, code: 2}
+  - {name: ROUTE, code: 3}
+
+# ---------------------------------------------------------------- flags
+# 32 per thread. Sticky flags set on an event and stay set until WAIT (wclr)
+# or CLRF clears them. Live flags follow a level; clearing them does nothing.
+flags:
+  - {name: tick,      idx: 0,  kind: sticky, doc: "Kit timer tick"}
+  - {name: edge0,     idx: 1,  kind: sticky}
+  - {name: edge1,     idx: 2,  kind: sticky}
+  - {name: smp,       idx: 3,  kind: sticky, doc: "Sampler produced a bit"}
+  - {name: bdone,     idx: 4,  kind: sticky, doc: "Bit counter reached N"}
+  - {name: pmatch,    idx: 5,  kind: sticky, doc: "Pattern matcher hit"}
+  - {name: crc_ok,    idx: 6,  kind: sticky}
+  - {name: crc_bad,   idx: 7,  kind: sticky}
+  - {name: stuff_err, idx: 8,  kind: sticky, doc: "Stuffing violation seen (RX) or done (TX)"}
+  - {name: pulse_done, idx: 9, kind: sticky}
+  - {name: pulse_rx,  idx: 10, kind: sticky, doc: "Pulse codec received a symbol"}
+  - {name: fi_done,   idx: 11, kind: sticky, doc: "Fault injector fired"}
+  - {name: xtick1,    idx: 12, kind: sticky}
+  - {name: xtick2,    idx: 13, kind: sticky}
+  - {name: xbdone,    idx: 14, kind: sticky}
+  - {name: code_err,  idx: 15, kind: sticky, doc: "Line coder: illegal symbol / biphase error"}
+  - {name: tx_empty,  idx: 16, kind: live}
+  - {name: tx_full,   idx: 17, kind: live}
+  - {name: rx_empty,  idx: 18, kind: live}
+  - {name: rx_full,   idx: 19, kind: live}
+  - {name: pin0,      idx: 20, kind: live}
+  - {name: pin1,      idx: 21, kind: live}
+  - {name: pin2,      idx: 22, kind: live}
+  - {name: pin3,      idx: 23, kind: live}
+  - {name: sig0,      idx: 24, kind: shared, doc: "Cross-thread signal (SIG 0); sticky, shared by all threads"}
+  - {name: sig1,      idx: 25, kind: shared}
+  - {name: sig2,      idx: 26, kind: shared}
+  - {name: sig3,      idx: 27, kind: shared}
+  - {name: eq,        idx: 28, kind: live, doc: "Last ALU/ALUI result == 0 (CMP/CMPI: Rd == operand; TST: no common bits)"}
+  - {name: lt,        idx: 29, kind: live, doc: "ADD carry out; SUB/CMP/CMPI borrow (Rd < operand, unsigned); 0 for logic/shift ops"}
+  - {name: host,      idx: 30, kind: sticky, doc: "Host doorbell for this thread"}
+  - {name: one,       idx: 31, kind: live, doc: "Always 1"}
+
+# ---------------------------------------------------------------- actions
+# ACT group g, mask bit i -> action g*10 + i. Group the actions a protocol
+# fires on the same edge together. Pool/extras actions go to the units owned
+# by the thread's kit.
+actions:
+  - {name: tmr_restart, idx: 0}
+  - {name: tmr_stop,    idx: 1}
+  - {name: bc_clear,    idx: 2}
+  - {name: sh_load_tx,  idx: 3, doc: "Pop the TX FIFO into the shift register"}
+  - {name: sh_step,     idx: 4}
+  - {name: sh_clear,    idx: 5}
+  - {name: rx_commit,   idx: 6, doc: "Push the aligned shift register into the RX FIFO"}
+  - {name: tx_flush,    idx: 7}
+  - {name: rx_flush,    idx: 8}
+  - {name: smp_sync,    idx: 9, doc: "Re-align the sampler phase to now"}
+  - {name: crc_init,    idx: 10}
+  - {name: crc_out,     idx: 11, doc: "Shift the CRC out after the data"}
+  - {name: crc_check,   idx: 12}
+  - {name: stuff_on,    idx: 13}
+  - {name: stuff_off,   idx: 14}
+  - {name: pulse_start, idx: 15}
+  - {name: pulse_stop,  idx: 16}
+  - {name: fi_arm,      idx: 17}
+  - {name: fi_fire,     idx: 18}
+  - {name: coder_reset, idx: 19}
+  - {name: xtmr1_restart, idx: 20}
+  - {name: xtmr2_restart, idx: 21}
+  - {name: xsh1_load,   idx: 22}
+  - {name: xsh1_step,   idx: 23}
+  - {name: xsh2_load,   idx: 24}
+  - {name: xsh2_step,   idx: 25}
+  - {name: xbc_clear,   idx: 26}
+  - {name: pat_arm,     idx: 27}
+  - {name: wdog_kick,   idx: 29}
+  # 28 and group 3 (30-39) reserved

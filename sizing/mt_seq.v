@@ -1,24 +1,26 @@
 /*
  * SPDX-License-Identifier: Apache-2.0
- * M2 SIZING PROXY ONLY: shared multithreaded sequencer (barrel core).
+ * M3 SIZING PROXY: shared multithreaded sequencer (barrel core), decoding the
+ * frozen ISA (isa/weave_isa.yaml -> src/weave_isa.vh).
  *
- *   T thread contexts (PC + fetch PC 8 bit, R0..R3 x 16, 2 compare flags,
- *   kit binding, 6-bit IMEM base in 16-word steps), one decoder/ALU, one
- *   IMEM (1024x16). The sticky event flags live in the kits (32 per kit);
- *   the thread reads its kit's flags and clears one with WAIT.
- *   Register file: 2 read ports, 1 write port.
+ *   T thread contexts (PC + fetch PC 8 bit, R0..R3 x 16, eq/lt flags,
+ *   kit binding, 6-bit IMEM base in 16-word steps, host doorbell), one
+ *   decoder/ALU, one IMEM (1024x16). Sticky kit event flags (0-15) live in the
+ *   kits; live kit flags 16-23 come straight from the kit; signals 24-27, eq/lt,
+ *   doorbell and 'one' live here.
+ *   Register file: 2 read ports, 1 write port, gated clock per register.
  *   An 8-entry slot table picks who uses each cycle: thread 0..5, 6 = HOST
  *   (pending IMEM write), 7 = IDLE. Host writes a shadow table; it is
  *   committed at the table boundary.
  *   Pipeline: S0 fetch address (flop into the macro) -> S1 macro read ->
- *   S2 IR register (the macro's clock-to-q is 7.7 ns slow corner) -> S3
- *   execute + write back. Fetch is pc+1 predicted; a taken jump or a
- *   repeating WAIT redirects the thread and kills its in-flight fetch.
+ *   S2 IR register + thread window (the thread's R0..R3, kit, flags picked
+ *   by t2) -> S3 execute + write back. Fetch is pc+1 predicted; a taken jump
+ *   or a repeating WAIT redirects the thread and kills its in-flight fetches.
  *
  * Host bytes: 0x00 halt mask, 0x01 step mask, 0x02-0x04 shadow table (8x3),
- * 0x05 commit, 0x06-0x07 kit bind (6x2), 0x08-0x0D bases,
+ * 0x05 commit, 0x06-0x07 kit bind (6x2), 0x08-0x0D bases, 0x0E doorbell set,
  * 0x18-0x19 IMEM addr, 0x1A data lo, 0x1B data hi + queue write,
- * 0x20 + t: thread t PC readback.
+ * reads: 0x0E IRQ code, 0x0F signals, 0x20 + t PC, 0x28 + 4t + r R (xor-folded).
  */
 `default_nettype none
 
@@ -41,24 +43,33 @@ module mt_seq #(
     output reg  [15:0]   imem_din,
     input  wire [15:0]   imem_q,
     // kits
-    input  wire [32*K-1:0] kit_flags,
-    input  wire [32*K-1:0] kit_mov_a,
-    input  wire [32*K-1:0] kit_mov_b,
+    input  wire [24*K-1:0] kit_flags,  // 0-15 sticky (in the kit), 16-23 live
+    input  wire [32*K-1:0] kit_rx,     // RX FIFO head
+    input  wire [32*K-1:0] kit_sh,     // aligned shift register
+    input  wire [32*K-1:0] kit_st,     // {pool result 16, 2'b0, bit count 6, levels 4, pins 4}
     output reg  [31:0]   act,
     output reg  [1:0]    act_kit,
     output reg           flag_clr,
-    output reg  [4:0]    flag_idx,
+    output reg  [3:0]    flag_idx,
+    output reg           mov_we,
+    output reg           mov_pop,
+    output reg  [3:0]    mov_port,
     output reg  [31:0]   mov_data,
-    output reg           mov_to_fifo,
-    output reg           mov_to_shift,
+    output reg           pin_we,
+    output reg  [11:0]   pin_val,      // {mask, oe, out}
+    output reg           bank_we,
+    output reg           bank_val,
     output reg           cfg_wr,
+    output reg  [1:0]    cfg_tgt,
     output reg  [7:0]    cfg_waddr,
     output reg  [7:0]    cfg_wdata,
     output reg           irq
 );
 
+`include "weave_isa.vh"
+
   // ------------------------------------------------------------ host regs
-  reg [T-1:0]   halt, step;
+  reg [T-1:0]   halt, step, db;
   reg [23:0]    tbl, tbl_sh;
   reg           commit;
   reg [15:0]    kit;
@@ -68,11 +79,14 @@ module mt_seq #(
   reg [15:0]    h_data;
   reg           h_pend;
   reg [2:0]     cnt;
+  reg [3:0]     sig;
+  reg [7:0]     irqc;
+  reg [31:0]    tsc, tsl;
 
   // ------------------------------------------------------------ contexts
   reg [8*T-1:0]  pc;       // architectural PC
   reg [8*T-1:0]  fpc;      // fetch PC
-  reg [2*T-1:0]  cf;       // compare flags {lt, eq}
+  reg [2*T-1:0]  cf;       // {lt, eq}
   wire [16*4*T-1:0] rf;    // register file, 2R1W, gated clock per register, no reset
 
   // ------------------------------------------------------------ S0 fetch
@@ -85,72 +99,158 @@ module mt_seq #(
   reg [2:0]  t1, t2, t3;
   reg [7:0]  p1, p2, p3;
   reg [15:0] ir;
-  // S2 -> S3 thread window: the executing thread's R0..R3, kit binding and
-  // compare flags, picked by t2 one stage early (keeps the 4T:1 read off the ALU path)
+  // S2 -> S3 thread window
   reg [63:0] win;
   reg [1:0]  kb3;
   reg [1:0]  cf3;
+  reg        db3;
 
-  // ------------------------------------------------------------ S2 execute
-  wire [3:0]  op  = ir[15:12];
-  wire [1:0]  rd  = ir[11:10];
-  wire [1:0]  rs  = ir[9:8];
-  wire [7:0]  imm = ir[7:0];
-  wire [2:0]  te  = t3 % T;
-  wire [15:0] ra  = win[rd*16 +: 16];
-  wire [15:0] rb  = win[rs*16 +: 16];
-  wire [1:0]  kb  = kb3;
-  wire [31:0] fl  = {kit_flags[(kb % K)*32 + 6 +: 26], cf3, kit_flags[(kb % K)*32 +: 4]};
-  wire [31:0] ma  = kit_mov_a[(kb % K)*32 +: 32];
-  wire [31:0] mb  = kit_mov_b[(kb % K)*32 +: 32];
-  wire [16:0] sum = {1'b0, ra} + {1'b0, (op == 4'h7) ? {8'd0, imm} : rb};
-  wire [16:0] dif = {1'b0, ra} - {1'b0, rb};
-  wire        fhit = fl[ir[4:0]];
+  // ------------------------------------------------------------ S3 decode
+  wire [3:0]  op   = ir[`ISA_F_OP];
+  wire [1:0]  rd   = ir[`ISA_F_RD];
+  wire [1:0]  rs   = ir[`ISA_F_RS];
+  wire [7:0]  imm  = ir[`ISA_F_IMM8];
+  wire [3:0]  sub  = ir[`ISA_F_SUB];
+  wire [3:0]  fn   = ir[`ISA_F_ALUFN];
+  wire [3:0]  sham = ir[`ISA_F_SHAM];
+  wire [1:0]  f2   = ir[9:8];               // jcond / jtw / ldm / aluif / ctgt
+  wire [3:0]  port = ir[`ISA_F_MPORT];
+  wire [2:0]  te   = t3 % T;
+  wire [15:0] ra   = win[rd*16 +: 16];
+  wire [15:0] rb   = win[rs*16 +: 16];
+  wire [31:0] rpair = {win[{rd[1], 1'b1}*16 +: 16], win[{rd[1], 1'b0}*16 +: 16]};
+  wire [1:0]  kb   = kb3;
+  wire [23:0] kf   = kit_flags[(kb % K)*24 +: 24];
+  wire [31:0] krx  = kit_rx[(kb % K)*32 +: 32];
+  wire [31:0] ksh  = kit_sh[(kb % K)*32 +: 32];
+  wire [31:0] kst  = kit_st[(kb % K)*32 +: 32];
+  wire [31:0] fl   = {1'b1, db3, cf3[1], cf3[0], sig, kf};
+  wire        fa   = fl[ir[`ISA_F_FLAG]];
+  wire        fb   = fl[ir[`ISA_F_FLAGB]];
 
-  reg take;
+  wire is_sys  = op == OP_SYS;
+  wire is_alu  = op == OP_ALU;
+  wire is_alui = op == OP_ALUI;
+
+  // WAIT
+  wire       pol  = ir[`ISA_F_WPOL];
+  wire       ha   = fa == pol;
+  wire       whit = ha | (fb == pol);
+
+  // ALU
+  wire [15:0] opb  = is_alui ? {8'd0, imm} : rb;
+  wire        dosub = (is_alu && (fn == ALU_SUB || fn == ALU_CMP)) || (is_alui && f2 == ALUI_CMPI);
+  wire [16:0] as   = dosub ? {1'b0, ra} - {1'b0, opb} : {1'b0, ra} + {1'b0, opb};
+  wire [31:0] rr   = {rb, rb} >> sham;
+  reg  [15:0] ar;
+  reg         aw, arith;
+  integer bi;
   always @(*) begin
-    case (ir[11:9])
-      3'd0: take = 1'b1;
-      3'd1: take = fhit;
-      3'd2: take = (rb == 16'd0);
-      3'd3: take = (rb != 16'd0);
-      3'd4: take = ~fhit;
-      3'd5: take = cf3[1];
-      default: take = 1'b0;
+    ar = as[15:0]; aw = 1'b1; arith = 1'b0;
+    if (is_alui) case (f2)
+      ALUI_ADDI: arith = 1'b1;
+      ALUI_ANDI: ar = ra & opb;
+      ALUI_ORI:  ar = ra | opb;
+      default:   begin arith = 1'b1; aw = 1'b0; end
+    endcase
+    else case (fn)
+      ALU_ADD, ALU_SUB: arith = 1'b1;
+      ALU_CMP:  begin arith = 1'b1; aw = 1'b0; end
+      ALU_AND:  ar = ra & rb;
+      ALU_OR:   ar = ra | rb;
+      ALU_XOR:  ar = ra ^ rb;
+      ALU_MOVR: ar = rb;
+      ALU_NOT:  ar = ~rb;
+      ALU_SHL:  ar = rb << sham;
+      ALU_SHR:  ar = rb >> sham;
+      ALU_ROR:  ar = rr[15:0];
+      ALU_REV:  begin ar = 16'd0; for (bi = 0; bi < 8; bi = bi + 1) ar[bi] = rb[7 - bi]; end
+      ALU_TST:  begin ar = ra & rb; aw = 1'b0; end
+      default:  aw = 1'b0;
     endcase
   end
+  wire alu_set = is_alui || (is_alu && fn <= ALU_TST);
+
+  // JMP / JF / JNF / JTAB
+  wire [15:0] dec  = ra - 16'd1;
+  reg take;
+  always @(*) begin
+    case (f2)
+      JC_ALWAYS: take = 1'b1;
+      JC_Z:      take = ra == 16'd0;
+      JC_NZ:     take = ra != 16'd0;
+      default:   take = dec != 16'd0;
+    endcase
+  end
+  wire [7:0] nxt  = p3 + 8'd1;
+  wire [7:0] rel  = nxt + {ir[11], ir[`ISA_F_REL7]};
+  wire [7:0] jmsk = f2 == 2'd0 ? 8'h01 : f2 == 2'd1 ? 8'h03 : f2 == 2'd2 ? 8'h0F : 8'hFF;
 
   reg [7:0] npc;
   always @(*) begin
     case (op)
-      4'h2: npc = fhit ? p3 + 8'd1 : p3;                  // WAIT repeats until the flag
-      4'h3: npc = take ? imm : p3 + 8'd1;
-      4'h4: npc = imm + ra[7:0];
-      4'h8: npc = (ra == 16'd1) ? p3 + 8'd1 : imm;
-      4'hF: npc = p3;
-      default: npc = p3 + 8'd1;
+      OP_WAIT:   npc = whit ? nxt : p3;
+      OP_JMP:    npc = take ? imm : nxt;
+      OP_JF:     npc = fa ? rel : nxt;
+      OP_JNF:    npc = fa ? nxt : rel;
+      OP_JTAB:   npc = imm + (ra[7:0] & jmsk);
+      OP_RSVD_F: npc = p3;
+      OP_SYS:    npc = sub == SYS_HALT ? p3 : nxt;
+      default:   npc = nxt;
     endcase
   end
-  wire redirect = v3 && (npc != p3 + 8'd1);
+  wire redirect = v3 && (npc != nxt);
+
+  // MOV read value
+  reg [15:0] mv;
+  always @(*) begin
+    case (port)
+      MR_RX_LO, MR_RX_POP: mv = krx[15:0];
+      MR_RX_HI:   mv = krx[31:16];
+      MR_SH_LO:   mv = ksh[15:0];
+      MR_SH_HI:   mv = ksh[31:16];
+      MR_BCNT:    mv = {10'd0, kst[13:8]};
+      MR_POOL_LO: mv = kst[31:16];
+      MR_TS_LO:   mv = tsl[15:0];
+      MR_TS_HI:   mv = tsl[31:16];
+      MR_PINS:    mv = {8'd0, kst[7:0]};
+      default:    mv = 16'd0;
+    endcase
+  end
+  wire mov_rd = op == OP_MOV && !ir[`ISA_F_MDIR];
 
   // single register write port
   reg        we;
   reg [15:0] wv;
   always @(*) begin
-    we = v3; wv = sum[15:0];
+    we = 1'b0; wv = ar;
     case (op)
-      4'h5: wv = ir[5] ? ma[15:0] : mb[15:0];
-      4'h7: wv = sum[15:0];
-      4'h8: wv = ra - 16'd1;
-      4'h9: wv = {8'd0, imm};
-      default: we = 1'b0;
+      OP_LDI: begin
+        we = 1'b1;
+        case (f2)
+          LDI_LO:  wv = {8'd0, imm};
+          LDI_HI:  wv = {imm, ra[7:0]};
+          LDI_SX:  wv = {{8{imm[7]}}, imm};
+          default: wv = {imm, 8'hFF};
+        endcase
+      end
+      OP_ALU, OP_ALUI: we = aw;
+      OP_JMP: begin we = f2 == JC_DJNZ; wv = dec; end
+      OP_MOV: begin we = mov_rd; wv = mv; end
+      default: ;
     endcase
-    if (op == 4'h5 && !(ir[5] | ir[4])) we = 1'b0;
+    we = we & v3;
   end
+
+  // flag clear: WAIT (wclr, the flag that fired) or SYS CLRF
+  wire       wclr  = v3 && op == OP_WAIT && whit && ir[`ISA_F_WCLR];
+  wire       sclr  = v3 && is_sys && sub == SYS_CLRF;
+  wire [4:0] cidx  = sclr ? imm[4:0] : ha ? ir[`ISA_F_FLAG] : ir[`ISA_F_FLAGB];
+  wire       clr   = (wclr | sclr) && FL_CLEARABLE[cidx];
 
   genvar gi;
   generate for (gi = 0; gi < 4*T; gi = gi + 1) begin : g_rf
-    wire rwe = v3 && we && (te*4 + rd == gi);
+    wire rwe = we && (te*4 + rd == gi);
     reg [15:0] q;
 `ifdef SIM
     always @(posedge clk) if (rwe) q <= wv;
@@ -164,28 +264,34 @@ module mt_seq #(
 
   wire [2:0]  t2m   = t2 % T;
   wire [63:0] rf_t2 = rf[t2m*64 +: 64];
-  wire        byp   = v3 && we && te == t2m;
+  wire        byp   = we && te == t2m;
   wire [63:0] win_n;
   genvar wi;
   generate for (wi = 0; wi < 4; wi = wi + 1) begin : g_win
     assign win_n[wi*16 +: 16] = (byp && rd == wi) ? wv : rf_t2[wi*16 +: 16];
   end endgenerate
+  wire       cf_w = v3 && alu_set;
+  wire [1:0] cf_n = {arith & as[16], ar == 16'd0};
 
   wire [7:0] fp = (redirect && te == tf) ? npc : fpc[tf*8 +: 8];
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      halt <= {T{1'b1}}; step <= {T{1'b0}}; tbl <= 24'o76543210; tbl_sh <= 24'd0; commit <= 1'b0;
+      halt <= {T{1'b1}}; step <= {T{1'b0}}; db <= {T{1'b0}};
+      tbl <= 24'o76543210; tbl_sh <= 24'd0; commit <= 1'b0;
       kit <= 16'd0; base <= {6*T{1'b0}}; h_pend <= 1'b0; cnt <= 3'd0;
+      sig <= 4'd0; irqc <= 8'd0; tsc <= 32'd0; tsl <= 32'd0;
       v1 <= 1'b0; v2 <= 1'b0; v3 <= 1'b0; t1 <= 3'd0; t2 <= 3'd0; t3 <= 3'd0;
       p1 <= 8'd0; p2 <= 8'd0; p3 <= 8'd0; ir <= 16'd0;
-      win <= 64'd0; kb3 <= 2'd0; cf3 <= 2'd0;
+      win <= 64'd0; kb3 <= 2'd0; cf3 <= 2'd0; db3 <= 1'b0;
       imem_men <= 1'b0; imem_wen <= 1'b0; imem_ren <= 1'b0; imem_addr <= 10'd0; imem_din <= 16'd0;
-      act <= 32'd0; act_kit <= 2'd0; flag_clr <= 1'b0; flag_idx <= 5'd0;
-      mov_data <= 32'd0; mov_to_fifo <= 1'b0; mov_to_shift <= 1'b0;
-      cfg_wr <= 1'b0; cfg_waddr <= 8'd0; cfg_wdata <= 8'd0; irq <= 1'b0;
+      act <= 32'd0; act_kit <= 2'd0; flag_clr <= 1'b0; flag_idx <= 4'd0;
+      mov_we <= 1'b0; mov_pop <= 1'b0; mov_port <= 4'd0; mov_data <= 32'd0;
+      pin_we <= 1'b0; pin_val <= 12'd0; bank_we <= 1'b0; bank_val <= 1'b0;
+      cfg_wr <= 1'b0; cfg_tgt <= 2'd0; cfg_waddr <= 8'd0; cfg_wdata <= 8'd0; irq <= 1'b0;
       pc <= {8*T{1'b0}}; fpc <= {8*T{1'b0}}; cf <= {2*T{1'b0}};
     end else begin
+      tsc <= tsc + 32'd1;
       // ---------------- host
       step <= {T{1'b0}};
       if (wr) case (waddr)
@@ -220,33 +326,49 @@ module mt_seq #(
       // ---------------- S1
       v1 <= s0_thr; t1 <= s0; p1 <= fp;
 
-      // ---------------- S2/S3 (kill the in-flight fetches of a redirected thread)
+      // ---------------- S2 (kill the in-flight fetches of a redirected thread)
       v2 <= v1 && !(redirect && t1 == t3);
       t2 <= t1; p2 <= p1;
       v3 <= v2 && !(redirect && t2 == t3);
       t3 <= t2; p3 <= p2; ir <= imem_q;
       win <= win_n;
       kb3 <= kit[t2m*2 +: 2];
-      cf3 <= (v3 && op == 4'hA && te == t2m) ? {dif[16], dif[15:0] == 16'd0} : cf[t2m*2 +: 2];
+      cf3 <= (cf_w && te == t2m) ? cf_n : cf[t2m*2 +: 2];
+      db3 <= db[t2m] & ~(clr && cidx == FL_HOST && te == t2m);
 
-      act <= 32'd0; mov_to_fifo <= 1'b0; mov_to_shift <= 1'b0; cfg_wr <= 1'b0; irq <= 1'b0;
-      flag_clr <= v3 && op == 4'h2 && fhit;
-      flag_idx <= ir[4:0];
+      // ---------------- S3 execute
+      act <= 32'd0; mov_we <= 1'b0; mov_pop <= 1'b0; pin_we <= 1'b0; bank_we <= 1'b0;
+      cfg_wr <= 1'b0; irq <= 1'b0;
+      flag_clr <= clr && cidx < 5'd16;
+      flag_idx <= cidx[3:0];
       act_kit  <= kb;
+      mov_port <= port;
+      mov_data <= MOV_WIDE_MASK[port] ? rpair : {16'd0, ra};
+      cfg_tgt  <= f2; cfg_waddr <= imm; cfg_wdata <= ra[7:0];
+      pin_val  <= ir[11:0];
+      bank_val <= imm[0];
+      if (wr && waddr == 6'h0E) db <= db | wdata[T-1:0];
+      if (clr && cidx[4:2] == 3'd6) sig[cidx[1:0]] <= 1'b0;
+      if (clr && cidx == FL_HOST) db[te] <= 1'b0;
       if (v3) begin
         pc[te*8 +: 8] <= npc;
         if (redirect && te != tf) fpc[te*8 +: 8] <= npc;
+        if (alu_set) cf[te*2 +: 2] <= cf_n;
         case (op)
-          4'h1: begin act[ir[4:0]] <= 1'b1; act[ir[9:5]] <= 1'b1; end
-          4'h5: begin
-            mov_data     <= (ir[7:6] == 2'd0) ? ma : (ir[7:6] == 2'd1) ? mb : {rb, ra};
-            mov_to_fifo  <= ir[3];
-            mov_to_shift <= ir[2];
-          end
-          4'h6: begin cfg_wr <= 1'b1; cfg_waddr <= imm; cfg_wdata <= ra[7:0]; end
-          4'hA: cf[te*2 +: 2] <= {dif[16], dif[15:0] == 16'd0};
-          4'hB: irq <= 1'b1;
-          4'hF: halt[te] <= 1'b1;
+          OP_ACT:  act <= {22'd0, ir[`ISA_F_AMASK]} << (ir[`ISA_F_AGRP] * 10);
+          OP_MOV:  begin mov_we <= ir[`ISA_F_MDIR]; mov_pop <= mov_rd && port == MR_RX_POP; end
+          OP_CFG:  cfg_wr <= 1'b1;
+          OP_SETP: pin_we <= 1'b1;
+          OP_RSVD_F: halt[te] <= 1'b1;
+          OP_SYS: case (sub)
+            SYS_HALT:  halt[te] <= 1'b1;
+            SYS_IRQ:   begin irq <= 1'b1; irqc <= imm; end
+            SYS_SIG:   sig[imm[1:0]] <= 1'b1;
+            SYS_BANK:  bank_we <= 1'b1;
+            SYS_TSLAT: tsl <= tsc;
+            SYS_WDOG:  act[ACT_WDOG_KICK] <= 1'b1;
+            default: ;
+          endcase
           default: ;
         endcase
       end
@@ -262,7 +384,10 @@ module mt_seq #(
       6'h03: rdata <= tbl[15:8];
       6'h04: rdata <= tbl[23:16];
       6'h06: rdata <= kit[7:0];
-      default: rdata <= {cf[7:0]};
+      6'h07: rdata <= kit[15:8];
+      6'h0E: rdata <= irqc;
+      6'h0F: rdata <= {db[3:0], sig};
+      default: rdata <= cf[7:0];
     endcase
   end
 

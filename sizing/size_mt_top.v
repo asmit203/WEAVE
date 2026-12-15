@@ -53,12 +53,14 @@ module tt_um_asmit203_weave (
   wire        im_men, im_wen, im_ren;
   wire [9:0]  im_addr;
   wire [15:0] im_din, im_q;
-  wire [32*K-1:0] kfl, kma, kmb;
+  wire [24*K-1:0] kfl;
+  wire [32*K-1:0] kma, kmb, kmc;
   wire        fclr;
-  wire [4:0]  fidx;
+  wire [3:0]  fidx, mov_port;
   wire [31:0] act, mov_data;
-  wire [1:0]  act_kit;
-  wire        mov_fifo, mov_shift, scfg_wr, sirq;
+  wire [1:0]  act_kit, scfg_t;
+  wire        mov_we, mov_pop, pin_we, bank_we, bank_val, scfg_wr, sirq;
+  wire [11:0] pin_val;
   wire [7:0]  scfg_a, scfg_d, srd;
 
   mt_seq #(.T(T), .K(K)) u_seq (
@@ -66,9 +68,11 @@ module tt_um_asmit203_weave (
       .raddr(a[5:0]), .rdata(srd),
       .imem_men(im_men), .imem_wen(im_wen), .imem_ren(im_ren), .imem_addr(im_addr),
       .imem_din(im_din), .imem_q(im_q),
-      .kit_flags(kfl), .kit_mov_a(kma), .kit_mov_b(kmb),
-      .act(act), .act_kit(act_kit), .flag_clr(fclr), .flag_idx(fidx), .mov_data(mov_data), .mov_to_fifo(mov_fifo), .mov_to_shift(mov_shift),
-      .cfg_wr(scfg_wr), .cfg_waddr(scfg_a), .cfg_wdata(scfg_d), .irq(sirq));
+      .kit_flags(kfl), .kit_rx(kma), .kit_sh(kmb), .kit_st(kmc),
+      .act(act), .act_kit(act_kit), .flag_clr(fclr), .flag_idx(fidx),
+      .mov_we(mov_we), .mov_pop(mov_pop), .mov_port(mov_port), .mov_data(mov_data),
+      .pin_we(pin_we), .pin_val(pin_val), .bank_we(bank_we), .bank_val(bank_val),
+      .cfg_wr(scfg_wr), .cfg_tgt(scfg_t), .cfg_waddr(scfg_a), .cfg_wdata(scfg_d), .irq(sirq));
 
   RM_IHPSG13_1P_1024x16_c2_bm_bist imem (
       .A_CLK(clk), .A_MEN(im_men), .A_WEN(im_wen), .A_REN(im_ren), .A_ADDR(im_addr),
@@ -76,9 +80,12 @@ module tt_um_asmit203_weave (
       .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
       .A_BIST_ADDR(10'd0), .A_BIST_DIN(16'd0), .A_BIST_BM(16'd0));
 
-  // sequencer config writes land in the kit config (host-style byte write)
+  // sequencer CFG writes become host-style byte writes (ISA cfg_targets:
+  // own kit, line-coder pool, extras pool, router); they win a same-cycle clash
+  wire [7:0]  spage = scfg_t == 2'd0 ? {6'd0, act_kit + 2'd1} : scfg_t == 2'd1 ? 8'h10 :
+                      scfg_t == 2'd2 ? 8'h12 : 8'h20;
   wire        kwr  = wr | scfg_wr;
-  wire [15:0] ka   = scfg_wr ? {6'd0, act_kit + 2'd1, scfg_a} : a;
+  wire [15:0] ka   = scfg_wr ? {spage, scfg_a} : a;
   wire [7:0]  kwd  = scfg_wr ? scfg_d : wd;
 
   // ------------------------------------------------------------ kits
@@ -92,8 +99,10 @@ module tt_um_asmit203_weave (
     size_kit #(.ID(g), .FAW(FAW)) u_kit (
         .clk(clk), .rst_n(r_kit[g]), .wr(kwr && ka[15:8] == g + 1), .waddr(ka[4:0]), .wdata(kwd),
         .raddr(a[4:0]), .rdata(krd[g]),
-        .act_in(act), .act_kit(act_kit), .mov_data(mov_data), .mov_to_fifo(mov_fifo), .mov_to_shift(mov_shift),
-        .flag_clr(fclr), .flag_idx(fidx), .flags(kfl[g*32 +: 32]), .mov_a(kma[g*32 +: 32]), .mov_b(kmb[g*32 +: 32]),
+        .act_in(act), .act_kit(act_kit), .mov_data(mov_data), .mov_we(mov_we), .mov_pop(mov_pop),
+        .mov_port(mov_port), .pin_we(pin_we), .pin_val(pin_val), .bank_we(bank_we), .bank_val(bank_val),
+        .flag_clr(fclr), .flag_idx(fidx), .flags(kfl[g*24 +: 24]), .mov_a(kma[g*32 +: 32]),
+        .mov_b(kmb[g*32 +: 32]), .mov_c(kmc[g*32 +: 32]),
         .lane_in(lane_in[g*4 +: 4]), .pool_in(pool_ret[g*8 +: 8]), .x_in(x_ret[g*8 +: 8]),
         .lane_out(lane_out[g*4 +: 4]), .lane_oe(lane_oe[g*4 +: 4]),
         .to_pool(to_pool[g*8 +: 8]), .to_x(to_x[g*8 +: 8]), .rx_push(kpush[g]), .irq(kirq[g]));
@@ -102,10 +111,10 @@ module tt_um_asmit203_weave (
   // ------------------------------------------------------------ pools
   wire [7:0] prd, xrd;
   size_pool #(.L(K), .WITH_LUT(1), .FI2(1), .CFG_RB(0)) u_pool0 (
-      .clk(clk), .rst_n(r_pool), .wr(wr && a[15:8] == 8'h10), .waddr(a[6:0]), .wdata(wd),
+      .clk(clk), .rst_n(r_pool), .wr(kwr && ka[15:8] == 8'h10), .waddr(ka[6:0]), .wdata(kwd),
       .raddr(a[6:0]), .rdata(prd), .from_lanes(to_pool), .to_lanes(pool_ret));
   size_xpool #(.K(K)) u_xpool (
-      .clk(clk), .rst_n(r_x), .wr(wr && a[15:8] == 8'h12), .waddr(a[4:0]), .wdata(wd),
+      .clk(clk), .rst_n(r_x), .wr(kwr && ka[15:8] == 8'h12), .waddr(ka[4:0]), .wdata(kwd),
       .raddr(a[4:0]), .rdata(xrd), .from_kits(to_x), .to_kits(x_ret));
 
   // ------------------------------------------------------------ packet buffer (512x32)
@@ -145,8 +154,8 @@ module tt_um_asmit203_weave (
 
   // ------------------------------------------------------------ router
   wire [183:0] rcfg;
-  cfg_store #(.NB(184), .AW(5)) u_rcfg (.clk(clk), .wr(wr && a[15:8] == 8'h20), .waddr(a[4:0]),
-                                        .wdata(wd), .q(rcfg));
+  cfg_store #(.NB(184), .AW(5)) u_rcfg (.clk(clk), .wr(kwr && ka[15:8] == 8'h20), .waddr(ka[4:0]),
+                                        .wdata(kwd), .q(rcfg));
   wire [5:0] r_uo;
   router_proxy #(.L(K)) u_rt (
       .clk(clk), .rst_n(r_top), .lane_out(lane_out), .lane_oe(lane_oe),

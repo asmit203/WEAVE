@@ -8,8 +8,9 @@
  * (x_in / to_x); line coders from the line-coder pool (pool_in / to_pool).
  * The sequencer is shared (mt_seq): actions arrive with act_kit.
  *
- * Config bytes: 0x00-0x13 config (160 bits, write-only; bits 61-80 unused), 0x14-0x16 TX stage,
- * 0x17 TX push, 0x18 RX pop.
+ * Actions, flags and MOV ports follow the frozen ISA (src/weave_isa.vh).
+ * Config bytes: 0x00-0x19 config (208 bits, write-only; bits 61-80 unused,
+ * 160-207 = route bank B, D7), 0x1A-0x1C TX stage, 0x1D TX push, 0x1E RX pop.
  */
 `default_nettype none
 
@@ -28,13 +29,19 @@ module size_kit #(
     input  wire [31:0] act_in,
     input  wire [1:0]  act_kit,
     input  wire [31:0] mov_data,
-    input  wire        mov_to_fifo,
-    input  wire        mov_to_shift,
+    input  wire        mov_we,
+    input  wire        mov_pop,
+    input  wire [3:0]  mov_port,
+    input  wire        pin_we,
+    input  wire [11:0] pin_val,
+    input  wire        bank_we,
+    input  wire        bank_val,
     input  wire        flag_clr,
-    input  wire [4:0]  flag_idx,
-    output reg  [31:0] flags,
-    output wire [31:0] mov_a,
-    output wire [31:0] mov_b,
+    input  wire [3:0]  flag_idx,
+    output wire [23:0] flags,
+    output wire [31:0] mov_a,     // RX FIFO head
+    output wire [31:0] mov_b,     // aligned shift register
+    output wire [31:0] mov_c,     // status word (MOV bcnt / pins / pool)
     // pins / pools
     input  wire [3:0]  lane_in,
     input  wire [7:0]  pool_in,
@@ -47,13 +54,15 @@ module size_kit #(
     output wire        irq
 );
 
-  localparam NB = 160;
+`include "weave_isa.vh"
+
+  localparam NB = 208;
   wire [NB-1:0] cfg;
   reg  [23:0]   tx_stage;
-  cfg_store #(.NB(NB), .AW(5)) u_cfg (.clk(clk), .wr(wr && waddr < 5'd20), .waddr(waddr),
+  cfg_store #(.NB(NB), .AW(5)) u_cfg (.clk(clk), .wr(wr && waddr < 5'd26), .waddr(waddr),
                                       .wdata(wdata), .q(cfg));
   always @(posedge clk)
-    if (wr && waddr >= 5'd20 && waddr <= 5'd22) tx_stage[(waddr - 5'd20)*8 +: 8] <= wdata;
+    if (wr && waddr >= 5'd26 && waddr <= 5'd28) tx_stage[(waddr - 5'd26)*8 +: 8] <= wdata;
 
   wire [23:0] div0   = cfg[23:0];
   wire [23:0] phase0 = {cfg[39:24], 8'd0};
@@ -65,22 +74,37 @@ module size_kit #(
   wire        msb    = cfg[53];
   wire [5:0]  len    = cfg[59:54];
   wire        rxdir  = cfg[60];          // shift register used for RX
-  wire [47:0] route  = cfg[128:81];      // 16 source muxes x 3
+  reg         bank;
+  wire [47:0] route  = bank ? cfg[207:160] : cfg[128:81];   // 16 source muxes x 3, 2 banks
   wire [7:0]  rmisc  = cfg[136:129];
 
   // actions for this kit, registered (the sequencer is shared and far away)
   reg [31:0] acts;
-  reg        mf, ms;
+  reg        mw, mp, stopped;
+  reg [3:0]  mport, sp_out, sp_oe;
   reg [31:0] md;
+  wire       me = act_kit == ID;
   always @(posedge clk) begin
-    if (!rst_n) begin acts <= 32'd0; mf <= 1'b0; ms <= 1'b0; end
-    else begin
-      acts <= (act_kit == ID) ? act_in : 32'd0;
-      mf   <= (act_kit == ID) & mov_to_fifo;
-      ms   <= (act_kit == ID) & mov_to_shift;
+    if (!rst_n) begin
+      acts <= 32'd0; mw <= 1'b0; mp <= 1'b0; stopped <= 1'b0; bank <= 1'b0;
+      sp_out <= 4'd0; sp_oe <= 4'd0;
+    end else begin
+      acts <= me ? act_in : 32'd0;
+      mw   <= me & mov_we;
+      mp   <= me & mov_pop;
+      if (acts[ACT_TMR_STOP]) stopped <= 1'b1;
+      else if (acts[ACT_TMR_RESTART]) stopped <= 1'b0;
+      if (me && bank_we) bank <= bank_val;
+      if (me && pin_we) begin
+        sp_oe  <= (sp_oe  & ~pin_val[11:8]) | (pin_val[7:4] & pin_val[11:8]);
+        sp_out <= (sp_out & ~pin_val[11:8]) | (pin_val[3:0] & pin_val[11:8]);
+      end
     end
-    md <= mov_data;
+    md <= mov_data; mport <= mov_port;
   end
+  wire mw_tx = mw && mport == MW_TX_PUSH;
+  wire mw_sh = mw && mport == MW_SH_LOAD;
+  wire mw_rx = mw && mport == MW_RX_PUSH;
 
   wire        tick0, edg0, edg1, sbit, sval, bdone;
   wire [5:0]  bcount;
@@ -98,47 +122,49 @@ module size_kit #(
     for (m = 0; m < 16; m = m + 1)
       smx[m] <= cand[(m * 3 + route[m*3 +: 3]) % 16];
 
-  blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(rmisc[0]), .restart(acts[0] | (smx[15] & rmisc[1])),
+  blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(rmisc[0] & ~stopped), .restart(acts[ACT_TMR_RESTART] | (smx[15] & rmisc[1])),
                  .cfg_div(div0), .cfg_phase(phase0), .tick(tick0));
   blk_edge u_e0 (.clk(clk), .rst_n(rst_n), .din(smx[0]), .cfg_mode(emode0), .edge_o(edg0));
   blk_edge u_e1 (.clk(clk), .rst_n(rst_n), .din(smx[1]), .cfg_mode(emode1), .edge_o(edg1));
   blk_sampler u_s (.clk(clk), .rst_n(rst_n), .din(smx[2]), .tick(tick0), .cfg_maj(maj),
                    .bit_out(sbit), .bit_valid(sval));
-  blk_bitcnt u_bc (.clk(clk), .rst_n(rst_n), .clear(acts[2]), .inc(sval | (smx[14] & rmisc[2])),
+  blk_bitcnt u_bc (.clk(clk), .rst_n(rst_n), .clear(acts[ACT_BC_CLEAR]), .inc(sval | (smx[14] & rmisc[2])),
                    .cfg_n(bcn), .count(bcount), .done(bdone));
 
-  wire txf_pop = acts[3] & ~txf_empty;
-  shift_nb_proxy u_sh (.clk(clk), .rst_n(rst_n), .load(txf_pop | ms | acts[5]),
-                       .load_data(ms ? md : acts[5] ? 32'd0 : txf_dout),
-                       .shift(acts[4] | (rxdir ? sval : tick0 & rmisc[3])),
+  wire txf_pop = acts[ACT_SH_LOAD_TX] & ~txf_empty;
+  shift_nb_proxy u_sh (.clk(clk), .rst_n(rst_n), .load(txf_pop | mw_sh | acts[ACT_SH_CLEAR]),
+                       .load_data(mw_sh ? md : acts[ACT_SH_CLEAR] ? 32'd0 : txf_dout),
+                       .shift(acts[ACT_SH_STEP] | (rxdir ? sval : tick0 & rmisc[3])),
                        .sin({smx[3], smx[4], smx[5], smx[6], smx[7], smx[8], smx[9], sbit}),
                        .cfg_bps(bps), .cfg_msb_first(msb), .sout(sout), .raw(raw));
   wire [5:0]  rsh     = 6'd32 - len;
   wire [31:0] aligned = msb ? raw : (len == 6'd0 ? 32'd0 : raw >> rsh[4:0]);
 
   blk_fifo #(.WIDTH(32), .AW(FAW)) u_txf (
-      .clk(clk), .rst_n(rst_n), .flush(acts[6]),
-      .push(wr && waddr == 5'd23), .din({tx_stage, wdata}),
+      .clk(clk), .rst_n(rst_n), .flush(acts[ACT_TX_FLUSH]),
+      .push((wr && waddr == 5'd29) | mw_tx), .din(mw_tx ? md : {tx_stage, wdata}),
       .pop(txf_pop), .dout(txf_dout), .empty(txf_empty), .full(txf_full), .level(txf_level));
   blk_fifo #(.WIDTH(32), .AW(FAW)) u_rxf (
-      .clk(clk), .rst_n(rst_n), .flush(acts[6]),
-      .push(bdone | mf), .din(mf ? md : aligned),
-      .pop(wr && waddr == 5'd24), .dout(rxf_dout), .empty(rxf_empty), .full(rxf_full), .level(rxf_level));
+      .clk(clk), .rst_n(rst_n), .flush(acts[ACT_RX_FLUSH]),
+      .push(bdone | mw_rx | acts[ACT_RX_COMMIT]), .din(mw_rx ? md : aligned),
+      .pop((wr && waddr == 5'd30) | mp), .dout(rxf_dout), .empty(rxf_empty), .full(rxf_full), .level(rxf_level));
 
-  wire [31:0] events = {pool_in, x_in[3:0], txf_level[0], rxf_level[0], bcount[1:0],
-                   edg0, edg1, tick0, 1'b0, sval, bdone, 1'b0, txf_empty,
-                   rxf_full, rxf_empty, txf_full, lane_in, bdone};
-  // sticky event flags for the thread bound to this kit
+  // ISA flags 0-15: sticky events (cleared by the bound thread), 16-23: live levels
+  wire [15:0] events = {pool_in[7], x_in[2:0], pool_in[5:0], x_in[3], bdone, sval, edg1, edg0, tick0};
+  reg  [15:0] sticky;
   always @(posedge clk)
-    if (!rst_n) flags <= 32'd0;
-    else flags <= (flags | events) & ~({31'd0, flag_clr && act_kit == ID} << flag_idx);
+    if (!rst_n) sticky <= 16'd0;
+    else sticky <= (sticky | events) & ~({15'd0, flag_clr && me} << flag_idx);
+  assign flags = {lane_in, rxf_full, rxf_empty, txf_full, txf_empty, sticky};
 
   assign mov_a    = rxf_dout;
-  assign mov_b    = raw;
-  assign lane_out = smx[13:10];
-  assign lane_oe  = {smx[12:11], smx[13], smx[10]} | {4{rmisc[4]}};
-  assign to_pool  = {acts[7], acts[8], acts[9], bdone, sval, sbit, tick0, sout[0]};
-  assign to_x     = {acts[10], acts[11], acts[12], acts[13], sval, sbit, tick0, smx[15]};
+  assign mov_b    = aligned;
+  assign mov_c    = {pool_in, x_in, 2'b00, bcount, txf_level[FAW:0], rxf_level[FAW:0], lane_in};
+  assign lane_out = rmisc[6] ? sp_out : smx[13:10];
+  assign lane_oe  = rmisc[6] ? sp_oe : ({smx[12:11], smx[13], smx[10]} | {4{rmisc[4]}});
+  assign to_pool  = {acts[ACT_CRC_INIT], acts[ACT_PULSE_START], acts[ACT_FI_FIRE], bdone, sval, sbit, tick0, sout[0]};
+  assign to_x     = {acts[ACT_XTMR1_RESTART], acts[ACT_XSH1_LOAD], acts[ACT_XSH1_STEP], acts[ACT_PAT_ARM],
+                     sval, sbit, tick0, smx[15]};
   assign rx_push  = bdone;
   assign irq      = ~rxf_empty & rmisc[5];
 

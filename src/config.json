@@ -31,6 +31,9 @@
   "//": "https://tinytapeout.com/faq/#how-can-i-map-an-additional-external-clock-to-one-of-the-gpios",
   "CLOCK_PORT": "clk",
 
+  "//": "The 5L PDK synth/pnr exclude lists miss the IO pad cells; ABC then uses them as 14k um2 buffers.",
+  "EXTRA_EXCLUDED_CELLS": ["sg13cmos5l_IOPad*"],
+
   "//": "WEAVE SDC: base.sdc with hold uncertainty 0.05 ns (setup keeps 0.25). See weave.sdc and docs/architecture.md D12.",
   "PNR_SDC_FILE": "dir::weave.sdc",
   "SIGNOFF_SDC_FILE": "dir::weave.sdc",

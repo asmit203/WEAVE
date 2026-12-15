@@ -239,7 +239,7 @@ combinational loops, whatever the configuration.
 - Deterministic timing: each instruction takes 1 cycle plus an optional `[delay]` field.
 - Registers: R0 to R3 (16-bit), flags from events.
 - **ISA single source:** `isa/weave_isa.yaml` generates the RTL decode package, the assembler tables and the model decoder. CI fails on drift. *(TSE.)*
-- ISA draft (16-bit words; freeze by M3):
+- ISA draft (16-bit words). **Frozen in M3 as `isa/weave_isa.yaml`, see architecture.md D19; where they differ, the YAML wins.**
   - `ACT a1[, a2[, a3]]`: **up to 3 block actions in one instruction** (start timer + load shifter + pop FIFO on the same edge). *(ProtoSeq's VLIW idea, kept narrow to fit in 16 bits.)*
   - `WAIT ev [, timeout=Rn -> label]`: block until an event/pin; if the timeout expires, branch to a handler. *(Lyrebird.)*
   - `JMP cond, addr`: cond = event flag / R==0 / R-- / pin / always
