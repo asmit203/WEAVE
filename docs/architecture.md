@@ -18,7 +18,7 @@ design intent; where they differ, this file wins and §4 gets a pointer here.
 | D9 | Symbol LUT | Forward lookup only; decode = lookup in an inverse table (bit 7 = illegal code) | The reverse CAM search cost 28k µm²; the inverse table costs nothing and covers 4b5b, GCR, 4b/6b |
 | D10 | Pulse codec | 16 segments x {last, level, 8-bit duration}; RX widths and thresholds 10-bit | 8-bit durations with the tick from a lane timer cover WS2812 (1 tick = 1 clk), NEC IR (1 tick = 562.5 µs unit), 1-Wire, SENT. -44 config bits per copy |
 | D11 | Shift register | No per-register right-align barrel; one barrel per lane at the RX FIFO input | 7.8k -> 5.1k µm² per shift register |
-| D12 | Hold fixing | Keep LibreLane's repair, margins 0.05 ns (placement) / 0.02 ns (routing); M3 adds a custom SDC with a smaller post-CTS hold uncertainty | 1,909 hold buffers on the 2-lane proxy (~2.5% utilization) even at the lower margins. Main source: the IHP SRAM pins (-0.8 ns hold) and the generic SDC's 0.25 ns uncertainty, applied on top of propagated clocks |
+| D12 | Hold fixing | **Custom SDC `src/weave.sdc`** (base.sdc with hold uncertainty 0.05 ns, setup keeps 0.25 ns) + hold repair margins 0.1 ns (placement and routing) | Jitter does not reach hold checks (same edge). 3-kit proxy: hold buffers 2,343 -> 347, utilization 56.9% -> 54.2%, slow-corner setup +3.55 -> +4.40 ns, 0 hold / 0 setup violations, DRC 0, LVS clean. With 0.05 / 0.02 margins 28 paths missed by up to 57 ps after routing (gated config clocks have short trees) |
 | D13 | Floorplan | IMEM macros on the bottom edge, x = 3.36 + k x 44.96 µm (on the PDN stripe pitch), FS orientation, spread evenly; logic above | The die is 1724 x 711 µm; every macro is on the Metal4 stripe grid, so ExtendPowerStripes powers it with no new PDN code |
 | D14 | Sequencer | **One barrel core, 4 thread contexts, 8-entry slot table** (thread / HOST / IDLE), shadow table committed at the table boundary | 3 protocols at once + 1 controller thread (bridge, fault campaign, watchdog). Per-session speed split (7.5 MIPS steps); HOST slots reload IMEM while other threads run. Pipeline: fetch -> SRAM -> IR -> execute; pc+1 prediction, redirect kills the thread's in-flight fetches |
 | D15 | Protocol kits | **3 kits**: 1 timer, 2 edge, sampler, bit counter, 1 shift + barrel, 2x32 TX/RX FIFO, 16 source muxes; sticky event flags live in the kit | 4 kits + 6 threads measured 66.6% with 152 setup / 16 hold violations and was dropped. Extras pool (2 timers, 2 shift, bit counter, pattern matcher, owner per unit) gives a kit what UART full duplex or SPI needs |
@@ -100,6 +100,7 @@ per pool copy ~60k µm² (+18k with the LUT), about half of it config.
 |---|---|---|---|---|---|---|---|
 | 2 lanes (m2l2) | 411k | 2 x 256x16 | 38.7% | 38% | +5.14 ns | +0.026 ns | 0 / clean |
 | 3 lanes (m2l3) | 567k | 3 x 256x16 | 53.9% | 64% | +1.59 ns | -0.010 ns (1) | 0 / clean |
+| 3 kits + 4 threads + weave.sdc (M3 cut 1) | 495k | 1024x16 + 512x32 buffer | **54.2%** | 57% | +4.40 ns (81 MHz) | +0.011 ns | 0 / clean |
 | **3 kits + 4 threads (m2mt3)** | **528k** | 1024x16 + 512x32 buffer | **56.9%** | **57%** | **+3.55 ns (77 MHz)** | -0.058 ns (2) | 0 / clean |
 | 4 kits + 6 threads (m2mt, no IR stage) | - | 1024x16 + 512x32 | 66.6% | 80% | -1.86 ns (152) | -0.061 ns (16) | 0 / clean |
 
