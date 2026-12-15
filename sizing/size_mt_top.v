@@ -29,6 +29,15 @@ module tt_um_asmit203_weave (
   always @(posedge clk) rst_s <= {rst_s[0], rst_n};
   wire rstn = rst_s[1];
 
+  // Reset tree: one registered copy per block, so no single flop drives
+  // ~10k reset loads through a long buffer chain (was the slow-corner
+  // critical path, 1.5 ns slew).
+  reg r_seq, r_pool, r_x, r_top;
+  reg [K-1:0] r_kit;
+  always @(posedge clk) begin
+    r_seq <= rstn; r_pool <= rstn; r_x <= rstn; r_top <= rstn; r_kit <= {K{rstn}};
+  end
+
   wire [15:0] a;
   wire [7:0]  wd;
   wire        wr, rd, pop;
@@ -53,7 +62,7 @@ module tt_um_asmit203_weave (
   wire [7:0]  scfg_a, scfg_d, srd;
 
   mt_seq #(.T(T), .K(K)) u_seq (
-      .clk(clk), .rst_n(rstn), .wr(wr && a[15:8] == 8'h08), .waddr(a[5:0]), .wdata(wd),
+      .clk(clk), .rst_n(r_seq), .wr(wr && a[15:8] == 8'h08), .waddr(a[5:0]), .wdata(wd),
       .raddr(a[5:0]), .rdata(srd),
       .imem_men(im_men), .imem_wen(im_wen), .imem_ren(im_ren), .imem_addr(im_addr),
       .imem_din(im_din), .imem_q(im_q),
@@ -81,7 +90,7 @@ module tt_um_asmit203_weave (
   genvar g;
   generate for (g = 0; g < K; g = g + 1) begin : g_kit
     size_kit #(.ID(g), .FAW(FAW)) u_kit (
-        .clk(clk), .rst_n(rstn), .wr(kwr && ka[15:8] == g + 1), .waddr(ka[4:0]), .wdata(kwd),
+        .clk(clk), .rst_n(r_kit[g]), .wr(kwr && ka[15:8] == g + 1), .waddr(ka[4:0]), .wdata(kwd),
         .raddr(a[4:0]), .rdata(krd[g]),
         .act_in(act), .act_kit(act_kit), .mov_data(mov_data), .mov_to_fifo(mov_fifo), .mov_to_shift(mov_shift),
         .flag_clr(fclr), .flag_idx(fidx), .flags(kfl[g*32 +: 32]), .mov_a(kma[g*32 +: 32]), .mov_b(kmb[g*32 +: 32]),
@@ -92,11 +101,11 @@ module tt_um_asmit203_weave (
 
   // ------------------------------------------------------------ pools
   wire [7:0] prd, xrd;
-  size_pool #(.L(K), .WITH_LUT(1), .FI2(1)) u_pool0 (
-      .clk(clk), .rst_n(rstn), .wr(wr && a[15:8] == 8'h10), .waddr(a[6:0]), .wdata(wd),
+  size_pool #(.L(K), .WITH_LUT(1), .FI2(1), .CFG_RB(0)) u_pool0 (
+      .clk(clk), .rst_n(r_pool), .wr(wr && a[15:8] == 8'h10), .waddr(a[6:0]), .wdata(wd),
       .raddr(a[6:0]), .rdata(prd), .from_lanes(to_pool), .to_lanes(pool_ret));
   size_xpool #(.K(K)) u_xpool (
-      .clk(clk), .rst_n(rstn), .wr(wr && a[15:8] == 8'h12), .waddr(a[4:0]), .wdata(wd),
+      .clk(clk), .rst_n(r_x), .wr(wr && a[15:8] == 8'h12), .waddr(a[4:0]), .wdata(wd),
       .raddr(a[4:0]), .rdata(xrd), .from_kits(to_x), .to_kits(x_ret));
 
   // ------------------------------------------------------------ packet buffer (512x32)
@@ -110,7 +119,7 @@ module tt_um_asmit203_weave (
   reg  [31:0] pb_hold;
   reg         pb_rd1;
   always @(posedge clk) begin
-    if (!rstn) begin
+    if (!r_top) begin
       pb_own <= 2'd0; pb_wp <= 9'd0; pb_ra <= 9'd0; pb_men <= 1'b0; pb_wen <= 1'b0; pb_ren <= 1'b0;
       pb_addr <= 9'd0; pb_din <= 32'd0; pb_rd1 <= 1'b0;
     end else begin
@@ -140,11 +149,19 @@ module tt_um_asmit203_weave (
                                         .wdata(wd), .q(rcfg));
   wire [5:0] r_uo;
   router_proxy #(.L(K)) u_rt (
-      .clk(clk), .rst_n(rstn), .lane_out(lane_out), .lane_oe(lane_oe),
+      .clk(clk), .rst_n(r_top), .lane_out(lane_out), .lane_oe(lane_oe),
       .ui(ui_in[4:0]), .uio_in(uio_in), .uo(r_uo), .uio_out(uio_out), .uio_oe(uio_oe),
       .lane_in(lane_in),
       .cfg_osel(rcfg[55:0]), .cfg_omode(rcfg[83:56]), .cfg_isel(rcfg[84 +: 16*K]),
       .cfg_iinv(rcfg[148 +: 4*K]), .cfg_filt(rcfg[164 +: 13]));
+
+  // ------------------------------------------------------------ write checksum
+  // Config is write-only (the host keeps a shadow copy); the host checks its
+  // SPI writes against this running checksum of {address, data} instead.
+  reg [15:0] wsum;
+  always @(posedge clk)
+    if (!rstn) wsum <= 16'hFFFF;
+    else if (wr) wsum <= {wsum[14:0], wsum[15]} ^ {a[7:0] ^ a[15:8], wd};
 
   // ------------------------------------------------------------ readback
   reg [3:0] rsel;
@@ -158,8 +175,7 @@ module tt_um_asmit203_weave (
                      rsel == 4'd9  ? prd :
                      rsel == 4'd10 ? xrd :
                      rsel == 4'd11 ? pb_hold[pbb*8 +: 8] :
-                     rsel == 4'd12 ? rcfg[a[4:0]*8 +: 8] :
-                     rsel == 4'd0  ? 8'h57 :
+                     rsel == 4'd0  ? (a[1:0] == 2'd1 ? wsum[7:0] : a[1:0] == 2'd2 ? wsum[15:8] : 8'h57) :
                      krd[(rsel[2:0] - 3'd1) & 3'd3];
 
   assign uo_out = {miso, |kirq | sirq, r_uo};

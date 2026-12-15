@@ -13,7 +13,8 @@
 module size_pool #(
     parameter L        = 4,
     parameter WITH_LUT = 1,
-    parameter FI2      = 1     // second fault injector (own 64-bit config at 0x60-0x67)
+    parameter FI2      = 1,    // second fault injector (own 64-bit config at 0x60-0x67)
+    parameter CFG_RB   = 1     // 0: config is write-only (status readback only)
 ) (
     input  wire         clk,
     input  wire         rst_n,
@@ -177,7 +178,7 @@ module size_pool #(
   end endgenerate
 
   always @(posedge clk) begin
-    if (raddr < 7'd58) rdata <= cfg[raddr[5:0]*8 +: 8];
+    if (CFG_RB && raddr < 7'd58) rdata <= cfg[raddr[5:0]*8 +: 8];
     else case (raddr[3:0])
       4'h0: rdata <= crc_out[7:0];
       4'h1: rdata <= crc_out[15:8];

@@ -91,8 +91,7 @@ module size_xpool #(
   end endgenerate
 
   always @(posedge clk) begin
-    if (raddr < 5'd22) rdata <= cfg[raddr*8 +: 8];
-    else case (raddr)
+    case (raddr)   // status only: config is write-only
       5'd24: rdata <= rw0[7:0] ^ rw0[15:8] ^ rw0[23:16] ^ rw0[31:24];
       5'd25: rdata <= rw1[7:0] ^ rw1[15:8] ^ rw1[23:16] ^ rw1[31:24];
       5'd26: rdata <= pwin[7:0] ^ pwin[15:8] ^ pwin[23:16] ^ pwin[31:24];

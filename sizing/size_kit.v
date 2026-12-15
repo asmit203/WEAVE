@@ -8,7 +8,7 @@
  * (x_in / to_x); line coders from the line-coder pool (pool_in / to_pool).
  * The sequencer is shared (mt_seq): actions arrive with act_kit.
  *
- * Config bytes: 0x00-0x13 config (160 bits), 0x14-0x16 TX stage,
+ * Config bytes: 0x00-0x13 config (160 bits, write-only; bits 61-80 unused), 0x14-0x16 TX stage,
  * 0x17 TX push, 0x18 RX pop.
  */
 `default_nettype none
@@ -65,7 +65,6 @@ module size_kit #(
   wire        msb    = cfg[53];
   wire [5:0]  len    = cfg[59:54];
   wire        rxdir  = cfg[60];          // shift register used for RX
-  wire [19:0] evmask = cfg[80:61];
   wire [47:0] route  = cfg[128:81];      // 16 source muxes x 3
   wire [7:0]  rmisc  = cfg[136:129];
 
@@ -128,7 +127,7 @@ module size_kit #(
 
   wire [31:0] events = {pool_in, x_in[3:0], txf_level[0], rxf_level[0], bcount[1:0],
                    edg0, edg1, tick0, 1'b0, sval, bdone, 1'b0, txf_empty,
-                   rxf_full, rxf_empty, txf_full, lane_in, bdone} & {12'hFFF, evmask};
+                   rxf_full, rxf_empty, txf_full, lane_in, bdone};
   // sticky event flags for the thread bound to this kit
   always @(posedge clk)
     if (!rst_n) flags <= 32'd0;
@@ -144,8 +143,7 @@ module size_kit #(
   assign irq      = ~rxf_empty & rmisc[5];
 
   always @(posedge clk) begin
-    if (raddr < 5'd20) rdata <= cfg[raddr*8 +: 8];
-    else case (raddr)
+    case (raddr)   // status only: config is write-only (host keeps a shadow)
       5'd20: rdata <= {2'b0, txf_empty, txf_full, rxf_empty, rxf_full, bdone, sval};
       5'd24: rdata <= rxf_dout[7:0];
       5'd25: rdata <= rxf_dout[15:8];

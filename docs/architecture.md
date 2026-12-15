@@ -23,6 +23,8 @@ design intent; where they differ, this file wins and §4 gets a pointer here.
 | D14 | Sequencer | **One barrel core, 4 thread contexts, 8-entry slot table** (thread / HOST / IDLE), shadow table committed at the table boundary | 3 protocols at once + 1 controller thread (bridge, fault campaign, watchdog). Per-session speed split (7.5 MIPS steps); HOST slots reload IMEM while other threads run. Pipeline: fetch -> SRAM -> IR -> execute; pc+1 prediction, redirect kills the thread's in-flight fetches |
 | D15 | Protocol kits | **3 kits**: 1 timer, 2 edge, sampler, bit counter, 1 shift + barrel, 2x32 TX/RX FIFO, 16 source muxes; sticky event flags live in the kit | 4 kits + 6 threads measured 66.6% with 152 setup / 16 hold violations and was dropped. Extras pool (2 timers, 2 shift, bit counter, pattern matcher, owner per unit) gives a kit what UART full duplex or SPI needs |
 | D16 | Register file | 4 threads x R0..R3 x 16, one clock-gate cell per register, no reset, 2 read / 1 write port | 105k -> 77k um2 on the 6-thread proxy (3 read / 4 write ports and per-thread flags before). Programs initialise registers before use |
+| D17 | Config readback | **Config is write-only**; readback keeps status, FIFO, sequencer debug. A 16-bit running checksum of {address, data} (page 0, bytes 1-2) lets the host verify its SPI writes. Kit event mask dropped | The host keeps a shadow copy anyway. Each config store had a byte-wide read mux back to the host. Field-by-field audit found no other trim that keeps flexibility (32-bit CRC fields: CRC-24/OpenPGP, CRC-8/I.432; 24-bit timer: 300 baud; 16 pulse segments: NEC IR). 3-kit proxy: synthesis 432.6k -> 402.3k um2, utilization 54.2% -> 51.5% |
+| D18 | Reset tree | One registered copy of the synchronized reset per block (sequencer, each kit, pools, router/buffer) | A single reset flop drove ~10k loads through a buf_1 chain (1.47 ns slew) and became the slow-corner critical path (+1.54 ns). Per-block copies: +5.66 ns (91 MHz). Reset takes one cycle longer |
 
 ## 2. Platform facts used
 
@@ -101,6 +103,7 @@ per pool copy ~60k µm² (+18k with the LUT), about half of it config.
 | 2 lanes (m2l2) | 411k | 2 x 256x16 | 38.7% | 38% | +5.14 ns | +0.026 ns | 0 / clean |
 | 3 lanes (m2l3) | 567k | 3 x 256x16 | 53.9% | 64% | +1.59 ns | -0.010 ns (1) | 0 / clean |
 | 3 kits + 4 threads + weave.sdc (M3 cut 1) | 495k | 1024x16 + 512x32 buffer | **54.2%** | 57% | +4.40 ns (81 MHz) | +0.011 ns | 0 / clean |
+| 3 kits + 4 threads + cuts 1-3 + reset tree (D12, D17, D18) | 463k | 1024x16 + 512x32 buffer | **51.5%** | 50% | +5.66 ns (91 MHz) | +0.024 ns | 0 / clean |
 | **3 kits + 4 threads (m2mt3)** | **528k** | 1024x16 + 512x32 buffer | **56.9%** | **57%** | **+3.55 ns (77 MHz)** | -0.058 ns (2) | 0 / clean |
 | 4 kits + 6 threads (m2mt, no IR stage) | - | 1024x16 + 512x32 | 66.6% | 80% | -1.86 ns (152) | -0.061 ns (16) | 0 / clean |
 
