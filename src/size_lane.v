@@ -6,8 +6,8 @@
  * buffer and congestion numbers. Everything is observable from the host, so
  * synthesis keeps it.
  *
- * Config (byte offsets): 0x00-0x21 bank A (272 bits), 0x22-0x2B bank B of
- * the 80-bit route word, 0x2C ctrl ([0] flip bank, [1] halt, [2] step),
+ * Config (byte offsets): 0x00-0x1F config (256 bits; the top 80 are the route
+ * word), 0x2C ctrl ([1] halt, [2] step),
  * 0x2D-0x30 TX word (push on 0x30), 0x31 RX pop, 0x38-0x3B IMEM write
  * (addr, lo, hi, write).
  */
@@ -40,52 +40,48 @@ module size_lane #(
 );
 
   // ------------------------------------------------------------ config
-  localparam NB = 272;
-  wire [NB-1:0] cfg;      // bank A (no reset: the host loads it)
-  wire [79:0]   bankb;    // bank B of the route word
-  reg           live, halt, step;
+  localparam NB = 256;
+  wire [NB-1:0] cfg;      // no reset: the host loads it
+  reg           halt, step;
   reg  [23:0]   tx_stage;
   wire          seq_flip;
 
-  cfg_store #(.NB(NB), .AW(6)) u_cfga (.clk(clk), .wr(wr && waddr < 6'h22), .waddr(waddr),
+  cfg_store #(.NB(NB), .AW(6)) u_cfga (.clk(clk), .wr(wr && waddr < 6'h20), .waddr(waddr),
                                        .wdata(wdata), .q(cfg));
-  cfg_store #(.NB(80), .AW(6)) u_cfgb (.clk(clk), .wr(wr && waddr >= 6'h22 && waddr < 6'h2C),
-                                       .waddr(waddr - 6'h22), .wdata(wdata), .q(bankb));
   always @(posedge clk)
     if (wr && waddr >= 6'h2D && waddr <= 6'h2F) tx_stage[(waddr - 6'h2D)*8 +: 8] <= wdata;
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      live <= 1'b0; halt <= 1'b1; step <= 1'b0;
+      halt <= 1'b1; step <= 1'b0;
     end else begin
       step <= 1'b0;
       if (wr && waddr == 6'h2C) begin
-        if (wdata[0]) live <= ~live;
-        halt <= wdata[1];
+        halt <= wdata[1] | seq_flip;
         step <= wdata[2];
-      end else if (seq_flip) live <= ~live;
+      end
     end
   end
 
-  wire [79:0] route = live ? bankb : cfg[271:192];
+  wire [79:0] route = cfg[255:176];
 
   wire [23:0] div0   = cfg[23:0];
-  wire [23:0] phase0 = cfg[47:24];
-  wire [23:0] div1   = cfg[71:48];
-  wire [1:0]  emode0 = cfg[77:76];
-  wire [1:0]  emode1 = cfg[79:78];
-  wire        maj    = cfg[80];
-  wire [5:0]  bcn    = cfg[86:81];
-  wire [1:0]  bps0   = cfg[88:87];
-  wire        msb0   = cfg[89];
-  wire [1:0]  bps1   = cfg[91:90];
-  wire        msb1   = cfg[92];
-  wire [5:0]  len    = cfg[98:93];
-  wire [31:0] pval   = cfg[130:99];
-  wire [31:0] pmask  = cfg[162:131];
-  wire        pfill  = cfg[163];
-  wire [1:0]  slot   = cfg[171:170];
-  wire [19:0] evmask = cfg[191:172];
+  wire [23:0] phase0 = {cfg[39:24], 8'd0};
+  wire [23:0] div1   = {cfg[55:40], 8'd0};     // timer 1: 16-bit integer divider
+  wire [1:0]  emode0 = cfg[57:56];
+  wire [1:0]  emode1 = cfg[59:58];
+  wire        maj    = cfg[60];
+  wire [5:0]  bcn    = cfg[66:61];
+  wire [1:0]  bps0   = cfg[68:67];
+  wire        msb0   = cfg[69];
+  wire [1:0]  bps1   = cfg[71:70];
+  wire        msb1   = cfg[72];
+  wire [5:0]  len    = cfg[78:73];
+  wire [31:0] pval   = cfg[110:79];
+  wire [31:0] pmask  = cfg[142:111];
+  wire        pfill  = cfg[143];
+  wire [1:0]  slot   = cfg[145:144];
+  wire [19:0] evmask = cfg[165:146];
 
   // ------------------------------------------------------------ blocks
   wire        tick0, tick1, edg0, edg1, sbit, sval, bdone, pmatch;
@@ -194,10 +190,9 @@ module size_lane #(
   assign irq      = seq_irq | (~rxf_empty & route[78]);
 
   always @(posedge clk) begin
-    if (raddr < 6'h22)       rdata <= cfg[raddr[5:0]*8 +: 8];
-    else if (raddr < 6'h2C)  rdata <= bankb[(raddr - 6'h22)*8 +: 8];
+    if (raddr < 6'h20)       rdata <= cfg[raddr[4:0]*8 +: 8];
     else case (raddr)
-      6'h2C: rdata <= {live, halt, txf_empty, txf_full, rxf_empty, rxf_full, bdone, pmatch};
+      6'h2C: rdata <= {1'b0, halt, txf_empty, txf_full, rxf_empty, rxf_full, bdone, pmatch};
       6'h31: rdata <= rxf_dout[7:0];
       6'h32: rdata <= rxf_dout[15:8];
       6'h33: rdata <= rxf_dout[23:16];

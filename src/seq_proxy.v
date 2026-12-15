@@ -4,7 +4,7 @@
  * It has the parts the §4.5 sequencer needs, at their real widths, so its
  * area is representative:
  *   PC 8 bit + 2-bit slot, prefetch IR (16), R0..R3 x 16, 32 event flags,
- *   WAIT with timeout counter, JMP cond, JTAB, ADD/CMP/DEC, MOV between
+ *   WAIT with timeout (counts down the named R), JMP cond, JTAB, ADD/CMP/DEC, MOV between
  *   FIFO / shift / R / config field, 3 action fields x 5 bits -> 32 strobes,
  *   config write port, debug halt/step.
  * IMEM is the external SRAM macro (imem_addr / imem_q).
@@ -27,8 +27,8 @@ module seq_proxy (
     output reg         mov_to_fifo,
     output reg         mov_to_shift,
     output reg         cfg_wr,
-    output reg  [7:0]  cfg_waddr,
-    output reg  [7:0]  cfg_wdata,
+    output wire [7:0]  cfg_waddr,
+    output wire [7:0]  cfg_wdata,
     output reg         irq,
     output wire [7:0]  dbg_pc
 );
@@ -37,11 +37,12 @@ module seq_proxy (
   reg [15:0] ir;
   reg [15:0] r [0:3];
   reg [31:0] flags;
-  reg [15:0] tmo;
   reg        waiting;
   reg [3:0]  dly;
 
   assign dbg_pc = pc;
+  assign cfg_waddr = imm;
+  assign cfg_wdata = ra[7:0];
   assign mov_data = (ir[7:6] == 2'd0) ? mov_src_a : (ir[7:6] == 2'd1) ? mov_src_b :
                     (ir[7:6] == 2'd2) ? {16'd0, r[ir[11:10]]} : {r[ir[11:10]], r[ir[9:8]]};
 
@@ -74,10 +75,10 @@ module seq_proxy (
   integer i;
   always @(posedge clk) begin
     if (!rst_n) begin
-      pc <= 8'd0; ir <= 16'd0; flags <= 32'd0; tmo <= 16'd0; waiting <= 1'b0; dly <= 4'd0;
+      pc <= 8'd0; ir <= 16'd0; flags <= 32'd0; waiting <= 1'b0; dly <= 4'd0;
       for (i = 0; i < 4; i = i + 1) r[i] <= 16'd0;
       actions <= 32'd0; mov_to_fifo <= 1'b0; mov_to_shift <= 1'b0;
-      cfg_wr <= 1'b0; cfg_waddr <= 8'd0; cfg_wdata <= 8'd0; irq <= 1'b0; imem_addr <= 10'd0;
+      cfg_wr <= 1'b0; irq <= 1'b0; imem_addr <= 10'd0;
     end else begin
       flags        <= flags | events;
       actions      <= 32'd0;
@@ -88,8 +89,8 @@ module seq_proxy (
         if (dly != 4'd0) dly <= dly - 4'd1;
         else if (waiting) begin
           if (flags[ev]) begin waiting <= 1'b0; flags[ev] <= 1'b0; pc <= pc + 8'd1; end
-          else if (tmo == 16'd1) begin waiting <= 1'b0; pc <= imm; end
-          else if (tmo != 16'd0) tmo <= tmo - 16'd1;
+          else if (r[rs] == 16'd1) begin waiting <= 1'b0; pc <= imm; end   // timeout counts down Rn
+          else if (r[rs] != 16'd0) r[rs] <= r[rs] - 16'd1;
         end else begin
           ir  <= imem_q;
           dly <= ir[3:0] & {4{op == 4'h1}};
@@ -100,7 +101,7 @@ module seq_proxy (
               actions[{ir[14:12] ^ ir[11:10], ir[11:10]}] <= 1'b1;
               pc <= pc + 8'd1;
             end
-            4'h2: begin waiting <= 1'b1; tmo <= r[rs]; end                      // WAIT
+            4'h2: waiting <= 1'b1;                                             // WAIT
             4'h3: pc <= take ? imm : pc + 8'd1;                                // JMP
             4'h4: pc <= imm + r[rd][7:0];                                      // JTAB
             4'h5: begin                                                        // MOV
@@ -110,7 +111,7 @@ module seq_proxy (
               mov_to_shift <= ir[2];
               pc <= pc + 8'd1;
             end
-            4'h6: begin cfg_wr <= 1'b1; cfg_waddr <= imm; cfg_wdata <= ra[7:0]; pc <= pc + 8'd1; end // CFG
+            4'h6: begin cfg_wr <= 1'b1; pc <= pc + 8'd1; end                  // CFG
             4'h7: begin r[rd] <= sum[15:0]; pc <= pc + 8'd1; end               // ADDI
             4'h8: begin r[rd] <= ra - 16'd1; pc <= (ra == 16'd1) ? pc + 8'd1 : imm; end // DJNZ
             4'h9: begin r[rd] <= {8'd0, imm}; pc <= pc + 8'd1; end             // LDI
