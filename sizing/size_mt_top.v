@@ -1,0 +1,169 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * M2 SIZING TOP, shared-sequencer option (never on main): one 6-thread
+ * barrel sequencer with an 8-slot table and one 1024x16 IMEM, 4 protocol
+ * kits, extras pool, line-coder pool (+ 2nd fault injector), 512x32 packet
+ * buffer, pin router, host bridge.
+ *
+ * Pages (a[15:8]): 0x01-0x04 kits, 0x08 sequencer, 0x10 line-coder pool,
+ * 0x12 extras pool, 0x13 packet buffer, 0x20 router.
+ */
+`default_nettype none
+
+module tt_um_asmit203_weave (
+    input  wire [7:0] ui_in,
+    output wire [7:0] uo_out,
+    input  wire [7:0] uio_in,
+    output wire [7:0] uio_out,
+    output wire [7:0] uio_oe,
+    input  wire       ena,
+    input  wire       clk,
+    input  wire       rst_n
+);
+
+  localparam K   = 4;
+  localparam T   = 6;
+  localparam FAW = 1;
+
+  reg [1:0] rst_s;
+  always @(posedge clk) rst_s <= {rst_s[0], rst_n};
+  wire rstn = rst_s[1];
+
+  wire [15:0] a;
+  wire [7:0]  wd;
+  wire        wr, rd, pop;
+  wire [7:0]  bus_rdata;
+  wire        miso;
+  host_bridge u_host (
+      .clk(clk), .rst_n(rstn),
+      .cs_n_in(ui_in[7]), .sck_in(ui_in[6]), .mosi_in(ui_in[5]), .miso(miso),
+      .bus_addr(a), .bus_wdata(wd), .bus_wr(wr), .bus_rd(rd), .bus_pop(pop),
+      .bus_rdata(bus_rdata));
+
+  // ------------------------------------------------------------ sequencer + IMEM
+  wire        im_men, im_wen, im_ren;
+  wire [9:0]  im_addr;
+  wire [15:0] im_din, im_q;
+  wire [32*K-1:0] kfl, kma, kmb;
+  wire        fclr;
+  wire [4:0]  fidx;
+  wire [31:0] act, mov_data;
+  wire [1:0]  act_kit;
+  wire        mov_fifo, mov_shift, scfg_wr, sirq;
+  wire [7:0]  scfg_a, scfg_d, srd;
+
+  mt_seq #(.T(T), .K(K)) u_seq (
+      .clk(clk), .rst_n(rstn), .wr(wr && a[15:8] == 8'h08), .waddr(a[5:0]), .wdata(wd),
+      .raddr(a[5:0]), .rdata(srd),
+      .imem_men(im_men), .imem_wen(im_wen), .imem_ren(im_ren), .imem_addr(im_addr),
+      .imem_din(im_din), .imem_q(im_q),
+      .kit_flags(kfl), .kit_mov_a(kma), .kit_mov_b(kmb),
+      .act(act), .act_kit(act_kit), .flag_clr(fclr), .flag_idx(fidx), .mov_data(mov_data), .mov_to_fifo(mov_fifo), .mov_to_shift(mov_shift),
+      .cfg_wr(scfg_wr), .cfg_waddr(scfg_a), .cfg_wdata(scfg_d), .irq(sirq));
+
+  RM_IHPSG13_1P_1024x16_c2_bm_bist imem (
+      .A_CLK(clk), .A_MEN(im_men), .A_WEN(im_wen), .A_REN(im_ren), .A_ADDR(im_addr),
+      .A_DIN(im_din), .A_DLY(1'b1), .A_DOUT(im_q), .A_BM(16'hFFFF),
+      .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
+      .A_BIST_ADDR(10'd0), .A_BIST_DIN(16'd0), .A_BIST_BM(16'd0));
+
+  // sequencer config writes land in the kit config (host-style byte write)
+  wire        kwr  = wr | scfg_wr;
+  wire [15:0] ka   = scfg_wr ? {6'd0, act_kit + 2'd1, scfg_a} : a;
+  wire [7:0]  kwd  = scfg_wr ? scfg_d : wd;
+
+  // ------------------------------------------------------------ kits
+  wire [4*K-1:0] lane_out, lane_oe, lane_in;
+  wire [8*K-1:0] to_pool, pool_ret, to_x, x_ret;
+  wire [7:0]     krd [0:K-1];
+  wire [K-1:0]   kirq, kpush;
+
+  genvar g;
+  generate for (g = 0; g < K; g = g + 1) begin : g_kit
+    size_kit #(.ID(g), .FAW(FAW)) u_kit (
+        .clk(clk), .rst_n(rstn), .wr(kwr && ka[15:8] == g + 1), .waddr(ka[4:0]), .wdata(kwd),
+        .raddr(a[4:0]), .rdata(krd[g]),
+        .act_in(act), .act_kit(act_kit), .mov_data(mov_data), .mov_to_fifo(mov_fifo), .mov_to_shift(mov_shift),
+        .flag_clr(fclr), .flag_idx(fidx), .flags(kfl[g*32 +: 32]), .mov_a(kma[g*32 +: 32]), .mov_b(kmb[g*32 +: 32]),
+        .lane_in(lane_in[g*4 +: 4]), .pool_in(pool_ret[g*8 +: 8]), .x_in(x_ret[g*8 +: 8]),
+        .lane_out(lane_out[g*4 +: 4]), .lane_oe(lane_oe[g*4 +: 4]),
+        .to_pool(to_pool[g*8 +: 8]), .to_x(to_x[g*8 +: 8]), .rx_push(kpush[g]), .irq(kirq[g]));
+  end endgenerate
+
+  // ------------------------------------------------------------ pools
+  wire [7:0] prd, xrd;
+  size_pool #(.L(K), .WITH_LUT(1), .FI2(1)) u_pool0 (
+      .clk(clk), .rst_n(rstn), .wr(wr && a[15:8] == 8'h10), .waddr(a[6:0]), .wdata(wd),
+      .raddr(a[6:0]), .rdata(prd), .from_lanes(to_pool), .to_lanes(pool_ret));
+  size_xpool #(.K(K)) u_xpool (
+      .clk(clk), .rst_n(rstn), .wr(wr && a[15:8] == 8'h12), .waddr(a[4:0]), .wdata(wd),
+      .raddr(a[4:0]), .rdata(xrd), .from_kits(to_x), .to_kits(x_ret));
+
+  // ------------------------------------------------------------ packet buffer (512x32)
+  // Owner kit's RX words stream in; the host reads by address. Macro inputs are flops.
+  reg  [1:0]  pb_own;
+  reg  [8:0]  pb_wp, pb_ra;
+  reg         pb_men, pb_wen, pb_ren;
+  reg  [8:0]  pb_addr;
+  reg  [31:0] pb_din;
+  wire [31:0] pb_q;
+  reg  [31:0] pb_hold;
+  reg         pb_rd1;
+  always @(posedge clk) begin
+    if (!rstn) begin
+      pb_own <= 2'd0; pb_wp <= 9'd0; pb_ra <= 9'd0; pb_men <= 1'b0; pb_wen <= 1'b0; pb_ren <= 1'b0;
+      pb_addr <= 9'd0; pb_din <= 32'd0; pb_rd1 <= 1'b0;
+    end else begin
+      if (wr && a == 16'h1300) pb_own <= wd[1:0];
+      if (wr && a == 16'h1301) pb_ra[7:0] <= wd;
+      if (wr && a == 16'h1302) pb_ra[8] <= wd[0];
+      pb_rd1 <= wr && a == 16'h1303;
+      if (kpush[pb_own]) begin
+        pb_men <= 1'b1; pb_wen <= 1'b1; pb_ren <= 1'b0; pb_addr <= pb_wp;
+        pb_din <= kma[pb_own*32 +: 32]; pb_wp <= pb_wp + 9'd1;
+      end else begin
+        pb_men <= wr && a == 16'h1303; pb_wen <= 1'b0; pb_ren <= wr && a == 16'h1303; pb_addr <= pb_ra;
+      end
+    end
+    if (pb_rd1) pb_hold <= pb_q;
+  end
+
+  RM_IHPSG13_1P_512x32_c2_bm_bist pbuf (
+      .A_CLK(clk), .A_MEN(pb_men), .A_WEN(pb_wen), .A_REN(pb_ren), .A_ADDR(pb_addr),
+      .A_DIN(pb_din), .A_DLY(1'b1), .A_DOUT(pb_q), .A_BM(32'hFFFFFFFF),
+      .A_BIST_CLK(1'b0), .A_BIST_EN(1'b0), .A_BIST_MEN(1'b0), .A_BIST_WEN(1'b0), .A_BIST_REN(1'b0),
+      .A_BIST_ADDR(9'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0));
+
+  // ------------------------------------------------------------ router
+  wire [183:0] rcfg;
+  cfg_store #(.NB(184), .AW(5)) u_rcfg (.clk(clk), .wr(wr && a[15:8] == 8'h20), .waddr(a[4:0]),
+                                        .wdata(wd), .q(rcfg));
+  wire [5:0] r_uo;
+  router_proxy #(.L(K)) u_rt (
+      .clk(clk), .rst_n(rstn), .lane_out(lane_out), .lane_oe(lane_oe),
+      .ui(ui_in[4:0]), .uio_in(uio_in), .uo(r_uo), .uio_out(uio_out), .uio_oe(uio_oe),
+      .lane_in(lane_in),
+      .cfg_osel(rcfg[55:0]), .cfg_omode(rcfg[83:56]), .cfg_isel(rcfg[84 +: 16*K]),
+      .cfg_iinv(rcfg[148 +: 4*K]), .cfg_filt(rcfg[164 +: 13]));
+
+  // ------------------------------------------------------------ readback
+  reg [3:0] rsel;
+  reg [1:0] pbb;
+  always @(posedge clk) if (rd) begin
+    rsel <= a[15:8] == 8'h08 ? 4'd8 : a[15:8] == 8'h10 ? 4'd9 : a[15:8] == 8'h12 ? 4'd10 :
+            a[15:8] == 8'h13 ? 4'd11 : a[15:8] == 8'h20 ? 4'd12 : {1'b0, a[10:8]};
+    pbb  <= a[1:0];
+  end
+  assign bus_rdata = rsel == 4'd8  ? srd :
+                     rsel == 4'd9  ? prd :
+                     rsel == 4'd10 ? xrd :
+                     rsel == 4'd11 ? pb_hold[pbb*8 +: 8] :
+                     rsel == 4'd12 ? rcfg[a[4:0]*8 +: 8] :
+                     rsel == 4'd0  ? 8'h57 :
+                     krd[(rsel[2:0] - 3'd1) & 3'd3];
+
+  assign uo_out = {miso, |kirq | sirq, r_uo};
+
+  wire _unused = &{ena, pop, 1'b0};
+
+endmodule
