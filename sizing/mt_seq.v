@@ -85,6 +85,11 @@ module mt_seq #(
   reg [2:0]  t1, t2, t3;
   reg [7:0]  p1, p2, p3;
   reg [15:0] ir;
+  // S2 -> S3 thread window: the executing thread's R0..R3, kit binding and
+  // compare flags, picked by t2 one stage early (keeps the 4T:1 read off the ALU path)
+  reg [63:0] win;
+  reg [1:0]  kb3;
+  reg [1:0]  cf3;
 
   // ------------------------------------------------------------ S2 execute
   wire [3:0]  op  = ir[15:12];
@@ -92,10 +97,10 @@ module mt_seq #(
   wire [1:0]  rs  = ir[9:8];
   wire [7:0]  imm = ir[7:0];
   wire [2:0]  te  = t3 % T;
-  wire [15:0] ra  = rf[(te*4 + rd)*16 +: 16];
-  wire [15:0] rb  = rf[(te*4 + rs)*16 +: 16];
-  wire [1:0]  kb  = kit[te*2 +: 2];
-  wire [31:0] fl  = {kit_flags[(kb % K)*32 + 6 +: 26], cf[te*2 +: 2], kit_flags[(kb % K)*32 +: 4]};
+  wire [15:0] ra  = win[rd*16 +: 16];
+  wire [15:0] rb  = win[rs*16 +: 16];
+  wire [1:0]  kb  = kb3;
+  wire [31:0] fl  = {kit_flags[(kb % K)*32 + 6 +: 26], cf3, kit_flags[(kb % K)*32 +: 4]};
   wire [31:0] ma  = kit_mov_a[(kb % K)*32 +: 32];
   wire [31:0] mb  = kit_mov_b[(kb % K)*32 +: 32];
   wire [16:0] sum = {1'b0, ra} + {1'b0, (op == 4'h7) ? {8'd0, imm} : rb};
@@ -110,7 +115,7 @@ module mt_seq #(
       3'd2: take = (rb == 16'd0);
       3'd3: take = (rb != 16'd0);
       3'd4: take = ~fhit;
-      3'd5: take = cf[te*2 + 1];
+      3'd5: take = cf3[1];
       default: take = 1'b0;
     endcase
   end
@@ -157,6 +162,15 @@ module mt_seq #(
     assign rf[gi*16 +: 16] = q;
   end endgenerate
 
+  wire [2:0]  t2m   = t2 % T;
+  wire [63:0] rf_t2 = rf[t2m*64 +: 64];
+  wire        byp   = v3 && we && te == t2m;
+  wire [63:0] win_n;
+  genvar wi;
+  generate for (wi = 0; wi < 4; wi = wi + 1) begin : g_win
+    assign win_n[wi*16 +: 16] = (byp && rd == wi) ? wv : rf_t2[wi*16 +: 16];
+  end endgenerate
+
   wire [7:0] fp = (redirect && te == tf) ? npc : fpc[tf*8 +: 8];
 
   always @(posedge clk) begin
@@ -165,6 +179,7 @@ module mt_seq #(
       kit <= 16'd0; base <= {6*T{1'b0}}; h_pend <= 1'b0; cnt <= 3'd0;
       v1 <= 1'b0; v2 <= 1'b0; v3 <= 1'b0; t1 <= 3'd0; t2 <= 3'd0; t3 <= 3'd0;
       p1 <= 8'd0; p2 <= 8'd0; p3 <= 8'd0; ir <= 16'd0;
+      win <= 64'd0; kb3 <= 2'd0; cf3 <= 2'd0;
       imem_men <= 1'b0; imem_wen <= 1'b0; imem_ren <= 1'b0; imem_addr <= 10'd0; imem_din <= 16'd0;
       act <= 32'd0; act_kit <= 2'd0; flag_clr <= 1'b0; flag_idx <= 5'd0;
       mov_data <= 32'd0; mov_to_fifo <= 1'b0; mov_to_shift <= 1'b0;
@@ -210,6 +225,9 @@ module mt_seq #(
       t2 <= t1; p2 <= p1;
       v3 <= v2 && !(redirect && t2 == t3);
       t3 <= t2; p3 <= p2; ir <= imem_q;
+      win <= win_n;
+      kb3 <= kit[t2m*2 +: 2];
+      cf3 <= (v3 && op == 4'hA && te == t2m) ? {dif[16], dif[15:0] == 16'd0} : cf[t2m*2 +: 2];
 
       act <= 32'd0; mov_to_fifo <= 1'b0; mov_to_shift <= 1'b0; cfg_wr <= 1'b0; irq <= 1'b0;
       flag_clr <= v3 && op == 4'h2 && fhit;
