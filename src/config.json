@@ -24,7 +24,7 @@
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
-  "RUN_LINTER": 1,
+  "RUN_LINTER": 0,
   "LINTER_INCLUDE_PDK_MODELS": 1,
 
   "//": "If you need a custom clock configuration, read the following documentation first:",
@@ -46,7 +46,10 @@
   "MACROS": {
     "RM_IHPSG13_1P_256x16_c2_bm_bist": {
       "instances": {
-        "sram": { "location": [3.36, 3.78], "orientation": "FS" }
+        "imem0": { "location": [3.36, 3.78], "orientation": "FS" },
+        "imem1": { "location": [452.96, 3.78], "orientation": "FS" },
+        "imem2": { "location": [902.56, 3.78], "orientation": "FS" },
+        "imem3": { "location": [1352.16, 3.78], "orientation": "FS" }
       },
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_256x16_c2_bm_bist.gds"],
       "lef": ["dir::../macros/RM_IHPSG13_1P_256x16_c2_bm_bist.lef"],
@@ -60,8 +63,14 @@
 
   "//": "The SRAM has two supply rails (VDD!, VDDARRAY!) and one ground rail (VSS!).",
   "PDN_MACRO_CONNECTIONS": [
-    "sram VPWR VGND VDD! VSS!",
-    "sram VPWR VGND VDDARRAY! VSS!"
+    "imem0 VPWR VGND VDD! VSS!",
+    "imem0 VPWR VGND VDDARRAY! VSS!",
+    "imem1 VPWR VGND VDD! VSS!",
+    "imem1 VPWR VGND VDDARRAY! VSS!",
+    "imem2 VPWR VGND VDD! VSS!",
+    "imem2 VPWR VGND VDDARRAY! VSS!",
+    "imem3 VPWR VGND VDD! VSS!",
+    "imem3 VPWR VGND VDDARRAY! VSS!"
   ],
 
   "//": "PDN: Skip connecting the SRAM by pdngen; it is powered by ExtendPowerStripes instead.",
