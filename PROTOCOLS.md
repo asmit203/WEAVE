@@ -1,0 +1,183 @@
+# WEAVE protocol catalogue (target: 60+ counted)
+
+This is the single list of protocols. `BUILD_INSTRUCTIONS.md` §4 and §9 refer to it.
+- Core: 70 protocols. Stretch: 11 more.
+- Goal at submission: **≥ 60 counted**. The leaders are ProtoSeq at 62 and Lyrebird at 61 (model only).
+- The 10 spare core protocols are slack for the ones that turn out harder than expected.
+
+## Counting rule (we publish this in the write-up, so the count can be trusted)
+
+A protocol **counts** only if all of these hold:
+1. It is a named standard or de-facto spec with its own framing, line coding or timing. A baud-rate change is not a new protocol, and UART-at-a-different-speed variants are merged into one row.
+2. It is expressed as `protocols/<name>.yaml`, run through weavec, with **no protocol-specific RTL**.
+3. **Evidence level L2 or higher** (see below), in CI.
+4. The roles and speeds tested are listed in the auto-generated scoreboard (`docs/scoreboard.md`).
+
+Signal interfaces (servo PWM, quadrature encoder, STEP/DIR, frequency counter) are listed under
+"bonus" and **not counted**.
+
+## Evidence levels
+
+| Level | Meaning |
+|---|---|
+| L1 | Python model sim passes against the oracle |
+| L2 | **RTL cocotb sim passes against the oracle** (minimum to count) |
+| L3 | Gate-level sim passes (all design-set protocols + 1 per family) |
+| L4 | Fault-injection profile run: the device-under-test model detects or reacts as specified |
+| L5 | Real hardware: FPGA capture or a real device (optional, shown in the video) |
+
+Oracle = upstream sigrok decoder when one exists (independent of us). Otherwise it is a reference model
+written from the spec by a different author/session than the YAML, cited by spec section.
+
+## Phases
+- **D = design set** (20): built before the RTL freeze. Together they exercise every block and pin mode, so they shape the RTL.
+- **F = factory** (50): added after the freeze, as YAML + test only. `git diff rtl-freeze -- src/` must stay empty.
+- **C = census** (subset of F, marked C): pre-registered at the freeze tag as "not designed for". This is the post-freeze flexibility proof.
+- **S = stretch** (11): only after 60 are counted.
+
+## Block key
+- Timing and data: T = baud/timer · E = edge det · S = sampler/DPLL · BC = bit counter · SR = shift reg (`xN` = bits per shift) · F = FIFO · M = pattern match
+- Line coding: CRC · NZ = NRZI · BP = biphase family (Manchester / biphase-mark / biphase-space / Miller) · ST = stuffer · PC = pulse codec · LUT = symbol LUT
+- Other: RR = response rules · SEQ+ = heavy sequencer work
+- Pin modes: PP push-pull · OD open-drain · DP diff pair · BRZ bipolar RZ pair · PAR parallel bus
+
+---
+
+## 1. Async NRZ family (UART core)
+
+| # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
+|---|---|---|---|---|---|---|---|
+| 1 | UART (5-9 bits, parity, 1/1.5/2 stop) | D | T S BC SR F CRC(parity) | 2-4 PP | – | 300 baud to 3 Mbaud | sigrok `uart` |
+| 2 | Modbus RTU (RS-485, 3.5-char gap, CRC-16) | F | T S SR F CRC, idle timer, DE pin | 3 PP | RS-485 xcvr | 9.6k to 115k | sigrok `modbus` |
+| 3 | LIN 2.x (break, sync, PID, checksum) | F | T S SR F M, auto-baud SEQ+ | 1 PP | LIN xcvr | 19.2k | sigrok `lin` |
+| 4 | DMX512 (break, MAB, 513 slots) | F | T SR F, idle timer | 1-2 PP | RS-485 xcvr | 250k | sigrok `dmx512` |
+| 5 | MIDI 1.0 (running status) | F | T S SR F | 2 PP | opto (RX) | 31.25k | sigrok `midi` |
+| 6 | IrDA SIR (3/16 RZ pulses) | F | T PC SR F | 2 PP | IR xcvr | 9.6k to 115k | own model |
+| 7 | ISO 7816-3 T=0 smart card (error signal + retransmit) | F | T S SR F RR OD | 3 (IO, CLK, RST) | card socket | 9.6k ETU | own model |
+| 8 | Futaba SBUS (inverted 8E2, 25-byte frame) | F C | T S SR F | 1 PP | inverter optional (we invert in the pin router) | 100k | own model |
+| 9 | PROFIBUS DP FDL telegrams (SD1-SD4, FCS) | F | T S SR F M | 3 PP | RS-485 xcvr | 9.6k to 1.5M | own model |
+| 10 | IO-Link (COM2, wake-up pulse, M-sequence) | F | T S SR F CRC | 2 PP | IO-Link PHY | 38.4k | own model |
+| 11 | AVR UPDI (half-duplex, break + 0x55 sync) | F | T S SR F, auto-baud | 1 OD | – | 225k | own model |
+| 12 | AVR debugWIRE | F C | T S SR F, auto-baud | 1 OD | – | f/128 | own model |
+| 13 | CRSF / ExpressLRS (CRC-8 DVB-S2) | F | T S SR F CRC | 1-2 PP | – | 420k | own model |
+
+## 2. Synchronous clocked serial
+
+| # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
+|---|---|---|---|---|---|---|---|
+| 14 | SPI controller, modes 0-3 | D | T BC SR x1 F | 4 PP | – | up to 15 MHz | sigrok `spi` |
+| 15 | SPI target, modes 0-3 | D | E BC SR F | 4 PP | – | up to clk/4 | sigrok `spi` |
+| 16 | Dual/Quad SPI (1-1-4, 1-4-4 flash read) | D | T BC SR x4 F | 6 | – | 15 MHz | sigrok `spiflash` |
+| 17 | Microwire (93Cxx EEPROM) | F | T BC SR F | 4 PP | – | 2 MHz | sigrok `microwire` |
+| 18 | SSI absolute encoder | F | T BC SR F | 2 PP | RS-422 xcvr | 1 MHz | own model |
+| 19 | BiSS-C (CRC-6) | F | T E BC SR F CRC | 2 PP | RS-422 xcvr | 10 MHz | own model |
+| 20 | EnDat 2.2 (CRC-5) | F | T BC SR F CRC | 2 PP | RS-485 xcvr | 4 MHz | own model |
+| 21 | I2S (controller + target) | D | T BC SR F | 3-4 PP | – | 48k x 32 x 2 | sigrok `i2s` |
+| 22 | TDM / DSP-mode audio (up to 8 slots) | F | T BC SR F | 3-4 PP | – | 12.288 MHz BCLK | sigrok `tdm_audio` |
+| 23 | PDM mic in / PDM out | F | T SR F | 2 PP | – | 3.072 MHz | own model |
+| 24 | SGPIO (storage backplane) | F C | T BC SR F | 4 PP | – | 100 kHz | own model |
+| 25 | XY2-100 galvo (20-bit, parity) | F C | T BC SR F CRC(parity) | 4 PP | RS-422 xcvr | 2 MHz | sigrok `xy2-100` |
+| 26 | PlayStation (PSX) controller | F | T BC SR F, ACK edge | 5 | – | 250 kHz | own model |
+| 27 | NES / SNES controller | F | T BC SR | 3 PP | – | 100 kHz | sigrok `nes_gamepad` |
+| 28 | MDIO (Clause 22 + 45) | F | T BC SR F, turnaround OD | 2 | – | 2.5 MHz | sigrok `mdio` |
+| 29 | JTAG (TAP walk, IR/DR scan) | D | T BC SR x2 F SEQ+ | 4-5 PP | – | 15 MHz | sigrok `jtag` |
+| 30 | ARM SWD | D | T BC SR F CRC(parity), turnaround | 2 | – | 15 MHz | sigrok `swd` |
+| 31 | Atmel PDI | F | T BC SR F CRC(parity) | 2 | – | 1 MHz | sigrok `avr_pdi` |
+| 32 | Microchip ICSP (PIC, 2-wire) | F | T BC SR F | 2-3 | – | 1 MHz | own model |
+
+## 3. Open-drain / multi-drop
+
+| # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
+|---|---|---|---|---|---|---|---|
+| 33 | I2C controller + target (stretching, repeated start) | D | T E S BC SR F M RR OD | 2 OD | pull-ups | 100k / 400k / 1M | sigrok `i2c` |
+| 34 | SMBus (PEC CRC-8, timeouts, ARA) | F | as I2C + CRC | 2-3 OD | pull-ups | 100k | sigrok `i2c` + own PEC check |
+| 35 | PS/2 (device + host) | F | E BC SR F CRC(parity) OD | 2 OD | pull-ups | 10-16 kHz | sigrok `ps2` |
+| 36 | 1-Wire (standard + overdrive, CRC-8) | D | T PC S CRC OD | 1 OD | pull-up | 15.4k / 125k | sigrok `onewire_link` |
+| 37 | TI HDQ (battery gauge) | F C | T PC SR OD | 1 OD | pull-up | 5k | own model |
+| 38 | HDMI-CEC | F | T PC SR F M RR OD | 1 OD | pull-up (3.3 V) | 400 bps | sigrok `cec` |
+| 39 | Commodore IEC serial bus | F C | T E SR F OD SEQ+ | 3 OD | 5 V level shift | ~ 1 kB/s | own model |
+| 40 | Apple Desktop Bus (ADB) | F C | T PC SR F OD | 1 OD | 5 V level shift | 10 kbps | own model |
+| 41 | STM8 SWIM | F | T PC SR F OD | 1 OD | – | low-speed | sigrok `swim` |
+
+## 4. Pulse-time coded (pulse codec block)
+
+| # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
+|---|---|---|---|---|---|---|---|
+| 42 | WS2812 / SK6812 | D | PC SR F | 1 PP | level shift | 800 kbps | sigrok `rgb_led_ws281x` |
+| 43 | DShot150/300/600 (CRC-4) | F | PC SR F CRC | 1 PP | – | 600 kbps | own model |
+| 44 | RC PPM (CPPM, 8 ch) | F | PC F | 1 PP | – | 22.5 ms frames | own model |
+| 45 | NEC IR (TX + RX) | D | PC SR F M | 1-2 PP | IR LED / receiver | 38k-carrier option via T | sigrok `ir_nec` |
+| 46 | Philips RC-5 | F | BP SR F | 1-2 PP | IR | 36k carrier | sigrok `ir_rc5` |
+| 47 | Sony SIRC (12/15/20-bit) | F | PC SR F | 1-2 PP | IR | 40k carrier | sigrok `ir_sirc` |
+| 48 | DHT11 / DHT22 | F C | PC SR OD | 1 OD | pull-up | – | own model |
+| 49 | N64 / GameCube Joybus | F | PC SR F OD | 1 OD | pull-up | 250 kbps | own model |
+| 50 | SENT (SAE J2716, CRC-4 nibbles) | D | PC F CRC | 1 PP | – | 3 µs tick | own model |
+| 51 | SAE J1850 VPW | F | PC SR F CRC | 1 | J1850 xcvr | 10.4 kbps | sigrok `sae_j1850` |
+| 52 | IRIG-B (DC level shift) | F C | PC F | 1 PP | – | 100 pps | own model |
+| 53 | DCF77 time code (from receiver module) | F | PC SR | 1 in | DCF77 module | 1 bps | sigrok `dcf77` |
+| 54 | Wiegand 26/34 | F | PC SR F | 2 OD | pull-ups | – | sigrok `wiegand` |
+| 55 | Morse (CW keyer + auto-speed decoder) | F C | PC F, auto-baud | 1 | – | 5-40 WPM | sigrok `morse` |
+| 56 | Kansas City Standard (cassette FSK) | F C | T PC SR F | 1-2 | RC filter | 300 / 1200 bps | own model |
+
+## 5. Line-coded / framed
+
+| # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
+|---|---|---|---|---|---|---|---|
+| 57 | CAN 2.0A/B (arbitration, ACK, error frames) | D | T E S BC SR F M CRC ST RR | 2 PP | CAN xcvr | 125k to 1M | sigrok `can` |
+| 58 | HDLC / SDLC (flags, 0-bit stuffing, CRC-16/X.25) | D | T S SR F M CRC ST | 2 PP | – | up to 4 Mbps | own model |
+| 59 | USB 1.1 low-speed (NRZI, stuffing, CRC5/16, SYNC/EOP) | D | T E S BC SR F M CRC NZ ST DP RR | 2 DP | 1.5k pull, series R | 1.5 Mbps | sigrok `usb_signalling`/`usb_packet` |
+| 60 | USB Power Delivery BMC (4b5b, CRC-32) | D | T S BP LUT SR F M CRC | 1-2 | CC transceiver | 300 kbps | sigrok `usb_power_delivery` |
+| 61 | 10BASE-T (Manchester, NLP, CRC-32) | D | T E S BP SR F M CRC | 2-4 | magnetics + oscillator | 10 Mbps | own model + Wireshark pcap |
+| 62 | MIL-STD-1553B (Manchester II, 3-bit sync) | F | T S BP SR F M CRC(parity) | 2-3 | 1553 xcvr | 1 Mbps | own model |
+| 63 | ARINC 429 (bipolar RZ, label, parity) | D | T PC SR F CRC(parity) BRZ | 2 BRZ | line driver | 12.5k / 100k | own model |
+| 64 | S/PDIF (biphase-mark, B/M/W preambles) | D | T S BP SR F M | 1 PP | optical or coax driver | 48 kHz frames | sigrok `spdif` |
+| 65 | SMPTE LTC timecode | F C | T S BP SR F M | 1 PP | – | 2.4 kbps | own model |
+| 66 | DALI (Manchester, 1200 bps) | F | T S BP SR F | 2 | DALI PHY | 1200 bps | sigrok `dali` |
+| 67 | ARM SWO (Manchester or NRZ) | F | T S BP SR F | 1 in | – | up to 6 Mbps | sigrok `arm_tpiu`/`arm_itm` |
+
+## 6. Parallel / display
+
+| # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
+|---|---|---|---|---|---|---|---|
+| 68 | Intel 8080 / Motorola 6800 LCD bus (incl. HD44780 4-bit) | D | T SR x8 F PAR | 11-12 | – | 2-5 MHz | own model |
+| 69 | IEEE 1284 SPP (Centronics) | F | T SR x8 F E PAR | 10 | 5 V level shift | 150 kB/s | sigrok `parallel` |
+| 70 | HUB75 LED matrix (RGB x2, ABCD, CLK/LAT/OE) | F | T BC SR x6 F PAR | 13 | 5 V buffers | 10 MHz CLK | own model |
+
+## 7. Stretch (only after 60 are counted)
+
+| # | Protocol | Why it is a stretch |
+|---|---|---|
+| S1 | CAN FD (bit-rate switch through config bank B, CRC-17/21) | Data phase above 2 Mbps is tight at 60 MHz with resync |
+| S2 | USB 1.1 full-speed | 5 clocks per bit at 60 MHz; RX DPLL is marginal |
+| S3 | I3C SDR | Per-bit OD/PP switch + T-bit; full speed is not reachable |
+| S4 | PECI | Variable-speed bit timing, CRC-8 FCS |
+| S5 | MIPI SPMI | Arbitration sequence |
+| S6 | TI Spy-Bi-Wire | Time-multiplexed JTAG on 2 wires |
+| S7 | MFM / FM floppy read | Needs the Miller mode + a long DPLL lock |
+| S8 | DisplayPort AUX | Differential Manchester, 1 Mbps, needs AC coupling |
+| S9 | Dreamcast Maple Bus | 2 Mbps phase-swapped 2-wire |
+| S10 | MII (10 Mbit mode) | 12 pins + 2 clocks in |
+| S11 | VGA timing (sync + low-res pixels) | Pixel clock must be an integer divide of clk |
+
+## Bonus signal interfaces (not counted)
+- Servo PWM
+- Quadrature encoder
+- STEP/DIR
+- Frequency/period counter
+- Logic-analyser capture (sniffer mode)
+- Clock generator
+
+## Block coverage check
+
+Every block must be used by at least 3 design-set protocols, so that none is shaped by a single protocol:
+
+| Block | Design-set users |
+|---|---|
+| Pulse codec | 1-Wire, WS2812, NEC IR, SENT, ARINC 429 |
+| Biphase family | USB PD, 10BASE-T, S/PDIF |
+| Stuffer | CAN, HDLC, USB LS |
+| NRZI | USB LS. **Only 1**: add DShot bidirectional (GCR + NRZI) as a check, or merge NRZI into the biphase family block |
+| Symbol LUT | USB PD. **Only 1**: add bidirectional DShot GCR and 4b5b on 10BASE-T link pulses as checks, or drop the LUT and do 4b5b with `JTAB` |
+| Multi-bit shift (x4, x8) | QSPI, 8080 |
+| Response rules | I2C, CAN, USB LS |
+| Diff pair / BRZ / OD pin modes | USB LS / ARINC 429 / I2C + 1-Wire |
