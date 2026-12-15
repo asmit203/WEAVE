@@ -12,7 +12,8 @@
 
 module size_pool #(
     parameter L        = 4,
-    parameter WITH_LUT = 1
+    parameter WITH_LUT = 1,
+    parameter FI2      = 1     // second fault injector (own 64-bit config at 0x60-0x67)
 ) (
     input  wire         clk,
     input  wire         rst_n,
@@ -136,6 +137,27 @@ module size_pool #(
     assign lt_out = 8'd0; assign lt_v = 1'b0; assign lt_miss = 1'b0;
   end endgenerate
 
+  // optional second fault injector
+  wire [7:0] o_fi2;
+  wire [1:0] fi2_own;
+  generate if (FI2) begin : g_fi2
+    wire [63:0] c2;
+    cfg_store #(.NB(64), .AW(3)) u_cfg2 (.clk(clk), .wr(wr && waddr[6:3] == 4'b1100), .waddr(waddr[2:0]),
+                                         .wdata(wdata), .q(c2));
+    wire [7:0] s_fi2 = pick(from_lanes, c2[63:62]);
+    wire f_line, f_hold, f_kick, f_inh, f_dup, f_act, f_done;
+    blk_fault u_fi2 (.clk(clk), .rst_n(rst_n), .arm(s_fi2[5]), .trig(s_fi2[4]), .bit_tick(s_fi2[1]),
+                     .line_in(s_fi2[0]), .line_out(f_line), .tmr_hold(f_hold), .tmr_kick(f_kick),
+                     .stuff_inh(f_inh), .dup(f_dup), .active(f_act), .fault_done(f_done),
+                     .cfg_type(c2[2:0]), .cfg_pos(c2[10:3]), .cfg_mag(c2[18:11]), .cfg_len(c2[26:19]),
+                     .cfg_repeat(c2[30:27]), .cfg_rand(c2[31]), .cfg_rmask(c2[39:32]), .cfg_seed(c2[55:40]),
+                     .cfg_seed_load(wr && waddr == 7'h67), .cfg_idle(c2[56]), .cfg_bypass(c2[57]));
+    assign o_fi2 = {f_line, f_hold, f_kick, f_dup, f_act, f_done, f_inh, 1'b0};
+    assign fi2_own = c2[63:62];
+  end else begin : g_nofi2
+    assign o_fi2 = 8'd0; assign fi2_own = 2'd0;
+  end endgenerate
+
   // unit outputs back to their owner lane (8 bits per lane)
   wire [7:0] o_crc = {crc_ok, crc_bit, 6'd0};
   wire [7:0] o_nz  = {2'd0, nz_lvl, nz_bit, nz_v, 3'd0};
@@ -151,7 +173,7 @@ module size_pool #(
         ({8{owner[1:0]   == g}} & o_crc) ^ ({8{owner[3:2]   == g}} & o_nz) ^
         ({8{owner[5:4]   == g}} & o_bp)  ^ ({8{owner[7:6]   == g}} & o_st) ^
         ({8{owner[9:8]   == g}} & o_pc)  ^ ({8{owner[11:10] == g}} & o_fi) ^
-        ({8{owner[13:12] == g}} & o_lt);
+        ({8{owner[13:12] == g}} & o_lt)  ^ ({8{fi2_own == g}} & o_fi2);
   end endgenerate
 
   always @(posedge clk) begin
