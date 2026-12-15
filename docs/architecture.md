@@ -7,9 +7,9 @@ design intent; where they differ, this file wins and §4 gets a pointer here.
 
 | # | Question | Decision | Why (numbers in §3-§4) |
 |---|---|---|---|
-| D1 | Lane count | **2** | Hardened proxies (CI-exact, �4): 2 lanes = 38.6% utilization, 0 DRC, 87 MHz worst corner. 3 lanes route but at 53.8% with a -10 ps hold violation and 66.6 MHz: no room left for the M3 extras (response rules, timestamp, trigger, chaining, debug port). 4 lanes cannot fit (49% before LibreLane's 1.3x synthesis factor). Protocol count does not depend on lanes |
+| D1 | Lane count | **Superseded by D14 (2026-12-15):** shared sequencer, 4 threads, 3 protocol kits | Was 2 lanes. Measured: 2 lanes 38.6%, 3 lanes 53.8% (-10 ps hold, 66.6 MHz), 3 kits + 4 threads 56.9% *including* the packet buffer (77 MHz). Protocol count does not depend on lanes |
 | D2 | Pool | **2 copies** of CRC, pulse codec, fault injector, biphase, stuffer, NRZI; **1** symbol LUT | Two lanes can each run a CRC / pulse / attack protocol at once; USB LS uses both CRCs (CRC5 + CRC16) with no bank switch. A pool copy is ~60k µm², mostly config |
-| D3 | IMEM | `RM_IHPSG13_1P_256x16_c2_bm_bist`, one per lane (4 slots x 64 words) | 28.1k µm² of macro vs ~200k µm² as flops; the macro is already proven in M0/M1 (IR drop, LVS, carved LEF) |
+| D3 | IMEM | **One `RM_IHPSG13_1P_1024x16_c2_bm_bist`** shared by all threads (per-thread base, 16-word steps) | Was one 256x16 per lane. Clock-to-q is 7.7 ns in the slow corner, so the sequencer registers the instruction (IR stage) before decoding |
 | D4 | Deep FIFO SRAM | **Yes: one `RM_IHPSG13_1P_512x32_c2_bm_bist` (2 KB) shared packet buffer**, movable TX/RX split per lane. Hard gate in M3: final utilization <= 45%, else drop it | Costs 79.7k �m� of macro area but only ~4k �m� of logic. Brings back 10BASE-T (a full 1518-byte frame fits), long USB / HUB75 frames, and gives sniffer mode a capture buffer. The 2-lane floorplan has the bottom-edge room (2 x 237 + 417 �m of 1724) |
 | D5 | Lane FIFOs | 2 x 32 TX + 2 x 32 RX, flops | Depth 4 costs +10.6k µm² per lane and buys nothing: the host link (SPI <= clk/8, ~4.5 Mbit/s payload) is the bottleneck, not the FIFO |
 | D6 | Config storage | Flops, **one clock-gate cell per byte** (`cfg_store.v`), no reset | 52 µm²/bit instead of 69 (write-enable mux) or 82 (with reset): -25% on ~2700 config bits |
@@ -20,6 +20,9 @@ design intent; where they differ, this file wins and §4 gets a pointer here.
 | D11 | Shift register | No per-register right-align barrel; one barrel per lane at the RX FIFO input | 7.8k -> 5.1k µm² per shift register |
 | D12 | Hold fixing | Keep LibreLane's repair, margins 0.05 ns (placement) / 0.02 ns (routing); M3 adds a custom SDC with a smaller post-CTS hold uncertainty | 1,909 hold buffers on the 2-lane proxy (~2.5% utilization) even at the lower margins. Main source: the IHP SRAM pins (-0.8 ns hold) and the generic SDC's 0.25 ns uncertainty, applied on top of propagated clocks |
 | D13 | Floorplan | IMEM macros on the bottom edge, x = 3.36 + k x 44.96 µm (on the PDN stripe pitch), FS orientation, spread evenly; logic above | The die is 1724 x 711 µm; every macro is on the Metal4 stripe grid, so ExtendPowerStripes powers it with no new PDN code |
+| D14 | Sequencer | **One barrel core, 4 thread contexts, 8-entry slot table** (thread / HOST / IDLE), shadow table committed at the table boundary | 3 protocols at once + 1 controller thread (bridge, fault campaign, watchdog). Per-session speed split (7.5 MIPS steps); HOST slots reload IMEM while other threads run. Pipeline: fetch -> SRAM -> IR -> execute; pc+1 prediction, redirect kills the thread's in-flight fetches |
+| D15 | Protocol kits | **3 kits**: 1 timer, 2 edge, sampler, bit counter, 1 shift + barrel, 2x32 TX/RX FIFO, 16 source muxes; sticky event flags live in the kit | 4 kits + 6 threads measured 66.6% with 152 setup / 16 hold violations and was dropped. Extras pool (2 timers, 2 shift, bit counter, pattern matcher, owner per unit) gives a kit what UART full duplex or SPI needs |
+| D16 | Register file | 4 threads x R0..R3 x 16, one clock-gate cell per register, no reset, 2 read / 1 write port | 105k -> 77k um2 on the 6-thread proxy (3 read / 4 write ports and per-thread flags before). Programs initialise registers before use |
 
 ## 2. Platform facts used
 
@@ -90,6 +93,18 @@ routing (Metal3 at 95%).
 
 Per lane ~95k µm² (sequencer 23k, glue 21k, config 19k, FIFOs 11k, shift 10k, timers 7k);
 per pool copy ~60k µm² (+18k with the LUT), about half of it config.
+
+### 4b. Shared-sequencer proxies (local, CI-exact flow, 2026-12-15)
+
+| Design | Std-cell area after P&R (um2) | Macros | Utilization | Metal3 (global route) | Slow-corner setup WS | Fast-corner hold WS | DRC / LVS |
+|---|---|---|---|---|---|---|---|
+| 2 lanes (m2l2) | 411k | 2 x 256x16 | 38.7% | 38% | +5.14 ns | +0.026 ns | 0 / clean |
+| 3 lanes (m2l3) | 567k | 3 x 256x16 | 53.9% | 64% | +1.59 ns | -0.010 ns (1) | 0 / clean |
+| **3 kits + 4 threads (m2mt3)** | **528k** | 1024x16 + 512x32 buffer | **56.9%** | **57%** | **+3.55 ns (77 MHz)** | -0.058 ns (2) | 0 / clean |
+| 4 kits + 6 threads (m2mt, no IR stage) | - | 1024x16 + 512x32 | 66.6% | 80% | -1.86 ns (152) | -0.061 ns (16) | 0 / clean |
+
+Proxies: `sizing/mt_seq.v`, `sizing/size_kit.v`, `sizing/size_xpool.v`, `sizing/size_mt_top.v` (K, T localparams). The 4-kit rerun with the IR stage was stopped: the area alone rules it out.
+M3 starts with area cuts that keep speed and flexibility (hold-buffer SDC, config field trims), then re-hardens with the M3 features.
 
 ## 5. Protocol recount after the cuts
 
