@@ -6,13 +6,13 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.v host_bridge.v lane.v blk_baud.v blk_edge.v blk_sampler.v blk_bitcnt.v blk_shift.v blk_fifo.v sram_bb.v
+PROJECT_SOURCES = project.v host_bridge.v seq.v kit.v xpool.v pool.v router.v cfg_store.v blk_baud.v blk_edge.v blk_sampler.v blk_bitcnt.v blk_shift.v blk_fifo.v blk_pattern.v blk_crc.v blk_nrzi.v blk_stuff.v blk_biphase.v blk_pulse.v blk_lut.v blk_fault.v sram_bb.v
 
 # Behavioural model of the IHP SRAM macro (RTL and gate level simulation).
 # SIM also skips the macro's blackbox declaration in src/sram_bb.v.
-SRAM_MODEL = $(PWD)/sram_model/RM_IHPSG13_1P_256x16_c2_bm_bist.v $(PWD)/sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v
+SRAM_MODEL = $(PWD)/sram_model/RM_IHPSG13_1P_1024x16_c2_bm_bist.v $(PWD)/sram_model/RM_IHPSG13_1P_512x32_c2_bm_bist.v $(PWD)/sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v
 VERILOG_SOURCES += $(SRAM_MODEL)
-COMPILE_ARGS += -DFUNCTIONAL -DSIM
+COMPILE_ARGS += -DFUNCTIONAL -DSIM -I$(SRC_DIR)
 
 ifneq ($(GATES),yes)
 

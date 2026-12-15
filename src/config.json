@@ -38,7 +38,7 @@
   "PNR_SDC_FILE": "dir::weave.sdc",
   "SIGNOFF_SDC_FILE": "dir::weave.sdc",
 
-  "//": "======== IHP SRAM macro (RM_IHPSG13_1P_256x16_c2_bm_bist) ========",
+  "//": "======== IHP SRAM macros: IMEM RM_IHPSG13_1P_1024x16_c2_bm_bist, packet buffer RM_IHPSG13_1P_512x32_c2_bm_bist (D3, D4, D13) ========",
 
   "//": "Insert the Project.ExtendPowerStripes step (librelane_plugin_sram_pdn.py) after the PDN generator.",
   "meta": {
@@ -51,25 +51,66 @@
   "//": "towards the logic. x = 3.36 puts the macro's power columns right under the PDN stripes (defined by PDN_* below).",
   "//": "MACROS lef: the PDK LEF with the Metal4 OBS carved out of the VDD!/VDDARRAY! column gaps (tools/carve_sram_lef.py), else OpenROAD 26Q2 IR drop fails with PSM-0043/0069.",
   "MACROS": {
-    "RM_IHPSG13_1P_256x16_c2_bm_bist": {
+    "RM_IHPSG13_1P_1024x16_c2_bm_bist": {
       "instances": {
-        "sram": { "location": [3.36, 3.78], "orientation": "FS" }
+        "imem": {
+          "location": [
+            3.36,
+            3.78
+          ],
+          "orientation": "FS"
+        }
       },
-      "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_256x16_c2_bm_bist.gds"],
-      "lef": ["dir::../macros/RM_IHPSG13_1P_256x16_c2_bm_bist.lef"],
+      "gds": [
+        "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_1024x16_c2_bm_bist.gds"
+      ],
+      "lef": [
+        "dir::../macros/RM_IHPSG13_1P_1024x16_c2_bm_bist.lef"
+      ],
       "lib": {
-        "*_typ_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x16_c2_bm_bist_typ_1p20V_25C.lib"],
-        "*_fast_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x16_c2_bm_bist_fast_1p32V_m55C.lib"],
-        "*_slow_*": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x16_c2_bm_bist_slow_1p08V_125C.lib"]
+        "*_typ_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_1024x16_c2_bm_bist_typ_1p20V_25C.lib"
+        ],
+        "*_fast_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_1024x16_c2_bm_bist_fast_1p32V_m55C.lib"
+        ],
+        "*_slow_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_1024x16_c2_bm_bist_slow_1p08V_125C.lib"
+        ]
+      }
+    },
+    "RM_IHPSG13_1P_512x32_c2_bm_bist": {
+      "instances": {
+        "pbuf": {
+          "location": [
+            1262.24,
+            3.78
+          ],
+          "orientation": "FS"
+        }
+      },
+      "gds": [
+        "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x32_c2_bm_bist.gds"
+      ],
+      "lef": [
+        "dir::../macros/RM_IHPSG13_1P_512x32_c2_bm_bist.lef"
+      ],
+      "lib": {
+        "*_typ_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_typ_1p20V_25C.lib"
+        ],
+        "*_fast_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_fast_1p32V_m55C.lib"
+        ],
+        "*_slow_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_slow_1p08V_125C.lib"
+        ]
       }
     }
   },
 
   "//": "The SRAM has two supply rails (VDD!, VDDARRAY!) and one ground rail (VSS!).",
-  "PDN_MACRO_CONNECTIONS": [
-    "sram VPWR VGND VDD! VSS!",
-    "sram VPWR VGND VDDARRAY! VSS!"
-  ],
+  "PDN_MACRO_CONNECTIONS": ["imem VPWR VGND VDD! VSS!", "imem VPWR VGND VDDARRAY! VSS!", "pbuf VPWR VGND VDD! VSS!", "pbuf VPWR VGND VDDARRAY! VSS!"],
 
   "//": "PDN: Skip connecting the SRAM by pdngen; it is powered by ExtendPowerStripes instead.",
   "PDN_CFG": "dir::pdn_cfg.tcl",
