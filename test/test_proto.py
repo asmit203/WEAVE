@@ -4,6 +4,7 @@
 # then runs the protocol's `test:` section:
 #   loopback: {OUT_SIG: IN_SIG}     bench wires an output pin to an input pin
 #   loopback_jitter: 8              random per-frame loopback delay 0..7 cycles (default 8)
+#   loopback_idle: expr             cycles at one level before the delay is redrawn (default 32)
 #   timeout_cycles / drain_cycles   wait for all RX words (default 2M) / then idle (2000)
 #   data: [...]                     values d to send
 #   send:    {lane, word: expr(d)}  host pushes each 32-bit word into the lane's TX FIFO
@@ -127,22 +128,29 @@ async def run_proto(dut):
     dut._log.info(f"protocol {name}: " + "; ".join(comp.report))
     pins = await start(dut)
 
-    # Loopback with a random delay of 0..jitter-1 cycles, redrawn while the line is
-    # idle (last 32 samples equal): frames start at random phases to the sequencer
-    # slots, as they would from an asynchronous device.
-    jit = int(t.get("loopback_jitter", 8))
+    # Loopback with a random delay of 0..jitter-1 cycles, redrawn only after the line
+    # has been at one level for `loopback_idle` cycles (expression of params; set it
+    # longer than any constant run inside a frame, or bits get stretched / cut):
+    # frames start at random phases to the sequencer slots, as from an async device.
+    jit = max(int(t.get("loopback_jitter", 8)), 1)
+    idle = int(weavec.evaluate(t.get("loopback_idle", 32), params, "test.loopback_idle"))
+    assert idle >= jit, "test.loopback_idle must be >= loopback_jitter"
     rng = random.Random(int(os.environ.get("SEED", "1")))
+    redraws = collections.Counter()
     for o, i in (t.get("loopback") or {}).items():
         po, pi = sigs[o], sigs[i]
 
-        async def wire(po=po, pi=pi):
-            hist = collections.deque([1] * 64, maxlen=64)
-            d = 0
+        async def wire(po=po, pi=pi, o=o):
+            hist = collections.deque([1] * jit, maxlen=jit)
+            d, run = 0, idle
             while True:
                 await RisingEdge(dut.clk)
-                hist.append(pin_value(dut, po))
-                if len(set(list(hist)[-32:])) == 1:
-                    d = rng.randrange(max(jit, 1))
+                v = pin_value(dut, po)
+                run = run + 1 if v == hist[-1] else 1
+                hist.append(v)
+                if run == idle:                       # once per idle stretch
+                    d = rng.randrange(jit)
+                    redraws[o] += 1
                 drive_in(pins, pi, hist[-1 - d])
         cocotb.start_soon(wire())
 
@@ -204,6 +212,8 @@ async def run_proto(dut):
     if rcv:
         await pop_rx(rcv["lane"])
 
+    if redraws:
+        dut._log.info(f"loopback: delay redrawn {dict(redraws)} times (jitter {jit}, idle {idle})")
     dec = t.get("decode")
     if dec:
         got, exp = bench.run_oracle(dec, samples, params)
