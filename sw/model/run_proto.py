@@ -13,36 +13,17 @@ import collections
 import pathlib
 import random
 import sys
-import types
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-for p in (HERE, ROOT / "isa", ROOT / "sw" / "weavec", ROOT / "test"):
+for p in (HERE, ROOT / "isa", ROOT / "sw" / "weavec"):
     sys.path.insert(0, str(p))
 import weave_cfg as C  # noqa: E402
+import bench  # noqa: E402  (oracles + bench devices, shared with test/test_proto.py)
 import weavec  # noqa: E402
 from chip_model import ChipModel  # noqa: E402
 
 
-def _oracles():
-    """Oracles live in test/test_proto.py; without cocotb (outside the container) import
-    it behind a stub. To be replaced by a cocotb-free shared bench module."""
-    try:
-        import cocotb  # noqa: F401
-    except ImportError:
-        class Any(types.ModuleType):
-            def __getattr__(self, n):
-                return Any(n)
-
-            def __call__(self, *a, **k):          # decorators pass through, factories give stubs
-                return a[0] if a and callable(a[0]) else Any("stub")
-        for n in ("cocotb", "cocotb.clock", "cocotb.triggers"):
-            sys.modules[n] = Any(n)
-    import test_proto
-    return test_proto.ORACLES
-
-
-ORACLES = _oracles()
 SCK_HALF = 4                                  # host SPI: as test/test.py
 KIT_STATUS = C.REGS["kit"][("status", "r")][0]
 KIT_TXSTAGE = C.REGS["kit"][("tx_stage", "w")][0]
@@ -62,9 +43,17 @@ class Bench:
         self.trace = []                       # per clock: (rst_n, ui, uio, uo, uio_out, uio_oe) before the edge
 
     def pin(self, p):
-        """Level of a compiled output pin (uo0-5 / uio0-7)."""
+        """Level of a compiled output pin (uo0-5 / uio0-7); open-drain pins read the bus (uio_in)."""
         i = p["index"]
+        if p.get("mode") == "open_drain":
+            return (self.uio >> (i - 6)) & 1
         return (self.chip.uo_out >> i) & 1 if i < 6 else (self.chip.uio_out >> (i - 6)) & 1
+
+    def chip_level(self, p):
+        """The chip's own level on an output signal: open drain 0 while pulling low (uio_oe), else 1."""
+        if p.get("mode") != "open_drain":
+            return self.pin(p)
+        return 0 if (self.chip.uio_oe >> (p["index"] - 6)) & 1 else 1
 
     def drive(self, p, v):
         i = p["index"]
@@ -72,6 +61,14 @@ class Bench:
             self.ui = (self.ui & ~(1 << i)) | (int(v) << i)
         else:
             self.uio = (self.uio & ~(1 << (i - 5))) | (int(v) << (i - 5))
+
+    def drive_sig(self, p, v):
+        """An input signal's pin, or the uio pin of an open-drain output (the resolved bus)."""
+        if p["dir"] == "out":
+            b = p["index"] - 6
+            self.uio = (self.uio & ~(1 << b)) | (int(v) << b)
+        else:
+            self.drive(p, v)
 
     def set_ui(self, bit, v):
         self.ui = (self.ui & ~(1 << bit)) | (int(v) << bit)
@@ -131,31 +128,15 @@ class Bench:
         return got[4:]
 
 
-def spi_target(b, sigs, dev, replies, got):
-    """Mode-0 SPI target, as test/test_proto.py spi_target."""
-    cs, sck, mosi, miso = (sigs[dev[k]] for k in ("cs", "sck", "mosi", "miso"))
-    n, prev_cs, prev_sck, rx, nb, tx, active = 0, 1, 0, 0, 0, 0, False
-    b.drive(miso, 1)
+def run_device(b, sigs, dev):
+    """Clock a bench.py device: chip output levels in, pin drives out, every clock."""
+    outs = [s for s, p in sigs.items() if p["dir"] == "out"]
+    for s, v in dev.initial().items():
+        b.drive_sig(sigs[s], v)
     while True:
         yield
-        c, k = b.pin(cs), b.pin(sck)
-        if c:
-            active = True
-        if prev_cs and not c and active:
-            tx = replies[n] if n < len(replies) else 0xFF
-            rx, nb = 0, 0
-            b.drive(miso, (tx >> 7) & 1)
-        elif not c and prev_sck and not k:
-            tx = (tx << 1) & 0xFF
-            b.drive(miso, (tx >> 7) & 1)
-        if not c and not prev_sck and k:
-            rx, nb = (rx << 1) | b.pin(mosi), nb + 1
-        if not prev_cs and c and nb:
-            got.append(rx if nb == 8 else (rx, nb))
-            n += 1
-            nb = 0
-            b.drive(miso, 1)
-        prev_cs, prev_sck = c, k
+        for s, v in dev.step({s: b.chip_level(sigs[s]) for s in outs}).items():
+            b.drive_sig(sigs[s], v)
 
 
 def run(name, overrides=None, seed=1, log=print):
@@ -188,29 +169,31 @@ def run(name, overrides=None, seed=1, log=print):
                 buf.append(b.pin(sigs[sig]))
 
     data = t.get("data") or []
-    dev, dev_got = t.get("device"), []
+    dev = t.get("device")
+    device = bench.make_device(dev, params, data, ev) if dev else None
     snd, rcv = t.get("send"), t.get("receive")
-    got_rx = []
+    got_rx, n_inv = [], [0]
 
     def pop_rx(lane):
         page = C.KIT_PAGES[lanes[lane]["kit"]]
         while not (yield from b.rd(page + KIT_STATUS))[0] & RXF_EMPTY:
-            w = yield from b.rd(page + KIT_RXWORD, 4)
+            r = yield from b.rd(page + KIT_RXWORD, 4)
+            w = r[0] | r[1] << 8 | r[2] << 16 | r[3] << 24
             yield from b.wr(page + KIT_RXPOP, 0)
-            got_rx.append(ev(rcv["word"], {**params, "w": w[0] | w[1] << 8 | w[2] << 16 | w[3] << 24},
-                             "test.receive.word"))
+            if "valid" in rcv and not ev(rcv["valid"], {**params, "w": w}, "test.receive.valid"):
+                n_inv[0] += 1                       # e.g. framing error: counted, not compared
+                log(f"receive {rcv['lane']}: invalid word {w:#x}")
+                continue
+            got_rx.append(ev(rcv["word"], {**params, "w": w}, "test.receive.word"))
 
     def main():
-        # tests/test.py start(): 10 clocks of reset, 10 out of reset
-        yield from b.cycles(10)
+        yield from b.cycles(10)                     # test/test.py start(): 10 clocks of reset, 10 out
         b.rst_n = 1
         yield from b.cycles(10)
         for o, i in (t.get("loopback") or {}).items():
             b.start(wire(sigs[o], sigs[i]))
-        if dev:
-            assert dev["model"] == "spi_target", f"unknown device model {dev['model']}"
-            replies = [ev(dev.get("reply", "0xFF"), {**params, "d": d}, "test.device.reply") for d in data]
-            b.start(spi_target(b, sigs, dev, replies, dev_got))
+        if device:
+            b.start(run_device(b, sigs, device))
         for s in comp.image:
             if s["op"] == "reset":
                 b.rst_n = 0
@@ -231,6 +214,13 @@ def run(name, overrides=None, seed=1, log=print):
                 yield from b.wr(page + KIT_TXSTAGE, [(w >> 8) & 0xFF, (w >> 16) & 0xFF, (w >> 24) & 0xFF, w & 0xFF])
                 if rcv:
                     yield from pop_rx(rcv["lane"])
+        if rcv:                                     # wait for every expected RX word
+            n_exp = len(rcv.get("expect_list") or data)
+            left = int(t.get("timeout_cycles", 2_000_000))
+            while len(got_rx) < n_exp and left > 0:
+                yield from b.cycles(500)
+                left -= 500
+                yield from pop_rx(rcv["lane"])
         yield from b.cycles(int(t.get("drain_cycles", 2000)))
         if rcv:
             yield from pop_rx(rcv["lane"])
@@ -239,26 +229,31 @@ def run(name, overrides=None, seed=1, log=print):
     errs = []
     dec = t.get("decode")
     if dec:
-        kw = {k: v for k, v in dec.items() if k != "oracle"}
         try:
-            got = ORACLES[dec["oracle"]](samples, params, **kw)
+            got, exp = bench.run_oracle(dec, samples, params)
+            exp = data if exp is None else exp
         except AssertionError as e:
-            got = f"error: {e}"
-        if got != data:
-            errs.append(f"decode ({dec['oracle']} oracle): {got if isinstance(got, str) else [hex(x) for x in got]}")
+            got, exp = f"error: {e}", data
+        if got != exp:
+            errs.append(f"decode ({dec['oracle']} oracle): {got}, expected {exp}")
         else:
             log(f"decode ({dec['oracle']} oracle): {len(got)} values match")
     if dev:
-        if dev_got != data:
-            errs.append(f"device {dev['model']} received {[hex(x) if isinstance(x, int) else x for x in dev_got]}")
+        exp = t.get("device_expect", data)
+        if device.got != exp:
+            errs.append(f"device {dev['model']} received {device.got}, expected {exp}")
         else:
-            log(f"device {dev['model']}: received {len(dev_got)} values, all match")
+            log(f"device {dev['model']}: received {len(device.got)} values, all match")
     if rcv:
-        exp = [ev(rcv.get("expect", "d"), {**params, "d": d}, "test.receive.expect") for d in data]
+        exp = rcv.get("expect_list") or \
+            [ev(rcv.get("expect", "d"), {**params, "d": d}, "test.receive.expect") for d in data]
+        max_inv = int(rcv.get("max_invalid", 0))
         if got_rx != exp:
             errs.append(f"receive {rcv['lane']}: {[hex(x) for x in got_rx]}, expected {[hex(x) for x in exp]}")
+        elif n_inv[0] > max_inv:
+            errs.append(f"receive {rcv['lane']}: {n_inv[0]} invalid words (max {max_inv})")
         else:
-            log(f"receive {rcv['lane']}: {len(got_rx)} values match")
+            log(f"receive {rcv['lane']}: {len(got_rx)} values match, {n_inv[0]} invalid")
     log(f"{name}: {b.chip.cycles} model clocks")
     return errs, b
 
