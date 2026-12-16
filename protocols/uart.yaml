@@ -10,6 +10,8 @@ params:
                              # + the next slot for the ACT. Measured centre of the passing
                              # window with 0..7 cycles of random frame phase; periods 20-64
                              # pass, 16 fails (test/test_proto.py, loopback_jitter).
+checks:
+  - {expr: "period >= 20", msg: "RX needs >= 20 clock cycles per bit (start-edge latency jitter)"}
 lanes:
   tx:
     config:
@@ -69,5 +71,5 @@ test:
   loopback_jitter: 8         # frames arrive at random phases to the sequencer slots
   data: [0x55, 0xA3, 0x00, 0xFF, 0x0F, 0x80, 0x01, 0xFE, 0x7F, 0x3C, 0xC3, 0x5A, 0x96, 0x69, 0x10, 0xEF]
   send: {lane: tx, word: "0xFFFFFE00 | (d << 1)"}
-  decode: {pin: TXD, oracle: uart, bits: 8}
+  decode: {oracle: uart, pin: TXD, bits: 8}
   receive: {lane: rx, word: "w & 0xFF"}

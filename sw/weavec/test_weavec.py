@@ -52,9 +52,13 @@ def test_override_and_expressions():
     c = W.compile_protocol(uart(), {"period": 48})
     rx = C.unpack("kit", c.blobs["kit"][1])
     assert rx["bcn"] == 9 and rx["phase"] == 24 + 16              # start bit sampled
-    c = W.compile_protocol(uart(), {"period": 16})
+    s = uart()
+    s["checks"] = []
+    c = W.compile_protocol(s, {"period": 16})
     rx = C.unpack("kit", c.blobs["kit"][1])
     assert rx["bcn"] == 8 and rx["phase"] == 16 - 8               # start bit skipped
+    with pytest.raises(WeavecError, match="check failed: RX needs"):
+        W.compile_protocol(uart(), {"period": 16})
     with pytest.raises(WeavecError, match="not a param"):
         W.compile_protocol(uart(), {"nope": 1})
     with pytest.raises(WeavecError, match="unknown name"):

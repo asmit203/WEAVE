@@ -15,6 +15,8 @@ Protocol YAML (v1):
   family: async
   params: {period: 16}            # integers; -D name=value overrides; usable in
                                   # every expression and as .define in programs
+  checks:                         # protocol limits on the params, checked first
+    - {expr: "period >= 20", msg: "RX needs >= 20 cycles per bit"}
   lanes:                          # one kit per lane
     tx:
       kit: 0                      # optional: first free kit
@@ -62,7 +64,7 @@ POOL_UNITS = {
     "st": ("st_o", "st_en", "st_rx"),
     "nz": ("nz_o", "nz_en", "nz_rx"),
     "bp": ("bp_o", "bp_en", "bp_rx"),
-    "pc": ("pc_o", None, None),
+    "pc": ("pc_o", "pc_tx", None),         # enable: pc_tx (TX chain) or pc_rxc (RX classify)
     "fi": ("fi_o", "fi_en", None),
     "lt": ("lt_o", None, None),
 }
@@ -143,6 +145,15 @@ def evaluate(expr, names, where):
         raise WeavecError(f"{where}: bad expression '{expr}': {e.msg}") from None
 
 
+def evaluate_any(v, names, where):
+    """evaluate(), element-wise over lists (array fields) and dicts (named bits)."""
+    if isinstance(v, list):
+        return [evaluate(x, names, f"{where}[{i}]") for i, x in enumerate(v)]
+    if isinstance(v, dict):
+        return {k: evaluate(x, names, f"{where}.{k}") for k, x in v.items()}
+    return evaluate(v, names, where)
+
+
 # ------------------------------------------------------------------ compiler
 class Compiled:
     def __init__(self):
@@ -169,14 +180,18 @@ def compile_protocol(spec, overrides=None):
     """Compile a parsed protocol dict. Raises WeavecError on any static-check failure."""
     out = Compiled()
     out.spec = spec
-    _check_keys(spec, {"name", "title", "family", "doc", "params", "lanes", "pool", "irq", "slots",
-                       "test", "roles", "speeds", "oracle", "faults"}, "protocol")
+    _check_keys(spec, {"name", "title", "family", "doc", "params", "checks", "lanes", "pool", "irq",
+                       "slots", "test", "roles", "speeds", "oracle", "faults"}, "protocol")
     params = {k: evaluate(v, {}, f"params.{k}") for k, v in (spec.get("params") or {}).items()}
     for k, v in (overrides or {}).items():
         if k not in params:
             raise WeavecError(f"-D {k}: not a param of this protocol ({sorted(params)})")
         params[k] = v
     out.params = params
+    for i, chk in enumerate(spec.get("checks") or []):
+        expr, msg = (chk, chk) if isinstance(chk, str) else (chk["expr"], chk.get("msg", chk["expr"]))
+        if not evaluate(expr, params, f"checks[{i}]"):
+            raise WeavecError(f"check failed: {msg} ({', '.join(f'{k}={v}' for k, v in params.items())})")
     lanes = spec.get("lanes") or {}
     if not lanes:
         raise WeavecError("protocol has no lanes")
@@ -219,7 +234,7 @@ def compile_protocol(spec, overrides=None):
             if fn not in C.BLOCKS["kit"]["fields"]:
                 raise WeavecError(f"lanes.{ln}.config.{fn}: not a kit field "
                                   f"({sorted(C.BLOCKS['kit']['fields'])})")
-            f[fn] = evaluate(v, names, f"lanes.{ln}.config.{fn}")
+            f[fn] = evaluate_any(v, names, f"lanes.{ln}.config.{fn}")
         misc = {}
         for b in l.get("misc") or []:
             if b not in misc_bits:
@@ -327,6 +342,8 @@ def compile_protocol(spec, overrides=None):
             raise WeavecError(f"pool.{unit}.lane: '{ln}' is not a lane")
         rx = int(bool(u.pop("rx", False)))
         o_f, en_f, rx_f = POOL_UNITS[unit]
+        if unit == "pc" and rx:
+            en_f = "pc_rxc"
         pool_f[o_f] = lane_kit[ln]
         if en_f:
             pool_f[en_f] = 1
@@ -340,7 +357,7 @@ def compile_protocol(spec, overrides=None):
             full = fn if fn.startswith(pre) else pre + fn
             if full not in C.BLOCKS["pool"]["fields"] or full in (o_f, en_f, rx_f):
                 raise WeavecError(f"pool.{unit}.{fn}: not a {unit} field")
-            pool_f[full] = evaluate(v, params, f"pool.{unit}.{fn}")
+            pool_f[full] = evaluate_any(v, params, f"pool.{unit}.{fn}")
     for (ln, rx), units in chains.items():
         if "st" in units and "bp" in units:
             raise WeavecError(f"lane {ln} {'RX' if rx else 'TX'} chain: stuffer + biphase in one chain "
