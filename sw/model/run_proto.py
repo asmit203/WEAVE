@@ -147,17 +147,22 @@ def run(name, overrides=None, seed=1, log=print):
     log(f"protocol {name}: " + "; ".join(comp.report))
     b = Bench(ChipModel())
     ev = weavec.evaluate
-    jit = int(t.get("loopback_jitter", 8))
+    # loopback delay 0..jitter-1, redrawn once per idle stretch (loopback_idle cycles at one level)
+    jit = max(int(t.get("loopback_jitter", 8)), 1)
+    idle = int(ev(t.get("loopback_idle", 32), params, "test.loopback_idle"))
+    assert idle >= jit, "test.loopback_idle must be >= loopback_jitter"
     rng = random.Random(seed)
 
     def wire(po, pi):
-        hist = collections.deque([1] * 64, maxlen=64)
-        d = 0
+        hist = collections.deque([1] * jit, maxlen=jit)
+        d, run = 0, idle
         while True:
             yield
-            hist.append(b.pin(po))
-            if len(set(list(hist)[-32:])) == 1:
-                d = rng.randrange(max(jit, 1))
+            v = b.pin(po)
+            run = run + 1 if v == hist[-1] else 1
+            hist.append(v)
+            if run == idle:
+                d = rng.randrange(jit)
             b.drive(pi, hist[-1 - d])
 
     samples = {sig: [] for sig, p in sigs.items() if p["dir"] == "out"}
