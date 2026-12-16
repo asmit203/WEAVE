@@ -1,7 +1,10 @@
 name: docs
 
 on:
+  # Milestone stamp only; day to day: tools/ci_local.sh (see gds.yaml).
   push:
+    tags:
+      - "milestone-*"
   workflow_dispatch:
 
 jobs:

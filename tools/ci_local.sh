@@ -1,0 +1,105 @@
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+# Run the whole GitHub Actions flow locally (test.yaml + gds.yaml: gds,
+# precheck, gl_test), with the same tool versions as CI:
+#   LibreLane 3.1.0rc1 image + ciel PDK e73adb40 (tools/harden_local.sh),
+#   tt-support-tools precheck, cocotb in the IIC-OSIC-TOOLS container.
+# GitHub Actions is the final stamp at milestones only (tag milestone-*).
+#
+# Usage (host, Git Bash):  tools/ci_local.sh [--fast | --no-harden] [--committed] [project dir under DESIGNS]
+#   --fast       tests only (ISA check, unit tests, cocotb RTL, lockstep, blocks): ~5 min
+#   --no-harden  reuse the last harden; run precheck + gate-level test on it
+#   (default)    everything: ~35 min
+#   --committed  test HEAD only (git archive), not the working tree: use it
+#                before a milestone tag, so uncommitted work cannot leak in
+# Default project dir: asmit/m3. It needs tt/ (tt-support-tools); the
+# working tree (tracked + untracked, not ignored) is copied into it first.
+set -uo pipefail
+
+MODE=full; SRC=tree
+while [ $# -gt 0 ]; do case "$1" in
+  --fast) MODE=fast; shift ;; --no-harden) MODE=noharden; shift ;; --committed) SRC=head; shift ;;
+  *) break ;; esac; done
+PROJ=${1:-asmit/m3}
+DESIGNS_HOST=${DESIGNS_HOST:-D:/silicon/design/eda/designs}
+CONTAINER=${IIC_CONTAINER:-iic-osic-tools_2612}
+P=/foss/designs/$PROJ
+L=/foss/designs/.ttlocal
+REPO=$(git rev-parse --show-toplevel)
+LOG=$DESIGNS_HOST/$PROJ/ci_local
+SEED=${SEED:-$RANDOM$RANDOM}
+declare -a NAMES RES
+FAIL=0
+
+c() { MSYS_NO_PATHCONV=1 docker exec "$CONTAINER" bash -lc "unset PYTHONPATH; $1"; }
+step() {   # step <name> <log file> <command...>
+  local name=$1 log=$2; shift 2
+  local t0=$(date +%s)
+  printf '%-22s ' "$name"
+  if "$@" > "$LOG/$log" 2>&1; then r=PASS; else r=FAIL; FAIL=1; fi
+  printf '%s  %ss  (%s)\n' "$r" $(( $(date +%s) - t0 )) "$LOG/$log"
+  NAMES+=("$name"); RES+=("$r")
+}
+
+# ---------------------------------------------------------------- sync
+[ -d "$DESIGNS_HOST/$PROJ/tt" ] || { echo "$DESIGNS_HOST/$PROJ/tt missing (copy tt-support-tools there)"; exit 2; }
+mkdir -p "$LOG"
+if [ "$SRC" = head ]; then
+  (cd "$REPO" && git archive HEAD) | tar -xf - -C "$DESIGNS_HOST/$PROJ"
+  REV=$(cd "$REPO" && git rev-parse --short HEAD)
+else
+  (cd "$REPO" && git ls-files -co --exclude-standard -z | tar --null -T - -cf - | tar -xf - -C "$DESIGNS_HOST/$PROJ")
+  REV=$(cd "$REPO" && git describe --always --dirty)
+fi
+echo "== ci_local $MODE: $REV ($SRC) -> $PROJ (lockstep seed $SEED)"
+
+# ---------------------------------------------------------------- test.yaml
+if [ "$MODE" != noharden ]; then
+  step "ISA tables"     isa.log      c "cd $P && python3 tools/gen_isa.py --check"
+  step "unit (sw/)"     unit.log     c "cd $P && python3 -m pytest -q sw"
+  step "cocotb RTL"     rtl.log      c "cd $P/test && rm -rf sim_build results.xml && make && python3 -m cocotb_tools.check_results results.xml"
+  step "lockstep"       lockstep.log c "cd $P/test && SEED=$SEED ROUNDS=40 COCOTB_RESULTS_FILE=results_lockstep.xml make COCOTB_TEST_MODULES=test_lockstep && python3 -m cocotb_tools.check_results results_lockstep.xml"
+  step "block tests"    blocks.log   c "cd $P && python3 test/blocks/run_blocks.py"
+fi
+[ "$MODE" = fast ] && { echo "== $([ $FAIL = 0 ] && echo ALL PASS || echo FAILED)"; exit $FAIL; }
+
+# ---------------------------------------------------------------- gds.yaml: gds
+if [ "$MODE" = full ]; then
+  step "harden"         harden.log   bash "$REPO/tools/harden_local.sh" "$PROJ"
+fi
+metrics() {
+  python - "$DESIGNS_HOST/$PROJ/runs/wokwi/final/metrics.json" <<'EOF'
+import json, sys
+m = json.load(open(sys.argv[1]))
+g = lambda k: m.get(k, "n/a")
+print(f"util {g('design__instance__utilization')}  setup ws {g('timing__setup__ws')}  hold ws {g('timing__hold__ws')}")
+print(f"setup vio {g('timing__setup_vio__count')}  hold vio {g('timing__hold_vio__count')}  DRC {g('route__drc_errors')}  "
+      f"LVS {g('design__lvs_error__count')}  antenna {g('antenna__violating__nets')}")
+fails = [k for k in ("timing__setup_vio__count", "timing__hold_vio__count", "route__drc_errors",
+                     "design__lvs_error__count") if m.get(k, 1) != 0]
+sys.exit(1 if fails else 0)
+EOF
+}
+step "signoff metrics"  metrics.log  metrics
+# pdk.json + final/commit_id.json: tt_tool --harden writes them in CI; harden_local.sh
+# runs LibreLane directly, so write them here the same way (tt/project.py harden())
+# (written from the host: runs/ is owned by the LibreLane image's root user)
+COMMIT=$(cd "$REPO" && git rev-parse HEAD)
+printf '{\n  "app": "Tiny Tapeout local (ci_local.sh)",\n  "repo": "local",\n  "commit": "%s",\n  "workflow_url": null\n}\n' \
+  "$COMMIT" > "$DESIGNS_HOST/$PROJ/runs/wokwi/final/commit_id.json"
+step "tt submission"    submission.log c "cd $P/tt && $L/venv/bin/python -c \"import json; from tech import tech_map; from librelane_utils import write_pdk_json; r = json.load(open('../runs/wokwi/resolved.json')); write_pdk_json(tech_map['ihp-sg13cmos5l'], r, '../runs/wokwi/pdk.json')\" && cd $P && rm -rf tt_submission && $L/venv/bin/python tt/tt_tool.py --print-warnings --pdk ihp-sg13cmos5l && $L/venv/bin/python tt/tt_tool.py --print-stats --pdk ihp-sg13cmos5l && $L/venv/bin/python tt/tt_tool.py --create-tt-submission --pdk ihp-sg13cmos5l && ls tt_submission"
+
+# ---------------------------------------------------------------- gds.yaml: precheck
+step "precheck"         precheck.log c "
+  if [ ! -x $L/precheck-venv/bin/python ]; then
+    python3 -m venv $L/precheck-venv && $L/precheck-venv/bin/pip install -q -r $P/tt/precheck/requirements.txt
+  fi
+  cd $P/tt/precheck && PDK_ROOT=$L/pdk PDK=ihp-sg13cmos5l $L/precheck-venv/bin/python precheck.py \
+    --gds $P/tt_submission/*.gds* --tech ihp-sg13cmos5l"
+
+# ---------------------------------------------------------------- gds.yaml: gl_test
+step "gate-level test"  gl.log       c "cd $P/test && cp ../tt_submission/*.v gate_level_netlist.v && make clean >/dev/null && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make && python3 -m cocotb_tools.check_results results.xml"
+
+echo "== metrics:"; sed 's/^/   /' "$LOG/metrics.log"
+echo "== $([ $FAIL = 0 ] && echo 'ALL PASS: ready for a milestone push (git tag milestone-<name> && git push --tags)' || echo FAILED)"
+exit $FAIL

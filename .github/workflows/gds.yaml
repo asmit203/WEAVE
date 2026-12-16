@@ -1,20 +1,12 @@
 name: gds
 
 on:
-  # ~2 h on the 2-core private-repo runner: only rebuild when the chip, its
-  # docs/precheck inputs or the gate-level test inputs change.
+  # Milestone stamp only (~2 h on the 2-core private-repo runner). Day to day,
+  # tools/ci_local.sh runs this same flow locally (same LibreLane image + PDK).
+  # Trigger: git tag milestone-<name> && git push --tags, or run it by hand.
   push:
-    paths:
-      - "src/**"
-      - "info.yaml"
-      - "docs/info.md"
-      - ".github/workflows/gds.yaml"
-      - "test/Makefile"
-      - "test/tb.v"
-      - "test/test.py"
-      - "test/sram_model/**"
-      - "sw/asm/**"        # test.py assembles its programs
-      - "isa/weave_isa.py"
+    tags:
+      - "milestone-*"
   workflow_dispatch:
 
 jobs:

@@ -412,6 +412,7 @@ Style: Verilog-2005/SV subset that yosys + iverilog + verilator all accept, `` `
   - One-time setup: `tools/setup_local_harden.sh` (in the 2026.12 container, ~8 min) + `docker pull ghcr.io/librelane/librelane:3.1.0rc1` (host).
   - Run: copy the project to `/foss/designs/<dir>` with tt-support-tools in `<dir>/tt`, then `tools/harden_local.sh <dir>` from Git Bash on the host. Results in `<dir>/runs/wokwi`.
   - Two hardens run in parallel fine on this machine (32 cores, 31 GB).
+  - **Day-to-day CI is local:** `tools/ci_local.sh [--fast | --no-harden] [--committed]` runs the whole Actions flow (ISA check, unit tests, cocotb RTL, lockstep, block tests, CI-exact harden, tt submission, precheck, gate-level test; ~35 min, `--fast` ~3 min). GitHub Actions runs only on a `milestone-*` tag (or by hand): `git tag milestone-<name> && git push --tags`, after a green `tools/ci_local.sh --committed`.
   - Quicker but not CI-exact: `/foss/designs/asmit/ttsetup/harden_local.sh` inside the 2026.12 container (its own LibreLane 3.1.0.dev8 + `/foss/tools/openroad-librelane`, ~5 min). Use it to iterate; confirm results with the CI-exact path.
   GL test: copy `runs/wokwi/final/nl/$TOP.nl.v` to `test/gate_level_netlist.v`, then run `make -B GATES=yes`.
 - Iterate locally; push to GitHub Actions for milestones and the submission (precheck and the official GDS still come from CI). Watch the gds/precheck run time (6-hour limit).
