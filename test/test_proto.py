@@ -24,11 +24,13 @@ import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from test import C, Pins, rd, rd1, start, uart_decode, wr  # noqa: E402,F401
+from test import C, Pins, rd, rd1, start, wr  # noqa: E402,F401
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "sw" / "weavec"))
 import weavec  # noqa: E402
+import bench  # noqa: E402  (oracles + bench devices, shared with sw/model/run_proto.py)
+from bench import ORACLES, uart_decode  # noqa: E402,F401  (re-exported for older importers)
 
 KIT_STATUS = C.REGS["kit"][("status", "r")][0]
 KIT_TXSTAGE = C.REGS["kit"][("tx_stage", "w")][0]
@@ -38,165 +40,38 @@ SB = C.REG_BITS["kit_status"]
 TXF_FULL, RXF_EMPTY = 1 << SB["txf_full"], 1 << SB["rxf_empty"]
 
 
-# Oracles decode captured output pins (dict signal -> per-clock samples).
-def uart_oracle(cap, params, pin, bits=8, period=None):
-    return uart_decode(cap[pin], params["period"] if period is None else period, bits)
-
-
-def spi_oracle(cap, params, cs, sck, mosi, bits=8, cpol=0, cpha=0, msb=1):
-    """Bytes on MOSI per CS-low window, sampled on the leading (cpha 0) or trailing SCK edge."""
-    out, cur, n = [], [], len(cap[cs])
-    for i in range(1, n):
-        if cap[cs][i] == 1 and cap[cs][i - 1] == 0 and cur:
-            raise AssertionError(f"SPI: CS rose after {len(cur)} bits")
-        if cap[cs][i]:
-            continue
-        a, b = cap[sck][i - 1] ^ cpol, cap[sck][i] ^ cpol          # 0 -> 1: leading edge
-        if (cpha == 0 and a == 0 and b == 1) or (cpha == 1 and a == 1 and b == 0):
-            cur.append(cap[mosi][i])
-            if len(cur) == bits:
-                v = sum(x << (bits - 1 - k if msb else k) for k, x in enumerate(cur))
-                out.append(v)
-                cur = []
-    return out
-
-
-def i2c_oracle(cap, params, scl, sda):
-    """Transactions [addr, rw, [bytes]] from bus samples: START / repeated START,
-    9-bit frames (8 data + ACK), STOP. Data bytes of a transaction follow the address."""
-    out, cur, bits = [], None, []
-    c, d = cap[scl], cap[sda]
-    for i in range(1, len(c)):
-        if c[i] and c[i - 1] and d[i - 1] != d[i]:
-            if d[i] == 0:                                        # START / repeated START
-                if cur:
-                    out.append(cur)
-                cur, bits = [None, None, []], []
-            else:                                                # STOP
-                if cur:
-                    out.append(cur)
-                cur, bits = None, []
-        elif c[i] and not c[i - 1] and cur is not None:          # SCL rises: sample
-            bits.append(d[i])
-            if len(bits) == 9:
-                v = sum(b << (7 - k) for k, b in enumerate(bits[:8]))
-                if cur[0] is None:
-                    cur[0], cur[1] = v >> 1, v & 1
-                else:
-                    cur[2].append(v)
-                bits = []
-    return out
-
-
-ORACLES = {"uart": uart_oracle, "spi": spi_oracle, "i2c": i2c_oracle}
-
-
-def _uio_bit(dut, sig, name):
-    v = getattr(dut, name).value[sig["index"] - 6]
+def chip_level(dut, p):
+    """The chip's own level on an output signal: push-pull pins read the pin,
+    open-drain pins 0 while pulling low (uio_oe set), else 1 (released)."""
+    if p.get("mode") != "open_drain":
+        return pin_value(dut, p)
+    v = dut.uio_oe.value[p["index"] - 6]
     try:
-        return int(v)
+        return 0 if int(v) else 1
     except ValueError:
-        return None
+        return 1
 
 
-async def i2c_target(dut, pins, sigs, dev, got):
-    """Wired-AND I2C bus with pull-ups (resolves the chip's open-drain SCL / SDA
-    and drives the result into uio_in) plus a target at dev['addr'] (optionally
-    stretching SCL for dev['stretch'] cycles before each ACK slot): ACKs its
-    address and written bytes, answers reads from dev['reply'], stops sending on
-    the controller's NACK. Records [addr, rw, [bytes]] per addressed transaction."""
-    scl, sda = sigs[dev["scl"]], sigs[dev["sda"]]
-    addr, replies = dev["addr"], list(dev.get("reply", []))
-    stretch = int(dev.get("stretch", 0))     # hold SCL low this long after each byte's 8th bit
-    t_sda, t_scl_until, cyc = 1, 0, 0
-    p_scl = p_sda = 1
-    mode, idx, byte, mack, cur, rw, matched = None, 0, 0, 1, None, 0, False
-
-    def bit_to_uio(sig, v):
-        b = sig["index"] - 6
+def drive_sig(pins, p, v):
+    """Drive a bench level onto a signal's pin: an input signal's pin, or the
+    uio pin of an open-drain output signal (the resolved bus)."""
+    if p["dir"] == "out":
+        b = p["index"] - 6
         pins.uio = (pins.uio & ~(1 << b)) | (int(v) << b)
         pins.apply()
-    while True:
-        await RisingEdge(dut.clk)
-        oe_c, oe_d = _uio_bit(dut, scl, "uio_oe"), _uio_bit(dut, sda, "uio_oe")
-        cyc += 1
-        b_scl = (0 if oe_c else 1) & (1 if cyc >= t_scl_until else 0)
-        b_sda = (0 if oe_d else 1) & t_sda
-        bit_to_uio(scl, b_scl)
-        bit_to_uio(sda, b_sda)
-        if b_scl and p_scl and p_sda != b_sda:
-            if b_sda == 0:                          # START / repeated START
-                if cur and matched:
-                    got.append(cur)
-                mode, idx, byte, cur, matched, t_sda = "addr", 0, 0, None, False, 1
-            else:                                   # STOP
-                if cur and matched:
-                    got.append(cur)
-                mode, cur, matched, t_sda = None, None, False, 1
-        elif mode and b_scl and not p_scl:          # SCL rises
-            idx += 1
-            if idx <= 8 and mode in ("addr", "write"):
-                byte = (byte << 1) | b_sda
-            elif idx == 9 and mode == "read":
-                mack = b_sda
-        elif mode and not b_scl and p_scl:          # SCL falls
-            if idx == 8:
-                if stretch and (mode != "addr" or (byte >> 1) == addr):
-                    t_scl_until = cyc + stretch     # clock stretching before the ACK slot
-                if mode == "addr":
-                    matched, rw = (byte >> 1) == addr, byte & 1
-                    t_sda = 0 if matched else 1     # ACK our address
-                    if matched:
-                        cur = [addr, rw, []]
-                elif mode == "write":
-                    t_sda = 0
-                    cur[2].append(byte)
-                else:
-                    t_sda = 1                       # controller ACKs
-            elif idx == 9:
-                idx, byte, t_sda = 0, 0, 1
-                if mode == "addr":
-                    mode = ("read" if rw else "write") if matched else "ignore"
-                    if mode == "read":
-                        cur[2].append(replies.pop(0) if replies else 0xFF)
-                        t_sda = (cur[2][-1] >> 7) & 1
-                elif mode == "read":
-                    if mack == 0:
-                        cur[2].append(replies.pop(0) if replies else 0xFF)
-                        t_sda = (cur[2][-1] >> 7) & 1
-                    else:
-                        mode = "ignore"
-            elif mode == "read" and 0 < idx < 8:
-                t_sda = (cur[2][-1] >> (7 - idx)) & 1
-        p_scl, p_sda = b_scl, b_sda
+    else:
+        drive_in(pins, p, v)
 
 
-async def spi_target(dut, pins, sigs, dev, replies, got):
-    """Mode-0 SPI target: MISO = reply MSB first, next bit after each SCK falling
-    edge; MOSI sampled on SCK rising edges; a byte per CS-low window."""
-    cs, sck, mosi, miso = (sigs[dev[k]] for k in ("cs", "sck", "mosi", "miso"))
-    n, prev_cs, prev_sck, rx, nb, tx, active = 0, 1, 0, 0, 0, 0, False
-    drive_in(pins, miso, 1)
+async def run_device(dut, pins, sigs, dev):
+    """Clock a bench.py device: chip output levels in, pin drives out, every clock."""
+    outs = [s for s, p in sigs.items() if p["dir"] == "out"]
+    for s, v in dev.initial().items():
+        drive_sig(pins, sigs[s], v)
     while True:
         await RisingEdge(dut.clk)
-        c, k = pin_value(dut, cs), pin_value(dut, sck)
-        if c:
-            active = True                                   # CS low before config is not a transfer
-        if prev_cs and not c and active:                    # CS falls: first bit out
-            tx = replies[n] if n < len(replies) else 0xFF
-            rx, nb = 0, 0
-            drive_in(pins, miso, (tx >> 7) & 1)
-        elif not c and prev_sck and not k:
-            tx = (tx << 1) & 0xFF                           # SCK falls: next bit
-            drive_in(pins, miso, (tx >> 7) & 1)
-        if not c and not prev_sck and k:                    # SCK rises: sample MOSI
-            rx, nb = (rx << 1) | pin_value(dut, mosi), nb + 1
-        if not prev_cs and c and nb:                        # CS rises after a transfer
-            got.append(rx if nb == 8 else (rx, nb))
-            n += 1
-            nb = 0
-            drive_in(pins, miso, 1)
-        prev_cs, prev_sck = c, k
+        for s, v in dev.step({s: chip_level(dut, sigs[s]) for s in outs}).items():
+            drive_sig(pins, sigs[s], v)
 
 
 def pin_value(dut, p):
@@ -282,15 +157,10 @@ async def run_proto(dut):
                 buf.append(pin_value(dut, sigs[sig]))
 
     data = t.get("data") or []
-    dev, dev_got = t.get("device"), []
-    if dev and dev["model"] == "spi_target":
-        replies = [weavec.evaluate(dev.get("reply", "0xFF"), {**params, "d": d}, "test.device.reply")
-                   for d in data]
-        cocotb.start_soon(spi_target(dut, pins, sigs, dev, replies, dev_got))
-    elif dev and dev["model"] == "i2c_target":
-        cocotb.start_soon(i2c_target(dut, pins, sigs, dev, dev_got))
-    elif dev:
-        raise AssertionError(f"unknown device model {dev['model']}")
+    dev = t.get("device")
+    if dev:
+        device = bench.make_device(dev, params, data, weavec.evaluate)
+        cocotb.start_soon(run_device(dut, pins, sigs, device))
 
     await load_image(pins, comp.image)
     cocotb.start_soon(cap())
@@ -330,12 +200,12 @@ async def run_proto(dut):
 
     dec = t.get("decode")
     if dec:
-        kw = {k: v for k, v in dec.items() if k not in ("oracle", "expect_list")}
-        got = ORACLES[dec["oracle"]](samples, params, **kw)
-        exp = dec.get("expect_list", data)
+        got, exp = bench.run_oracle(dec, samples, params)
+        exp = data if exp is None else exp
         assert got == exp, f"{dec['oracle']} oracle: {got}, expected {exp}"
         dut._log.info(f"decode ({dec['oracle']} oracle): {len(got)} values match")
     if dev:
+        dev_got = device.got
         exp = t.get("device_expect", data)
         assert dev_got == exp, f"{dev['model']} received {dev_got}, expected {exp}"
         dut._log.info(f"device {dev['model']}: received {len(dev_got)} values, all match")

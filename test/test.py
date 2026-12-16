@@ -17,6 +17,8 @@ sys.path.insert(0, str(_ROOT / "sw" / "asm"))
 sys.path.insert(0, str(_ROOT / "isa"))
 import weave_cfg as C  # noqa: E402  (generated from isa/weave_cfg.yaml)
 from weave_asm import assemble  # noqa: E402  (encodings from isa/weave_isa.yaml)
+sys.path.insert(0, str(_ROOT / "sw" / "weavec"))
+from bench import uart_decode  # noqa: E402  (shared with the protocol benches)
 
 SEQ, ROUTER, POOL, XPOOL = C.PAGES["seq"], C.PAGES["router"], C.PAGES["pool"], C.PAGES["xpool"]
 SCK_HALF = 4  # clk cycles per SCK half period -> SCK = clk / 8
@@ -228,23 +230,6 @@ def kit_cfg(**f):
 def cand_sel(m, cand):
     """Select value so that source mux m picks candidate cand (index or name)."""
     return C.mux_sel(m, cand)
-
-
-def uart_decode(samples, period, nbits=8):
-    out, i, n = [], 1, len(samples)
-    while i < n:
-        if samples[i - 1] == 1 and samples[i] == 0:
-            vals = []
-            for k in range(nbits + 2):
-                t = int(i + (k + 0.5) * period)
-                if t >= n:
-                    return out
-                vals.append(samples[t])
-            assert vals[0] == 0 and vals[-1] == 1, f"frame bits {vals}"
-            out.append(sum(vals[1 + k] << k for k in range(nbits)))
-            i = int(i + (nbits + 1.5) * period)
-        i += 1
-    return out
 
 
 @cocotb.test()
