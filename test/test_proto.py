@@ -11,7 +11,8 @@
 #            {model: i2c_target, scl, sda, addr, reply: [...]} (also resolves the OD bus)
 #   device_expect: [...]            what the device must have received (default: data)
 #   decode:  {oracle, <pins>, ..., expect_list}  oracle on captured pins == expect_list / data
-#   receive: {lane, word: expr(w), expect: expr(d) | expect_list: [...]}  host pops RX words
+#   receive: {lane, word: expr(w), expect: expr(d) | expect_list: [...]}  host pops RX words;
+#            optional valid: expr(w) (0 = drop and count, e.g. framing error), max_invalid (default 0)
 # Run: make proto P=uart [D="period=48"]  (PROTO / PROTO_D env for cocotb)
 
 import collections
@@ -167,14 +168,19 @@ async def run_proto(dut):
     await ClockCycles(dut.clk, 100)
 
     snd, rcv = t.get("send"), t.get("receive")
-    got_rx = []
+    got_rx, n_invalid = [], 0
 
     async def pop_rx(lane):
+        nonlocal n_invalid
         page = C.KIT_PAGES[lanes[lane]["kit"]]
         while not (await rd1(pins, page + KIT_STATUS)) & RXF_EMPTY:
             b = await rd(pins, page + KIT_RXWORD, 4)
             w = b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24
             await wr(pins, page + KIT_RXPOP, 0)
+            if "valid" in rcv and not weavec.evaluate(rcv["valid"], {**params, "w": w}, "test.receive.valid"):
+                n_invalid += 1                    # e.g. framing error: counted, not compared
+                dut._log.info(f"receive {rcv['lane']}: invalid word {w:#x}")
+                continue
             got_rx.append(weavec.evaluate(rcv["word"], {**params, "w": w}, "test.receive.word"))
 
     if snd:
@@ -213,4 +219,6 @@ async def run_proto(dut):
         exp = rcv.get("expect_list") or \
             [weavec.evaluate(rcv.get("expect", "d"), {**params, "d": d}, "test.receive.expect") for d in data]
         assert got_rx == exp, f"RX lane {rcv['lane']}: {[hex(x) for x in got_rx]}, expected {[hex(x) for x in exp]}"
-        dut._log.info(f"receive {rcv['lane']}: {len(got_rx)} values match")
+        max_inv = int(rcv.get("max_invalid", 0))
+        assert n_invalid <= max_inv, f"RX lane {rcv['lane']}: {n_invalid} invalid words (max {max_inv})"
+        dut._log.info(f"receive {rcv['lane']}: {len(got_rx)} values match, {n_invalid} invalid")
