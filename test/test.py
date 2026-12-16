@@ -12,20 +12,31 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, Lock, RisingEdge
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "sw" / "asm"))
+_ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_ROOT / "sw" / "asm"))
+sys.path.insert(0, str(_ROOT / "isa"))
+import weave_cfg as C  # noqa: E402  (generated from isa/weave_cfg.yaml)
 from weave_asm import assemble  # noqa: E402  (encodings from isa/weave_isa.yaml)
 
-SEQ = 0x0800
-ROUTER = 0x2000
-POOL = 0x1000
-XPOOL = 0x1200
+SEQ, ROUTER, POOL, XPOOL = C.PAGES["seq"], C.PAGES["router"], C.PAGES["pool"], C.PAGES["xpool"]
 SCK_HALF = 4  # clk cycles per SCK half period -> SCK = clk / 8
-KIT_STATUS, KIT_TXSTAGE = 0x14, 0x1A
-TXF_FULL = 0x10
+KIT_STATUS = C.REGS["kit"][("status", "r")][0]
+KIT_TXSTAGE = C.REGS["kit"][("tx_stage", "w")][0]
+TXF_FULL = 1 << C.REG_BITS["kit_status"]["txf_full"]
 
 
 def kit_page(k):
-    return 0x0100 * (k + 1)
+    return C.KIT_PAGES[k]
+
+
+def R(block, name, d="w"):
+    """Register offset in its page (isa/weave_cfg.yaml)."""
+    return C.REGS[block][(name, d)][0]
+
+
+SEQ_HALT, SEQ_BASE, SEQ_DSEL = SEQ + R("seq", "halt", "rw"), SEQ + R("seq", "base"), SEQ + R("seq", "dsel")
+SEQ_IMEM, SEQ_DQ, SEQ_PC = SEQ + R("seq", "imem_a"), SEQ + R("seq", "dq", "r"), SEQ + R("seq", "pc", "r")
+GCTL = C.PAGES["global"] + R("global", "gctl", "rw")
 
 
 # ------------------------------------------------------------------ pins / SPI
@@ -107,10 +118,11 @@ async def rd1(pins, addr):
 async def init_config(pins):
     """Config flops have no reset: a host writes every block once after reset."""
     for k in range(4):
-        await wr(pins, kit_page(k), [0] * 26)
-    await wr(pins, POOL, [0] * 0x68)
-    await wr(pins, XPOOL, [0] * 22)
-    await wr(pins, ROUTER, [0] * 23)
+        await wr(pins, kit_page(k), [0] * C.BLOCKS["kit"]["nbytes"])
+    fi2_a, fi2_n = C.REGS["pool"][("fi2", "w")]
+    await wr(pins, POOL, [0] * (fi2_a + fi2_n))          # unit config, seed load, LUT, FI2
+    await wr(pins, XPOOL, [0] * C.BLOCKS["xpool"]["nbytes"])
+    await wr(pins, ROUTER, [0] * C.BLOCKS["router"]["nbytes"])
     # Power-up order: reset, write config, reset again. Until config is written, kit
     # counters / FIFO pointers / timers run on random config; the second reset clears
     # them and keeps the config (it has no reset). Gate-level sim shows this as X.
@@ -124,13 +136,13 @@ async def init_config(pins):
 async def load_program(pins, base_word, words):
     for i, w in enumerate(words):
         a = base_word + i
-        await wr(pins, SEQ + 0x18, [a & 0xFF, a >> 8, w & 0xFF, w >> 8])
+        await wr(pins, SEQ_IMEM, [a & 0xFF, a >> 8, w & 0xFF, w >> 8])
 
 
 async def read_reg(pins, t, r):
-    await wr(pins, SEQ + 0x10, (t << 2) | r)
+    await wr(pins, SEQ_DSEL, (t << 2) | r)
     await ClockCycles(pins.dut.clk, 20)
-    lo, hi = await rd(pins, SEQ + 0x28, 2)
+    lo, hi = await rd(pins, SEQ_DQ, 2)
     return lo | (hi << 8)
 
 
@@ -139,7 +151,7 @@ async def read_reg(pins, t, r):
 async def test_id_checksum(dut):
     pins = await start(dut)
     assert await rd1(pins, 0x0000) == 0x57, "ID"
-    assert await rd1(pins, 0x0003) == 0x00, "control resets to 0 (outputs off)"
+    assert await rd1(pins, GCTL) == 0x00, "control resets to 0 (outputs off)"
     s = 0xFFFF
     writes = [(kit_page(1) + 0x05, random.randrange(256)) for _ in range(6)]
     writes += [(ROUTER + i, random.randrange(256)) for i in range(4)]
@@ -189,11 +201,11 @@ async def test_seq_program(dut):
     """)
     await load_program(pins, 0, t0)
     await load_program(pins, 16, t1)
-    await wr(pins, SEQ + 0x09, 1)             # T1 base = 16 words
-    await wr(pins, SEQ + 0x00, 0x3C)          # run T0, T1
+    await wr(pins, SEQ_BASE + 1, 1)             # T1 base = 16 words
+    await wr(pins, SEQ_HALT, 0x3C)          # run T0, T1
     await ClockCycles(dut.clk, 400)
-    assert await rd1(pins, SEQ + 0x00) == 0x3F, "both threads halted"
-    assert await rd1(pins, SEQ + 0x20) == 12, "T0 PC at its HALT"
+    assert await rd1(pins, SEQ_HALT) == 0x3F, "both threads halted"
+    assert await rd1(pins, SEQ_PC) == 12, "T0 PC at its HALT"
     exp = {(0, 0): 0x0000, (0, 1): 15, (0, 2): 0x1234, (0, 3): 0x0123,
            (1, 0): 0x0007, (1, 1): 0x0070, (1, 2): 0x0042, (1, 3): 0x7007}
     for (t, r), v in exp.items():
@@ -202,25 +214,20 @@ async def test_seq_program(dut):
 
 
 def kit_cfg(**f):
-    """Kit config bytes (field map in src/kit.v): returns the 26 config bytes."""
-    v = 0
-    fields = {"div": (0, 24), "phase": (24, 16), "emode0": (40, 2), "bcn": (45, 6), "bps": (51, 2), "msb": (53, 1), "len": (54, 6),
-              "rxdir": (60, 1), "rmisc": (129, 8)}
+    """Kit config bytes from isa/weave_cfg.yaml fields; smx<m>= sets route bank A
+    mux m, rmisc= is the misc byte."""
+    g = {}
     for k, x in f.items():
         if k.startswith("smx"):
-            lo, n = 81 + 3 * int(k[3:]), 3
+            g[f"route_a_{int(k[3:])}"] = x
         else:
-            lo, n = fields[k]
-        v |= (x & ((1 << n) - 1)) << lo
-    return list(v.to_bytes(26, "little"))
+            g["misc" if k == "rmisc" else k] = x
+    return C.pack("kit", **g)
 
 
 def cand_sel(m, cand):
-    """Select value so that source mux m picks candidate index cand."""
-    for s in range(8):
-        if (3 * m + s) % 16 == cand:
-            return s
-    raise AssertionError(f"smx{m} cannot reach candidate {cand}")
+    """Select value so that source mux m picks candidate cand (index or name)."""
+    return C.mux_sel(m, cand)
 
 
 def uart_decode(samples, period, nbits=8):
@@ -254,7 +261,7 @@ async def test_uart_tx(dut):
     rcfg[0] = 0x02                                          # uo[0] <- lane_out 2 (kit 0)
     rcfg[7] = 0x01                                          # uo[0] push-pull
     await wr(pins, ROUTER, rcfg)
-    await wr(pins, 0x0003, 0x03)                            # outputs + IRQ on
+    await wr(pins, GCTL, 0x03)                            # outputs + IRQ on
     prog = assemble("""
         act tmr_stop                    ; no shifting while idle
         li r0, 0xFFFF
@@ -269,7 +276,7 @@ async def test_uart_tx(dut):
         jmp next
     """)
     await load_program(pins, 0, prog)
-    await wr(pins, SEQ + 0x00, 0x3E)                        # run T0
+    await wr(pins, SEQ_HALT, 0x3E)                        # run T0
     data = [0x55, 0xA3, 0x00, 0xFF, 0x0F]
     samples = []
 
@@ -292,16 +299,8 @@ async def test_uart_tx(dut):
 
 
 def pool_cfg(**f):
-    """Line-coder pool config bytes 0x00-0x3A (field map in src/pool.v)."""
-    fields = {"crc_w": (0, 6), "crc_poly": (6, 32), "crc_init": (38, 32), "crc_xo": (70, 32),
-              "crc_chk": (102, 32), "st_rx": (149, 1), "st_n": (150, 4), "st_val": (154, 1),
-              "st_any": (155, 1), "crc_o": (446, 2), "crc_en": (448, 1), "crc_rx": (449, 1),
-              "st_o": (450, 2), "st_en": (452, 1), "crc_ref": (134, 1)}
-    v = 0
-    for k, x in f.items():
-        lo, n = fields[k]
-        v |= (x & ((1 << n) - 1)) << lo
-    return list(v.to_bytes(59, "little"))
+    """Line-coder pool unit config bytes (isa/weave_cfg.yaml `pool`)."""
+    return C.pack("pool", **f)
 
 
 def crc_bits(bits, width, poly, init):
@@ -339,7 +338,7 @@ async def test_can_chain_tx(dut):
     rcfg = [0] * 23
     rcfg[0], rcfg[7] = 0x02, 0x01
     await wr(pins, ROUTER, rcfg)
-    await wr(pins, 0x0003, 0x01)
+    await wr(pins, GCTL, 0x01)
     prog = assemble("""
         act tmr_stop
         li r0, 0xFFFF
@@ -360,7 +359,7 @@ async def test_can_chain_tx(dut):
         jmp idle
     """)
     await load_program(pins, 0, prog)
-    await wr(pins, SEQ + 0x00, 0x3E)
+    await wr(pins, SEQ_HALT, 0x3E)
     samples = []
 
     async def cap():
@@ -389,8 +388,9 @@ async def test_can_chain_tx(dut):
     assert all(s == 1 for s in samples[i + period:i + 2 * period]), "line idles recessive"
 
 
-KIT_RXWORD, KIT_RXPOP = 0x18, 0x1E
-RXF_EMPTY = 0x08
+KIT_RXWORD = C.REGS["kit"][("rx_word", "r")][0]
+KIT_RXPOP = C.REGS["kit"][("rx_pop", "w")][0]
+RXF_EMPTY = 1 << C.REG_BITS["kit_status"]["rxf_empty"]
 
 
 @cocotb.test()
@@ -434,7 +434,7 @@ async def test_can_chain_rx(dut):
         jmp frame
     """)
     await load_program(pins, 0, prog)
-    await wr(pins, SEQ + 0x00, 0x3E)
+    await wr(pins, SEQ_HALT, 0x3E)
     await ClockCycles(dut.clk, 200)
     for d, corrupt in [(0x0000, False), (0xF83E, False), (0x1234, True)]:
         data = [(d >> k) & 1 for k in range(16)]

@@ -22,22 +22,24 @@ module weave_xpool #(
     output wire [8*K-1:0] to_kits
 );
 
-  localparam NB = 176;
+`include "weave_cfg.vh"
+
+  localparam NB = CF_XPOOL_NB;               // field map: isa/weave_cfg.yaml
   wire [NB-1:0] cfg;
-  cfg_store #(.NB(NB), .AW(5)) u_cfg (.clk(clk), .wr(wr && waddr < 5'd22), .waddr(waddr),
+  cfg_store #(.NB(NB), .AW(5)) u_cfg (.clk(clk), .wr(wr && waddr < CF_XPOOL_NBYTES), .waddr(waddr),
                                       .wdata(wdata), .q(cfg));
 
-  wire [23:0] div0  = cfg[23:0];
-  wire [15:0] ph0   = cfg[39:24];
-  wire [23:0] div1  = cfg[63:40];
-  wire [15:0] ph1   = cfg[79:64];
-  wire [2:0]  sh0c  = cfg[82:80];
-  wire [2:0]  sh1c  = cfg[85:83];
-  wire [5:0]  bcn   = cfg[91:86];
-  wire [31:0] pval  = cfg[123:92];
-  wire [31:0] pmask = cfg[155:124];
-  wire        pfill = cfg[156];
-  wire [11:0] owner = cfg[168:157];
+  wire [23:0] div0  = cfg[CF_XPOOL_DIV0_LSB +: CF_XPOOL_DIV0_W];
+  wire [15:0] ph0   = cfg[CF_XPOOL_PH0_LSB +: CF_XPOOL_PH0_W];
+  wire [23:0] div1  = cfg[CF_XPOOL_DIV1_LSB +: CF_XPOOL_DIV1_W];
+  wire [15:0] ph1   = cfg[CF_XPOOL_PH1_LSB +: CF_XPOOL_PH1_W];
+  wire [2:0]  sh0c  = cfg[CF_XPOOL_SH0C_LSB +: CF_XPOOL_SH0C_W];
+  wire [2:0]  sh1c  = cfg[CF_XPOOL_SH1C_LSB +: CF_XPOOL_SH1C_W];
+  wire [5:0]  bcn   = cfg[CF_XPOOL_BCN_LSB +: CF_XPOOL_BCN_W];
+  wire [31:0] pval  = cfg[CF_XPOOL_PVAL_LSB +: CF_XPOOL_PVAL_W];
+  wire [31:0] pmask = cfg[CF_XPOOL_PMASK_LSB +: CF_XPOOL_PMASK_W];
+  wire        pfill = cfg[CF_XPOOL_PFILL_LSB];
+  wire [11:0] owner = cfg[CF_XPOOL_OWNER_LSB +: CF_XPOOL_OWNER_W];
 
   function [7:0] pick(input [8*K-1:0] v, input [1:0] o);
     pick = v[(o % K) * 8 +: 8];

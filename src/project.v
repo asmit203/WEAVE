@@ -9,12 +9,11 @@
  *   ui_in[7] HOST_CS_N, ui_in[6] HOST_SCK, ui_in[5] HOST_MOSI, uo_out[7] HOST_MISO
  *   uo_out[6] IRQ; ui_in[4:0], uo_out[5:0], uio[7:0]: protocol pins (router)
  *
- * Pages (a[15:8]): 0x00 global (read 0x0000 ID 0x57, 0x0001/0x0002 write
- * checksum lo/hi; 0x0003 control, reset 0: bit 0 enables the protocol pin
- * outputs, bit 1 the sequencer IRQ, bits 2-5 the IRQ of kit 0-3. Config flops have no reset, so the host
- * configures first, then sets 0x0003), 0x01-0x04 kits, 0x08 sequencer, 0x10 line-coder pool,
- * 0x12 extras pool, 0x13 packet buffer (0x1300 owner kit, 0x1301-0x1302 read
- * address, 0x1303 read strobe, read bytes 0-3 of the word), 0x20 router.
+ * Host address map, global / packet-buffer registers and every config field:
+ * isa/weave_cfg.yaml (single source -> src/weave_cfg.vh). Global 0x0003
+ * (gctl) resets to 0: bit 0 enables the protocol pin outputs, bit 1 the
+ * sequencer IRQ, bits 2-5 the IRQ of kit 0-3. Config flops have no reset, so
+ * the host writes every block, pulses reset, then sets gctl.
  */
 `default_nettype none
 
@@ -32,6 +31,8 @@ module tt_um_asmit203_weave (
   localparam K   = 4;
   localparam T   = 6;
   localparam FAW = 1;
+
+`include "weave_cfg.vh"
 
   reg [1:0] rst_s;
   always @(posedge clk) rst_s <= {rst_s[0], rst_n};
@@ -61,7 +62,7 @@ module tt_um_asmit203_weave (
   reg [5:0] gctl;
   always @(posedge clk)
     if (!r_top) gctl <= 6'd0;
-    else if (wr && a == 16'h0003) gctl <= wd[5:0];
+    else if (wr && a[15:8] == CF_PAGE_GLOBAL && a[7:0] == CF_GLOBAL_R_GCTL_RW) gctl <= wd[5:0];
 
   // ------------------------------------------------------------ sequencer + IMEM
   wire        im_men, im_wen, im_ren;
@@ -78,7 +79,7 @@ module tt_um_asmit203_weave (
   wire [7:0]  scfg_a, scfg_d, srd;
 
   weave_seq #(.T(T), .K(K)) u_seq (
-      .clk(clk), .rst_n(r_seq), .wr(wr && a[15:8] == 8'h08), .waddr(a[5:0]), .wdata(wd),
+      .clk(clk), .rst_n(r_seq), .wr(wr && a[15:8] == CF_PAGE_SEQ), .waddr(a[5:0]), .wdata(wd),
       .raddr(a[5:0]), .rdata(srd),
       .imem_men(im_men), .imem_wen(im_wen), .imem_ren(im_ren), .imem_addr(im_addr),
       .imem_din(im_din), .imem_q(im_q),
@@ -102,8 +103,8 @@ module tt_um_asmit203_weave (
 
   // sequencer CFG writes become host-style byte writes (ISA cfg_targets:
   // own kit, line-coder pool, extras pool, router); they win a same-cycle clash
-  wire [7:0]  spage = scfg_t == 2'd0 ? {6'd0, act_kit + 2'd1} : scfg_t == 2'd1 ? 8'h10 :
-                      scfg_t == 2'd2 ? 8'h12 : 8'h20;
+  wire [7:0]  spage = scfg_t == 2'd0 ? CF_PAGE_KIT + {6'd0, act_kit} : scfg_t == 2'd1 ? CF_PAGE_POOL :
+                      scfg_t == 2'd2 ? CF_PAGE_XPOOL : CF_PAGE_ROUTER;
   wire        kwr  = wr | scfg_wr;
   wire [15:0] ka   = scfg_wr ? {spage, scfg_a} : a;
   wire [7:0]  kwd  = scfg_wr ? scfg_d : wd;
@@ -118,7 +119,7 @@ module tt_um_asmit203_weave (
   genvar g;
   generate for (g = 0; g < K; g = g + 1) begin : g_kit
     weave_kit #(.ID(g), .FAW(FAW)) u_kit (
-        .clk(clk), .rst_n(r_kit[g]), .wr(kwr && ka[15:8] == g + 1), .waddr(ka[4:0]), .wdata(kwd),
+        .clk(clk), .rst_n(r_kit[g]), .wr(kwr && ka[15:8] == CF_PAGE_KIT + g), .waddr(ka[4:0]), .wdata(kwd),
         .raddr(a[4:0]), .rdata(krd[g]),
         .act_in(act), .act_kit(act_kit), .mov_data(mov_data), .mov_we(mov_we), .mov_pop(mov_pop),
         .mov_port(mov_port), .pin_we(pin_we), .pin_val(pin_val), .bank_we(bank_we), .bank_val(bank_val),
@@ -132,10 +133,10 @@ module tt_um_asmit203_weave (
   // ------------------------------------------------------------ pools
   wire [7:0] prd, xrd;
   weave_pool #(.L(K), .WITH_LUT(1), .FI2(1)) u_pool0 (
-      .clk(clk), .rst_n(r_pool), .wr(kwr && ka[15:8] == 8'h10), .waddr(ka[6:0]), .wdata(kwd),
+      .clk(clk), .rst_n(r_pool), .wr(kwr && ka[15:8] == CF_PAGE_POOL), .waddr(ka[6:0]), .wdata(kwd),
       .raddr(a[6:0]), .rdata(prd), .from_kits(to_pool), .to_kits(pool_ret));
   weave_xpool #(.K(K)) u_xpool (
-      .clk(clk), .rst_n(r_x), .wr(kwr && ka[15:8] == 8'h12), .waddr(ka[4:0]), .wdata(kwd),
+      .clk(clk), .rst_n(r_x), .wr(kwr && ka[15:8] == CF_PAGE_XPOOL), .waddr(ka[4:0]), .wdata(kwd),
       .raddr(a[4:0]), .rdata(xrd), .from_kits(to_x), .to_kits(x_ret));
 
   // ------------------------------------------------------------ packet buffer (512x32)
@@ -148,20 +149,21 @@ module tt_um_asmit203_weave (
   wire [31:0] pb_q;
   reg  [31:0] pb_hold;
   reg         pb_rd1;
+  wire        pb_rstb = wr && a[15:8] == CF_PAGE_PBUF && a[7:0] == CF_PBUF_R_RD_W;
   always @(posedge clk) begin
     if (!r_top) begin
       pb_own <= 2'd0; pb_wp <= 9'd0; pb_ra <= 9'd0; pb_men <= 1'b0; pb_wen <= 1'b0; pb_ren <= 1'b0;
       pb_addr <= 9'd0; pb_din <= 32'd0; pb_rd1 <= 1'b0;
     end else begin
-      if (wr && a == 16'h1300) pb_own <= wd[1:0];
-      if (wr && a == 16'h1301) pb_ra[7:0] <= wd;
-      if (wr && a == 16'h1302) pb_ra[8] <= wd[0];
-      pb_rd1 <= wr && a == 16'h1303;
+      if (wr && a[15:8] == CF_PAGE_PBUF && a[7:0] == CF_PBUF_R_OWNER_W) pb_own <= wd[1:0];
+      if (wr && a[15:8] == CF_PAGE_PBUF && a[7:0] == CF_PBUF_R_RADDR_W) pb_ra[7:0] <= wd;
+      if (wr && a[15:8] == CF_PAGE_PBUF && a[7:0] == CF_PBUF_R_RADDR_W + 1) pb_ra[8] <= wd[0];
+      pb_rd1 <= pb_rstb;
       if (kpush[pb_own]) begin
         pb_men <= 1'b1; pb_wen <= 1'b1; pb_ren <= 1'b0; pb_addr <= pb_wp;
         pb_din <= kma[pb_own*32 +: 32]; pb_wp <= pb_wp + 9'd1;
       end else begin
-        pb_men <= wr && a == 16'h1303; pb_wen <= 1'b0; pb_ren <= wr && a == 16'h1303; pb_addr <= pb_ra;
+        pb_men <= pb_rstb; pb_wen <= 1'b0; pb_ren <= pb_rstb; pb_addr <= pb_ra;
       end
     end
     if (pb_rd1) pb_hold <= pb_q;
@@ -177,16 +179,17 @@ module tt_um_asmit203_weave (
       .A_BIST_ADDR(9'd0), .A_BIST_DIN(32'd0), .A_BIST_BM(32'd0));
 
   // ------------------------------------------------------------ router
-  wire [183:0] rcfg;
-  cfg_store #(.NB(184), .AW(5)) u_rcfg (.clk(clk), .wr(kwr && ka[15:8] == 8'h20), .waddr(ka[4:0]),
+  wire [CF_ROUTER_NB-1:0] rcfg;
+  cfg_store #(.NB(CF_ROUTER_NB), .AW(5)) u_rcfg (.clk(clk), .wr(kwr && ka[15:8] == CF_PAGE_ROUTER), .waddr(ka[4:0]),
                                         .wdata(kwd), .q(rcfg));
   wire [5:0] r_uo;
   weave_router #(.L(K)) u_rt (
       .clk(clk), .rst_n(r_top), .out_en(gctl[0]), .lane_out(lane_out), .lane_oe(lane_oe),
       .ui(ui_in[4:0]), .uio_in(uio_in), .uo(r_uo), .uio_out(uio_out), .uio_oe(uio_oe),
       .lane_in(lane_in),
-      .cfg_osel(rcfg[55:0]), .cfg_omode(rcfg[83:56]), .cfg_isel(rcfg[84 +: 16*K]),
-      .cfg_iinv(rcfg[148 +: 4*K]), .cfg_filt(rcfg[164 +: 13]));
+      .cfg_osel(rcfg[CF_ROUTER_OSEL_LSB +: CF_ROUTER_OSEL_W]), .cfg_omode(rcfg[CF_ROUTER_OMODE_LSB +: CF_ROUTER_OMODE_W]),
+      .cfg_isel(rcfg[CF_ROUTER_ISEL_LSB +: 16*K]), .cfg_iinv(rcfg[CF_ROUTER_IINV_LSB +: 4*K]),
+      .cfg_filt(rcfg[CF_ROUTER_FILT_LSB +: CF_ROUTER_FILT_W]));
 
   // ------------------------------------------------------------ write checksum
   // Config is write-only (the host keeps a shadow copy); the host checks its
@@ -200,8 +203,8 @@ module tt_um_asmit203_weave (
   reg [3:0] rsel;
   reg [1:0] pbb;
   always @(posedge clk) if (rd) begin
-    rsel <= a[15:8] == 8'h08 ? 4'd8 : a[15:8] == 8'h10 ? 4'd9 : a[15:8] == 8'h12 ? 4'd10 :
-            a[15:8] == 8'h13 ? 4'd11 : a[15:8] == 8'h20 ? 4'd12 : {1'b0, a[10:8]};
+    rsel <= a[15:8] == CF_PAGE_SEQ ? 4'd8 : a[15:8] == CF_PAGE_POOL ? 4'd9 : a[15:8] == CF_PAGE_XPOOL ? 4'd10 :
+            a[15:8] == CF_PAGE_PBUF ? 4'd11 : a[15:8] == CF_PAGE_ROUTER ? 4'd12 : {1'b0, a[10:8]};
     pbb  <= a[1:0];
   end
   assign bus_rdata = rsel == 4'd8  ? srd :

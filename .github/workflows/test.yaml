@@ -40,6 +40,9 @@ jobs:
       - name: ISA tables up to date (isa/weave_isa.yaml is the single source)
         run: python tools/gen_isa.py --check
 
+      - name: Config map tables up to date
+        run: python tools/gen_cfg.py --check
+
       - name: Assembler + model unit tests
         run: python -m pytest -q sw
 

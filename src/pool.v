@@ -27,8 +27,8 @@
  *   kick, [14:8] events {code_err, fi_done, pulse_rx, pulse_done, stuff_err,
  *   crc_bad, crc_ok}, [15] 0, [31:16] result.
  *
- * Config bytes: 0x00-0x3A unit config (472 bits, write-only), 0x3F FI seed
- * load, 0x40-0x5F LUT table, 0x60-0x67 FI2 config.
+ * Config fields and page registers (unit config, FI seed load, LUT table,
+ * FI2 config): isa/weave_cfg.yaml (single source -> src/weave_cfg.vh).
  */
 `default_nettype none
 
@@ -48,56 +48,67 @@ module weave_pool #(
     output wire [32*L-1:0] to_kits
 );
 
-  localparam NB = 472;
+`include "weave_cfg.vh"
+
+  localparam NB = CF_POOL_NB;
   wire [NB-1:0] cfg;
-  cfg_store #(.NB(NB), .AW(7)) u_cfg (.clk(clk), .wr(wr && waddr < 7'd59), .waddr(waddr),
+  cfg_store #(.NB(NB), .AW(7)) u_cfg (.clk(clk), .wr(wr && waddr < CF_POOL_NBYTES), .waddr(waddr),
                                       .wdata(wdata), .q(cfg));
 
-  // ------------------------------------------------------------ field map
-  wire [5:0]   crc_w    = cfg[5:0];
-  wire [31:0]  crc_poly = cfg[37:6];
-  wire [31:0]  crc_init = cfg[69:38];
-  wire [31:0]  crc_xo   = cfg[101:70];
-  wire [31:0]  crc_chk  = cfg[133:102];
-  wire         crc_ref  = cfg[134];
-  wire [1:0]   nz_cfg   = cfg[136:135];
-  wire [1:0]   bp_mode  = cfg[138:137];
-  wire         bp_pol   = cfg[139];
-  wire [7:0]   bp_vpat  = cfg[147:140];
-  wire         bp_idle  = cfg[148];
-  wire         st_rx    = cfg[149];
-  wire [3:0]   st_n     = cfg[153:150];
-  wire         st_val   = cfg[154];
-  wire         st_any   = cfg[155];
-  wire [159:0] pc_seg   = cfg[315:156];
-  wire [2:0]   pc_misc  = cfg[318:316];
-  wire [9:0]   pc_thr0  = cfg[328:319];
-  wire [9:0]   pc_thr1  = cfg[338:329];
-  wire [9:0]   pc_thr2  = cfg[348:339];
-  wire [9:0]   pc_min   = cfg[358:349];
-  wire [9:0]   pc_max   = cfg[368:359];
-  wire [9:0]   pc_idle  = cfg[378:369];
-  wire [2:0]   fi_type  = cfg[381:379];
-  wire [7:0]   fi_pos   = cfg[389:382];
-  wire [7:0]   fi_mag   = cfg[397:390];
-  wire [7:0]   fi_len   = cfg[405:398];
-  wire [3:0]   fi_rep   = cfg[409:406];
-  wire         fi_rand  = cfg[410];
-  wire [7:0]   fi_rmask = cfg[418:411];
-  wire [15:0]  fi_seed  = cfg[434:419];
-  wire         fi_idle  = cfg[435];
-  wire         fi_byp   = cfg[436];
-  wire         lut_rev  = cfg[437];
-  wire [7:0]   lut_mask = cfg[445:438];
-  // chain table: {owner kit, enable[, direction 0 TX / 1 RX]}
-  wire [1:0]   crc_o = cfg[447:446];  wire crc_en = cfg[448];  wire crc_rx = cfg[449];
-  wire [1:0]   st_o  = cfg[451:450];  wire st_en  = cfg[452];  // direction: st_rx
-  wire [1:0]   nz_o  = cfg[454:453];  wire nz_en  = cfg[455];  wire nz_rx  = cfg[456];
-  wire [1:0]   bp_o  = cfg[458:457];  wire bp_en  = cfg[459];  wire bp_rx  = cfg[460];
-  wire [1:0]   pc_o  = cfg[462:461];  wire pc_tx  = cfg[463];  wire pc_rxc = cfg[464];
-  wire [1:0]   fi_o  = cfg[466:465];  wire fi_en  = cfg[467];
-  wire [1:0]   lt_o  = cfg[469:468];
-  wire         seed_ld = wr && waddr == 7'h3F;
+  // ------------------------------------------------------------ field map (isa/weave_cfg.yaml)
+  wire [5:0]    crc_w     = cfg[CF_POOL_CRC_W_LSB +: CF_POOL_CRC_W_W];
+  wire [31:0]   crc_poly  = cfg[CF_POOL_CRC_POLY_LSB +: CF_POOL_CRC_POLY_W];
+  wire [31:0]   crc_init  = cfg[CF_POOL_CRC_INIT_LSB +: CF_POOL_CRC_INIT_W];
+  wire [31:0]   crc_xo    = cfg[CF_POOL_CRC_XO_LSB +: CF_POOL_CRC_XO_W];
+  wire [31:0]   crc_chk   = cfg[CF_POOL_CRC_CHK_LSB +: CF_POOL_CRC_CHK_W];
+  wire          crc_ref   = cfg[CF_POOL_CRC_REF_LSB];
+  wire [1:0]    nz_cfg    = cfg[CF_POOL_NZ_CFG_LSB +: CF_POOL_NZ_CFG_W];
+  wire [1:0]    bp_mode   = cfg[CF_POOL_BP_MODE_LSB +: CF_POOL_BP_MODE_W];
+  wire          bp_pol    = cfg[CF_POOL_BP_POL_LSB];
+  wire [7:0]    bp_vpat   = cfg[CF_POOL_BP_VPAT_LSB +: CF_POOL_BP_VPAT_W];
+  wire          bp_idle   = cfg[CF_POOL_BP_IDLE_LSB];
+  wire          st_rx     = cfg[CF_POOL_ST_RX_LSB];
+  wire [3:0]    st_n      = cfg[CF_POOL_ST_N_LSB +: CF_POOL_ST_N_W];
+  wire          st_val    = cfg[CF_POOL_ST_VAL_LSB];
+  wire          st_any    = cfg[CF_POOL_ST_ANY_LSB];
+  wire [159:0]  pc_seg    = cfg[CF_POOL_PC_SEG_LSB +: CF_POOL_PC_SEG_W];
+  wire [2:0]    pc_misc   = cfg[CF_POOL_PC_MISC_LSB +: CF_POOL_PC_MISC_W];
+  wire [9:0]    pc_thr0   = cfg[CF_POOL_PC_THR0_LSB +: CF_POOL_PC_THR0_W];
+  wire [9:0]    pc_thr1   = cfg[CF_POOL_PC_THR1_LSB +: CF_POOL_PC_THR1_W];
+  wire [9:0]    pc_thr2   = cfg[CF_POOL_PC_THR2_LSB +: CF_POOL_PC_THR2_W];
+  wire [9:0]    pc_min    = cfg[CF_POOL_PC_MIN_LSB +: CF_POOL_PC_MIN_W];
+  wire [9:0]    pc_max    = cfg[CF_POOL_PC_MAX_LSB +: CF_POOL_PC_MAX_W];
+  wire [9:0]    pc_idle   = cfg[CF_POOL_PC_IDLE_LSB +: CF_POOL_PC_IDLE_W];
+  wire [2:0]    fi_type   = cfg[CF_POOL_FI_TYPE_LSB +: CF_POOL_FI_TYPE_W];
+  wire [7:0]    fi_pos    = cfg[CF_POOL_FI_POS_LSB +: CF_POOL_FI_POS_W];
+  wire [7:0]    fi_mag    = cfg[CF_POOL_FI_MAG_LSB +: CF_POOL_FI_MAG_W];
+  wire [7:0]    fi_len    = cfg[CF_POOL_FI_LEN_LSB +: CF_POOL_FI_LEN_W];
+  wire [3:0]    fi_rep    = cfg[CF_POOL_FI_REP_LSB +: CF_POOL_FI_REP_W];
+  wire          fi_rand   = cfg[CF_POOL_FI_RAND_LSB];
+  wire [7:0]    fi_rmask  = cfg[CF_POOL_FI_RMASK_LSB +: CF_POOL_FI_RMASK_W];
+  wire [15:0]   fi_seed   = cfg[CF_POOL_FI_SEED_LSB +: CF_POOL_FI_SEED_W];
+  wire          fi_idle   = cfg[CF_POOL_FI_IDLE_LSB];
+  wire          fi_byp    = cfg[CF_POOL_FI_BYP_LSB];
+  wire          lut_rev   = cfg[CF_POOL_LUT_REV_LSB];
+  wire [7:0]    lut_mask  = cfg[CF_POOL_LUT_MASK_LSB +: CF_POOL_LUT_MASK_W];
+  wire [1:0]    crc_o     = cfg[CF_POOL_CRC_O_LSB +: CF_POOL_CRC_O_W];
+  wire          crc_en    = cfg[CF_POOL_CRC_EN_LSB];
+  wire          crc_rx    = cfg[CF_POOL_CRC_RX_LSB];
+  wire [1:0]    st_o      = cfg[CF_POOL_ST_O_LSB +: CF_POOL_ST_O_W];
+  wire          st_en     = cfg[CF_POOL_ST_EN_LSB];
+  wire [1:0]    nz_o      = cfg[CF_POOL_NZ_O_LSB +: CF_POOL_NZ_O_W];
+  wire          nz_en     = cfg[CF_POOL_NZ_EN_LSB];
+  wire          nz_rx     = cfg[CF_POOL_NZ_RX_LSB];
+  wire [1:0]    bp_o      = cfg[CF_POOL_BP_O_LSB +: CF_POOL_BP_O_W];
+  wire          bp_en     = cfg[CF_POOL_BP_EN_LSB];
+  wire          bp_rx     = cfg[CF_POOL_BP_RX_LSB];
+  wire [1:0]    pc_o      = cfg[CF_POOL_PC_O_LSB +: CF_POOL_PC_O_W];
+  wire          pc_tx     = cfg[CF_POOL_PC_TX_LSB];
+  wire          pc_rxc    = cfg[CF_POOL_PC_RXC_LSB];
+  wire [1:0]    fi_o      = cfg[CF_POOL_FI_O_LSB +: CF_POOL_FI_O_W];
+  wire          fi_en     = cfg[CF_POOL_FI_EN_LSB];
+  wire [1:0]    lt_o      = cfg[CF_POOL_LT_O_LSB +: CF_POOL_LT_O_W];
+  wire         seed_ld = wr && waddr == CF_POOL_R_FI_SEED_LOAD_W;
 
   // ------------------------------------------------------------ kit buses
   wire [L-1:0] k_txb, k_tick, k_rxl, k_rxb, k_rxv, k_mw;
@@ -281,18 +292,21 @@ module weave_pool #(
   wire [1:0] f2_o;
   generate if (FI2) begin : g_fi2
     wire [63:0] c2;
-    cfg_store #(.NB(64), .AW(3)) u_cfg2 (.clk(clk), .wr(wr && waddr[6:3] == 4'b1100), .waddr(waddr[2:0]),
+    cfg_store #(.NB(CF_FI2_NB), .AW(3)) u_cfg2 (.clk(clk), .wr(wr && (waddr >> 3) == (CF_POOL_R_FI2_W >> 3)), .waddr(waddr[2:0]),
                                          .wdata(wdata), .q(c2));
-    assign f2_o  = c2[63:62];
-    assign f2_en = c2[58];
+    assign f2_o  = c2[CF_FI2_OWNER_LSB +: CF_FI2_OWNER_W];
+    assign f2_en = c2[CF_FI2_EN_LSB];
     wire f_inh, f_dup, f_act;
     blk_fault u_fi2 (.clk(clk), .rst_n(rst_n), .arm(f2_en & act_of(k_act, f2_o, A_FI_ARM)),
                      .trig(f2_en & act_of(k_act, f2_o, A_FI_FIRE)), .bit_tick(bt[f2_o % L]),
                      .line_in(l1[f2_o % L]), .line_out(f2_line), .tmr_hold(f2_hold), .tmr_kick(f2_kick),
                      .stuff_inh(f_inh), .dup(f_dup), .active(f_act), .fault_done(f2_done),
-                     .cfg_type(c2[2:0]), .cfg_pos(c2[10:3]), .cfg_mag(c2[18:11]), .cfg_len(c2[26:19]),
-                     .cfg_repeat(c2[30:27]), .cfg_rand(c2[31]), .cfg_rmask(c2[39:32]), .cfg_seed(c2[55:40]),
-                     .cfg_seed_load(wr && waddr == 7'h67), .cfg_idle(c2[56]), .cfg_bypass(c2[57]));
+                     .cfg_type(c2[CF_FI2_TYPE_LSB +: CF_FI2_TYPE_W]), .cfg_pos(c2[CF_FI2_POS_LSB +: CF_FI2_POS_W]),
+                     .cfg_mag(c2[CF_FI2_MAG_LSB +: CF_FI2_MAG_W]), .cfg_len(c2[CF_FI2_LEN_LSB +: CF_FI2_LEN_W]),
+                     .cfg_repeat(c2[CF_FI2_REP_LSB +: CF_FI2_REP_W]), .cfg_rand(c2[CF_FI2_RAND_LSB]),
+                     .cfg_rmask(c2[CF_FI2_RMASK_LSB +: CF_FI2_RMASK_W]), .cfg_seed(c2[CF_FI2_SEED_LSB +: CF_FI2_SEED_W]),
+                     .cfg_seed_load(wr && waddr == CF_POOL_R_FI2_W + 7), .cfg_idle(c2[CF_FI2_IDLE_LSB]),
+                     .cfg_bypass(c2[CF_FI2_BYP_LSB]));
     wire _unused_f2 = &{f_inh, f_dup, f_act, c2[61:59], 1'b0};
   end else begin : g_nofi2
     assign f2_line = 1'b0; assign f2_hold = 1'b0; assign f2_kick = 1'b0; assign f2_done = 1'b0;
@@ -304,7 +318,7 @@ module weave_pool #(
   wire       lt_v, lt_miss;
   wire       lt_mw = k_mw[lt_o % L] && k_md[(lt_o % L)*16 + 14 +: 2] == 2'd1;
   generate if (WITH_LUT) begin : g_lut
-    blk_lut u_lt_i (.clk(clk), .rst_n(rst_n), .wr(wr && waddr[6:5] == 2'b10), .waddr(waddr[4:0]),
+    blk_lut u_lt_i (.clk(clk), .rst_n(rst_n), .wr(wr && (waddr >> 5) == (CF_POOL_R_LUT_W >> 5)), .waddr(waddr[4:0]),
                     .wdata(wdata), .in(k_md[(lt_o % L)*16 +: 5]), .valid(lt_mw), .cfg_miss7(lut_rev),
                     .cfg_mask(lut_mask), .out(lt_out), .out_valid(lt_v), .lut_miss(lt_miss));
   end else begin : g_nolut
@@ -367,6 +381,6 @@ module weave_pool #(
     endcase
   end
 
-  wire _unused = &{bp_hc, bp_hv, fi_dup, fi_act, pc_idle_o, s2v, bt_d, cfg[471:470], 1'b0};
+  wire _unused = &{bp_hc, bp_hv, fi_dup, fi_act, pc_idle_o, s2v, bt_d, cfg[NB-1:NB-2], 1'b0};
 
 endmodule

@@ -17,12 +17,9 @@
  *   by t2) -> S3 execute + write back. Fetch is pc+1 predicted; a taken jump
  *   or a repeating WAIT redirects the thread and kills its in-flight fetches.
  *
- * Host bytes: 0x00 halt mask, 0x01 step mask, 0x02-0x04 shadow table (8x3),
- * 0x05 commit, 0x06-0x07 kit bind (6x2), 0x08-0x0D bases, 0x0E doorbell set,
- * 0x10 register debug select {t[2:0], r[1:0]} (captured in a slot where no
- * instruction is in S2, e.g. the halted thread's own slot),
- * 0x18-0x19 IMEM addr, 0x1A data lo, 0x1B data hi + queue write,
- * reads: 0x0E IRQ code, 0x0F signals, 0x20 + t PC, 0x28 / 0x29 selected R lo / hi.
+ * Host registers: isa/weave_cfg.yaml `seq.regs` (single source -> src/weave_cfg.vh).
+ * Register debug select {t[2:0], r[1:0]} is captured in a slot where no
+ * instruction is in S2 (e.g. the halted thread's own slot).
  */
 `default_nettype none
 
@@ -69,6 +66,7 @@ module weave_seq #(
 );
 
 `include "weave_isa.vh"
+`include "weave_cfg.vh"
 
   // ------------------------------------------------------------ host regs
   reg [T-1:0]   halt, step, db;
@@ -302,20 +300,20 @@ module weave_seq #(
       // ---------------- host
       step <= {T{1'b0}};
       if (wr) case (waddr)
-        6'h00: halt <= wdata[T-1:0];
-        6'h01: step <= wdata[T-1:0];
-        6'h02: tbl_sh[7:0]   <= wdata;
-        6'h03: tbl_sh[15:8]  <= wdata;
-        6'h04: tbl_sh[23:16] <= wdata;
-        6'h05: commit <= 1'b1;
-        6'h06: kit[7:0] <= wdata;
-        6'h07: kit[15:8] <= wdata;
-        6'h10: dsel <= wdata[4:0];
-        6'h18: h_addr[7:0] <= wdata;
-        6'h19: h_addr[9:8] <= wdata[1:0];
-        6'h1A: h_lo <= wdata;
-        6'h1B: begin h_data <= {wdata, h_lo}; h_pend <= 1'b1; end
-        default: if (waddr >= 6'h08 && waddr < 6'h08 + T) base[(waddr - 6'h08)*6 +: 6] <= wdata[5:0];
+        CF_SEQ_R_HALT_RW:   halt <= wdata[T-1:0];
+        CF_SEQ_R_STEP_W:    step <= wdata[T-1:0];
+        CF_SEQ_R_TBL_RW:     tbl_sh[7:0]   <= wdata;
+        CF_SEQ_R_TBL_RW + 1: tbl_sh[15:8]  <= wdata;
+        CF_SEQ_R_TBL_RW + 2: tbl_sh[23:16] <= wdata;
+        CF_SEQ_R_COMMIT_W:  commit <= 1'b1;
+        CF_SEQ_R_KIT_RW:     kit[7:0] <= wdata;
+        CF_SEQ_R_KIT_RW + 1: kit[15:8] <= wdata;
+        CF_SEQ_R_DSEL_W:    dsel <= wdata[4:0];
+        CF_SEQ_R_IMEM_A_W:     h_addr[7:0] <= wdata;
+        CF_SEQ_R_IMEM_A_W + 1: h_addr[9:8] <= wdata[1:0];
+        CF_SEQ_R_IMEM_D_W:     h_lo <= wdata;
+        CF_SEQ_R_IMEM_D_W + 1: begin h_data <= {wdata, h_lo}; h_pend <= 1'b1; end
+        default: if (waddr >= CF_SEQ_R_BASE_W && waddr < CF_SEQ_R_BASE_W + T) base[(waddr - CF_SEQ_R_BASE_W)*6 +: 6] <= wdata[5:0];
       endcase
 
       // ---------------- slot table
@@ -356,7 +354,7 @@ module weave_seq #(
       cfg_tgt  <= f2; cfg_waddr <= imm; cfg_wdata <= ra[7:0];
       pin_val  <= ir[11:0];
       bank_val <= imm[0];
-      if (wr && waddr == 6'h0E) db <= db | wdata[T-1:0];
+      if (wr && waddr == CF_SEQ_R_DB_W) db <= db | wdata[T-1:0];
       if (clr && cidx[4:2] == 3'd6) sig[cidx[1:0]] <= 1'b0;
       if (clr && cidx == FL_HOST) db[te] <= 1'b0;
       if (v3) begin
@@ -385,18 +383,18 @@ module weave_seq #(
   end
 
   always @(posedge clk) begin
-    if (raddr >= 6'h20 && raddr < 6'h20 + T) rdata <= pc[(raddr - 6'h20)*8 +: 8];
+    if (raddr >= CF_SEQ_R_PC_R && raddr < CF_SEQ_R_PC_R + T) rdata <= pc[(raddr - CF_SEQ_R_PC_R)*8 +: 8];
     else case (raddr)
-      6'h00: rdata <= {{(8-T){1'b0}}, halt};
-      6'h02: rdata <= tbl[7:0];
-      6'h03: rdata <= tbl[15:8];
-      6'h04: rdata <= tbl[23:16];
-      6'h06: rdata <= kit[7:0];
-      6'h07: rdata <= kit[15:8];
-      6'h0E: rdata <= irqc;
-      6'h0F: rdata <= {db[3:0], sig};
-      6'h28: rdata <= dq[7:0];
-      6'h29: rdata <= dq[15:8];
+      CF_SEQ_R_HALT_RW:    rdata <= {{(8-T){1'b0}}, halt};
+      CF_SEQ_R_TBL_RW:     rdata <= tbl[7:0];
+      CF_SEQ_R_TBL_RW + 1: rdata <= tbl[15:8];
+      CF_SEQ_R_TBL_RW + 2: rdata <= tbl[23:16];
+      CF_SEQ_R_KIT_RW:     rdata <= kit[7:0];
+      CF_SEQ_R_KIT_RW + 1: rdata <= kit[15:8];
+      CF_SEQ_R_IRQC_R:     rdata <= irqc;
+      CF_SEQ_R_SIGS_R:     rdata <= {db[3:0], sig};
+      CF_SEQ_R_DQ_R:       rdata <= dq[7:0];
+      CF_SEQ_R_DQ_R + 1:   rdata <= dq[15:8];
       default: rdata <= cf[7:0];
     endcase
   end

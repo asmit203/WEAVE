@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: Apache-2.0
+# WEAVE configuration map: SINGLE SOURCE for every config field and host
+# register. tools/gen_cfg.py checks it and generates:
+#   src/weave_cfg.vh   localparams CF_<BLOCK>_<FIELD>_LSB / _W, block sizes,
+#                      register addresses, and the kit source-candidate vector
+#   isa/weave_cfg.py   the same tables for weavec, tests and models (+ pack())
+# CI runs `python tools/gen_cfg.py --check`: edit this file, regenerate,
+# commit both. Never edit the generated files.
+#
+# Config stores are write-only, have no reset, and are written byte by byte:
+# config byte i holds bits [8i+7 : 8i] of the block's field vector.
+# Field `lsb`/`width` are bit positions in that vector.
+# `array: [count, width]` splits a field into equal elements (element j at
+# lsb + j*width). `bits:` names single bits inside a field.
+
+version: 1
+
+pages:                    # host address = page base + byte offset
+  global: {base: 0x0000}
+  kit:    {base: 0x0100, count: 4, stride: 0x0100}
+  seq:    {base: 0x0800}
+  pool:   {base: 0x1000}
+  xpool:  {base: 0x1200}
+  pbuf:   {base: 0x1300}
+  router: {base: 0x2000}
+
+# ------------------------------------------------------------------ global page
+global:
+  regs:
+    - {name: id,     addr: 0x00, dir: r,  doc: "Chip ID, reads 0x57"}
+    - {name: wsum,   addr: 0x01, dir: r,  bytes: 2, doc: "Rolling checksum of all host writes (lo, hi)"}
+    - {name: gctl,   addr: 0x03, dir: rw, doc: "Global control, resets to 0"}
+  gctl_bits: {out_en: 0, seq_irq: 1, kit_irq0: 2, kit_irq1: 3, kit_irq2: 4, kit_irq3: 5}
+
+# ------------------------------------------------------------------ kit
+kit:
+  bits: 208
+  fields:
+    - {name: div,     lsb: 0,   width: 24, doc: "Timer period in 1/256 clock cycles (>= 512)"}
+    - {name: phase,   lsb: 24,  width: 16, doc: "Timer phase loaded on restart, whole cycles: first tick (div/256 - phase) cycles later"}
+    - {name: emode0,  lsb: 40,  width: 2,  doc: "Edge detector 0: 1 rising, 2 falling, 3 both"}
+    - {name: emode1,  lsb: 42,  width: 2,  doc: "Edge detector 1"}
+    - {name: maj,     lsb: 44,  width: 1,  doc: "Sampler: majority of 3 clock samples"}
+    - {name: bcn,     lsb: 45,  width: 6,  doc: "Bit counter: bdone after N counts"}
+    - {name: bps,     lsb: 51,  width: 2,  doc: "Shift register bits per shift (0: 1 bit)"}
+    - {name: msb,     lsb: 53,  width: 1,  doc: "Shift MSB first"}
+    - {name: len,     lsb: 54,  width: 6,  doc: "RX word length for the right-align barrel"}
+    - {name: rxdir,   lsb: 60,  width: 1,  doc: "Shift register is RX (shifts on sampled / pool RX bits)"}
+    - {name: route_a, lsb: 81,  width: 48, array: [16, 3], doc: "Source mux selects, bank A: smx[m] = cand[(3m + sel) % 16]"}
+    - {name: misc,    lsb: 129, width: 8,  doc: "Misc enables",
+       bits: {tmr_on: 0, smx15_restart: 1, bc_smx14: 2, tx_shift_tick: 3, oe_all: 4, rx_irq: 5, seq_pins: 6}}
+    - {name: route_b, lsb: 160, width: 48, array: [16, 3], doc: "Source mux selects, bank B (SYS BANK 1)"}
+  regs:
+    - {name: tx_stage, addr: 0x1A, dir: w, bytes: 3, doc: "TX word bits [15:8], [23:16], [31:24]"}
+    - {name: tx_push,  addr: 0x1D, dir: w, doc: "TX word bits [7:0] + push into the TX FIFO"}
+    - {name: rx_pop,   addr: 0x1E, dir: w, doc: "Pop the RX FIFO"}
+    - {name: status,   addr: 0x14, dir: r, doc: "{2'b0, txf_empty, txf_full, rxf_empty, rxf_full, bdone, sval}",
+       bits: {sval: 0, bdone: 1, rxf_full: 2, rxf_empty: 3, txf_full: 4, txf_empty: 5}}
+    - {name: rx_word,  addr: 0x18, dir: r, bytes: 4, doc: "RX FIFO head, little endian"}
+    - {name: sh_check, addr: 0x1C, dir: r, doc: "XOR of the shift register bytes and sout"}
+    - {name: bcount,   addr: 0x1D, dir: r, doc: "{bit count, edge0, edge1}"}
+  # Source mux roles (smx index) and the 16 candidates (cand index -> RTL).
+  # cand[0] first. The RTL vector is generated from this list (`CF_KIT_CAND).
+  mux_roles: {0: edge0_in, 1: edge1_in, 2: sampler_in, 3: sin7, 4: sin6, 5: sin5, 6: sin4,
+              7: sin3, 8: sin2, 9: sin1, 10: lane_out0, 11: lane_out1, 12: lane_out2,
+              13: lane_out3, 14: bc_inc, 15: tmr_restart}
+  candidates:
+    - {name: pool_line,  rtl: "p_line"}
+    - {name: sout,       rtl: "sout[0]"}
+    - {name: sbit,       rtl: "sbit"}
+    - {name: rx_bit,     rtl: "rxb"}
+    - {name: sout_b,     rtl: "sout[0]"}
+    - {name: pool_rxv,   rtl: "p_rxv"}
+    - {name: lane_in0,   rtl: "lane_in[0]"}
+    - {name: lane_in1,   rtl: "lane_in[1]"}
+    - {name: lane_in2,   rtl: "lane_in[2]"}
+    - {name: lane_in3,   rtl: "lane_in[3]"}
+    - {name: tick,       rtl: "tick0"}
+    - {name: pool_line_b, rtl: "p_line"}
+    - {name: x4,         rtl: "x_in[4]"}
+    - {name: x5,         rtl: "x_in[5]"}
+    - {name: x6,         rtl: "x_in[6]"}
+    - {name: x7,         rtl: "x_in[7]"}
+
+# ------------------------------------------------------------------ line-coder pool
+pool:
+  bits: 472
+  fields:
+    - {name: crc_w,    lsb: 0,   width: 6,  doc: "CRC width 1..32 (0 = 32)"}
+    - {name: crc_poly, lsb: 6,   width: 32, doc: "Polynomial without the top term, MSB-first form"}
+    - {name: crc_init, lsb: 38,  width: 32}
+    - {name: crc_xo,   lsb: 70,  width: 32, doc: "XOR-out"}
+    - {name: crc_chk,  lsb: 102, width: 32, doc: "crc_ok when (crc ^ xorout) == check (residue)"}
+    - {name: crc_ref,  lsb: 134, width: 1,  doc: "crc_out bit-reversed"}
+    - {name: nz_cfg,   lsb: 135, width: 2,  bits: {toggle_on: 0, idle: 1}}
+    - {name: bp_mode,  lsb: 137, width: 2,  doc: "0 Manchester, 1 biphase-mark, 2 biphase-space, 3 Miller"}
+    - {name: bp_pol,   lsb: 139, width: 1}
+    - {name: bp_vpat,  lsb: 140, width: 8,  doc: "Violation pattern (8 half cells, 1 = toggle)"}
+    - {name: bp_idle,  lsb: 148, width: 1}
+    - {name: st_rx,    lsb: 149, width: 1,  doc: "Stuffer direction: 1 RX (destuff)"}
+    - {name: st_n,     lsb: 150, width: 4,  doc: "Run length before a stuff bit"}
+    - {name: st_val,   lsb: 154, width: 1}
+    - {name: st_any,   lsb: 155, width: 1,  doc: "Count runs of either value (CAN)"}
+    - {name: pc_seg,   lsb: 156, width: 160, array: [16, 10], doc: "Pulse segments {last, level, duration[7:0]}, symbol s segment j at s*4+j"}
+    - {name: pc_misc,  lsb: 316, width: 3,  bits: {symw: 0, idle: 1, cls_lvl: 2}}
+    - {name: pc_thr0,  lsb: 319, width: 10}
+    - {name: pc_thr1,  lsb: 329, width: 10}
+    - {name: pc_thr2,  lsb: 339, width: 10}
+    - {name: pc_min,   lsb: 349, width: 10}
+    - {name: pc_max,   lsb: 359, width: 10}
+    - {name: pc_idle,  lsb: 369, width: 10}
+    - {name: fi_type,  lsb: 379, width: 3,  doc: "0 FLIP 1 GLITCH 2 SKEW 3 STRETCH 4 SHORTEN 5 NOSTUFF 6 DROP 7 DUP"}
+    - {name: fi_pos,   lsb: 382, width: 8}
+    - {name: fi_mag,   lsb: 390, width: 8}
+    - {name: fi_len,   lsb: 398, width: 8}
+    - {name: fi_rep,   lsb: 406, width: 4}
+    - {name: fi_rand,  lsb: 410, width: 1}
+    - {name: fi_rmask, lsb: 411, width: 8}
+    - {name: fi_seed,  lsb: 419, width: 16}
+    - {name: fi_idle,  lsb: 435, width: 1}
+    - {name: fi_byp,   lsb: 436, width: 1}
+    - {name: lut_rev,  lsb: 437, width: 1,  doc: "LUT bit 7 drives lut_miss"}
+    - {name: lut_mask, lsb: 438, width: 8}
+    - {name: crc_o,    lsb: 446, width: 2,  doc: "Chain table: owner kit, enable, direction (1 RX)"}
+    - {name: crc_en,   lsb: 448, width: 1}
+    - {name: crc_rx,   lsb: 449, width: 1}
+    - {name: st_o,     lsb: 450, width: 2}
+    - {name: st_en,    lsb: 452, width: 1}
+    - {name: nz_o,     lsb: 453, width: 2}
+    - {name: nz_en,    lsb: 455, width: 1}
+    - {name: nz_rx,    lsb: 456, width: 1}
+    - {name: bp_o,     lsb: 457, width: 2}
+    - {name: bp_en,    lsb: 459, width: 1}
+    - {name: bp_rx,    lsb: 460, width: 1}
+    - {name: pc_o,     lsb: 461, width: 2}
+    - {name: pc_tx,    lsb: 463, width: 1}
+    - {name: pc_rxc,   lsb: 464, width: 1}
+    - {name: fi_o,     lsb: 465, width: 2}
+    - {name: fi_en,    lsb: 467, width: 1}
+    - {name: lt_o,     lsb: 468, width: 2}
+  regs:
+    - {name: fi_seed_load, addr: 0x3F, dir: w, doc: "Load fi_seed into the injector LFSR"}
+    - {name: lut,          addr: 0x40, dir: w, bytes: 32, doc: "Symbol LUT table, 32 x 8"}
+    - {name: fi2,          addr: 0x60, dir: w, bytes: 8, doc: "Second fault injector config (block fi2); writing 0x67 also loads its seed"}
+    - {name: status,       addr: 0x00, dir: r, bytes: 8, doc: "CRC out [31:0], pulse width, LUT out, misc (see pool.v)"}
+
+fi2:                      # bytes 0x60-0x67 of the pool page
+  bits: 64
+  fields:
+    - {name: type,  lsb: 0,  width: 3}
+    - {name: pos,   lsb: 3,  width: 8}
+    - {name: mag,   lsb: 11, width: 8}
+    - {name: len,   lsb: 19, width: 8}
+    - {name: rep,   lsb: 27, width: 4}
+    - {name: rand,  lsb: 31, width: 1}
+    - {name: rmask, lsb: 32, width: 8}
+    - {name: seed,  lsb: 40, width: 16}
+    - {name: idle,  lsb: 56, width: 1}
+    - {name: byp,   lsb: 57, width: 1}
+    - {name: en,    lsb: 58, width: 1}
+    - {name: owner, lsb: 62, width: 2}
+
+# ------------------------------------------------------------------ extras pool
+xpool:
+  bits: 176
+  fields:
+    - {name: div0,  lsb: 0,   width: 24}
+    - {name: ph0,   lsb: 24,  width: 16}
+    - {name: div1,  lsb: 40,  width: 24}
+    - {name: ph1,   lsb: 64,  width: 16}
+    - {name: sh0c,  lsb: 80,  width: 3, bits: {msb: 2}, doc: "{msb_first, bps[1:0]}"}
+    - {name: sh1c,  lsb: 83,  width: 3, bits: {msb: 2}}
+    - {name: bcn,   lsb: 86,  width: 6}
+    - {name: pval,  lsb: 92,  width: 32, doc: "Pattern value"}
+    - {name: pmask, lsb: 124, width: 32}
+    - {name: pfill, lsb: 156, width: 1}
+    - {name: owner, lsb: 157, width: 12, array: [6, 2], doc: "Owner kit per unit: timer0, timer1, shift0, shift1, bitcnt, pattern"}
+
+# ------------------------------------------------------------------ pin router
+router:
+  bits: 184
+  fields:
+    - {name: osel,  lsb: 0,   width: 56, array: [14, 4], doc: "Per output pin (uo[5:0], uio[7:0]): lane_out source, kit k signal j = 4k + j"}
+    - {name: omode, lsb: 56,  width: 28, array: [14, 2], doc: "0 off, 1 push-pull, 2 open-drain, 3 push-pull inverted"}
+    - {name: isel,  lsb: 84,  width: 64, array: [16, 4], doc: "Per lane input (kit k input j = 4k + j): pin 0..12 = {uio[7:0], ui[4:0]}"}
+    - {name: iinv,  lsb: 148, width: 16, array: [16, 1]}
+    - {name: filt,  lsb: 164, width: 13, array: [13, 1], doc: "Per input pin: 3-tap glitch filter"}
+
+# ------------------------------------------------------------------ packet buffer (512 x 32)
+pbuf:
+  regs:
+    - {name: owner, addr: 0x00, dir: w, doc: "Kit whose RX words (bdone pushes) are appended"}
+    - {name: raddr, addr: 0x01, dir: w, bytes: 2, doc: "Read word address [7:0], [8]"}
+    - {name: rd,    addr: 0x03, dir: w, doc: "Read strobe: latch word raddr"}
+    - {name: word,  addr: 0x00, dir: r, bytes: 4, doc: "Latched word, little endian"}
+
+# ------------------------------------------------------------------ sequencer host registers
+seq:
+  regs:
+    - {name: halt,    addr: 0x00, dir: rw, doc: "Halt mask (1 = halted); resets to all halted"}
+    - {name: step,    addr: 0x01, dir: w,  doc: "Single-step mask"}
+    - {name: tbl,     addr: 0x02, dir: rw, bytes: 3, doc: "Shadow slot table, 8 x 3 bits (0-5 thread, 6 host, 7 idle)"}
+    - {name: commit,  addr: 0x05, dir: w,  doc: "Commit the shadow table at the next table boundary"}
+    - {name: kit,     addr: 0x06, dir: rw, bytes: 2, doc: "Kit binding, 2 bits per thread"}
+    - {name: base,    addr: 0x08, dir: w,  bytes: 6, doc: "IMEM base per thread, 16-word steps"}
+    - {name: db,      addr: 0x0E, dir: w,  doc: "Set host doorbell flags"}
+    - {name: dsel,    addr: 0x10, dir: w,  doc: "Register debug select {t[2:0], r[1:0]}"}
+    - {name: imem_a,  addr: 0x18, dir: w,  bytes: 2, doc: "IMEM write address"}
+    - {name: imem_d,  addr: 0x1A, dir: w,  bytes: 2, doc: "IMEM data lo, hi (+ queue the write)"}
+    - {name: irqc,    addr: 0x0E, dir: r,  doc: "Last IRQ code"}
+    - {name: sigs,    addr: 0x0F, dir: r,  doc: "{doorbells[3:0], signals}"}
+    - {name: pc,      addr: 0x20, dir: r,  bytes: 6, doc: "PC per thread"}
+    - {name: dq,      addr: 0x28, dir: r,  bytes: 2, doc: "Selected register lo, hi"}
+  threads: 6
+  kits: 4
+  imem_words: 1024
+  window_words: 256

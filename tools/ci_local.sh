@@ -63,6 +63,7 @@ echo "== ci_local $MODE: $REV ($SRC) -> $PROJ (lockstep seed $SEED)"
 # ---------------------------------------------------------------- test.yaml
 if [ "$MODE" != noharden ]; then
   step "ISA tables"     isa.log      c "cd $P && python3 tools/gen_isa.py --check"
+  step "Config tables"  cfgmap.log   c "cd $P && python3 tools/gen_cfg.py --check"
   step "unit (sw/)"     unit.log     c "cd $P && python3 -m pytest -q sw"
   step "cocotb RTL"     rtl.log      c "cd $P/test && rm -rf sim_build results.xml && make && python3 -m cocotb_tools.check_results results.xml"
   step "lockstep"       lockstep.log c "cd $P/test && SEED=$SEED ROUNDS=40 COCOTB_RESULTS_FILE=results_lockstep.xml make COCOTB_TEST_MODULES=test_lockstep && python3 -m cocotb_tools.check_results results_lockstep.xml"
