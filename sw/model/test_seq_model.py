@@ -13,6 +13,7 @@ from weave_asm import assemble  # noqa: E402
 T0 = """
     ldi r0, 5
     ldi r1, 0
+    ldi r3, 0                       ; no register reset: initialise before use (also read as an unused operand)
 loop:
     addi r1, 3
     djnz r0, loop
@@ -27,6 +28,8 @@ skip:
 """
 T1 = """
     wait sig0
+    ldi r2, 0
+    ldi r3, 0
     ldi r0, 0x77
     jtab r0, 4, tab
     halt
@@ -56,7 +59,7 @@ def test_two_threads():
     for _ in range(400):
         m.step(1)
     assert m.halt == 0x3F
-    assert m.pc[0] == 11
+    assert m.pc[0] == 12
     exp = {(0, 0): 0x0000, (0, 1): 15, (0, 2): 0x1234, (0, 3): 0x0123,
            (1, 0): 0x0007, (1, 1): 0x0070, (1, 2): 0x0042, (1, 3): 0x7007}
     for (t, r), v in exp.items():

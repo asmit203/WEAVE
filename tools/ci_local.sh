@@ -12,8 +12,9 @@
 #   (default)    everything: ~35 min
 #   --committed  test HEAD only (git archive), not the working tree: use it
 #                before a milestone tag, so uncommitted work cannot leak in
-# Default project dir: asmit/m3. It needs tt/ (tt-support-tools); the
-# working tree (tracked + untracked, not ignored) is copied into it first.
+# Default project dir: asmit/m3. Parallel sessions: give each its own dir
+# (asmit/m3_<name>); it is created on first use. The working tree (tracked +
+# untracked, not ignored) or HEAD (--committed) is copied into it first.
 set -uo pipefail
 
 MODE=full; SRC=tree
@@ -42,7 +43,13 @@ step() {   # step <name> <log file> <command...>
 }
 
 # ---------------------------------------------------------------- sync
-[ -d "$DESIGNS_HOST/$PROJ/tt" ] || { echo "$DESIGNS_HOST/$PROJ/tt missing (copy tt-support-tools there)"; exit 2; }
+# Each session can use its own copy (e.g. asmit/m3_<name>): a new folder gets
+# tt/ (tt-support-tools) copied from asmit/m3, then the repo files below.
+if [ ! -d "$DESIGNS_HOST/$PROJ/tt" ]; then
+  [ -d "$DESIGNS_HOST/asmit/m3/tt" ] || { echo "no tt/ to copy (need $DESIGNS_HOST/asmit/m3/tt)"; exit 2; }
+  mkdir -p "$DESIGNS_HOST/$PROJ" && cp -r "$DESIGNS_HOST/asmit/m3/tt" "$DESIGNS_HOST/$PROJ/"
+  echo "== new project copy $PROJ"
+fi
 mkdir -p "$LOG"
 if [ "$SRC" = head ]; then
   (cd "$REPO" && git archive HEAD) | tar -xf - -C "$DESIGNS_HOST/$PROJ"

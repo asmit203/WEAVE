@@ -10,7 +10,7 @@ import sys
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, Lock, RisingEdge
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "sw" / "asm"))
 from weave_asm import assemble  # noqa: E402  (encodings from isa/weave_isa.yaml)
@@ -36,6 +36,7 @@ class Pins:
         self.dut = dut
         self.ui = 0x80  # CS_N high
         self.uio = 0xFF
+        self.bus = Lock()  # one SPI transfer at a time when several coroutines access the chip
         self.apply()
 
     def set_ui(self, bit, val):
@@ -63,6 +64,11 @@ async def start(dut):
 
 
 async def spi_xfer(pins, out_bytes):
+    async with pins.bus:
+        return await _spi_xfer(pins, out_bytes)
+
+
+async def _spi_xfer(pins, out_bytes):
     dut = pins.dut
     got = []
     pins.set_ui(7, 0)  # CS_N low
@@ -105,6 +111,14 @@ async def init_config(pins):
     await wr(pins, POOL, [0] * 0x68)
     await wr(pins, XPOOL, [0] * 22)
     await wr(pins, ROUTER, [0] * 23)
+    # Power-up order: reset, write config, reset again. Until config is written, kit
+    # counters / FIFO pointers / timers run on random config; the second reset clears
+    # them and keeps the config (it has no reset). Gate-level sim shows this as X.
+    dut = pins.dut
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 2)
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 2)
 
 
 async def load_program(pins, base_word, words):
@@ -143,6 +157,7 @@ async def test_seq_program(dut):
     t0 = assemble("""
         ldi r0, 5
         ldi r1, 0
+        ldi r3, 0                       ; no register reset: initialise before use (also read as an unused operand)
     loop:
         addi r1, 3
         djnz r0, loop
@@ -157,6 +172,8 @@ async def test_seq_program(dut):
     """)
     t1 = assemble("""
         wait sig0
+        ldi r2, 0
+        ldi r3, 0
         ldi r0, 0x77
         jtab r0, 4, tab                 ; r0 & 3 = 3 -> tab + 3
         halt
@@ -176,7 +193,7 @@ async def test_seq_program(dut):
     await wr(pins, SEQ + 0x00, 0x3C)          # run T0, T1
     await ClockCycles(dut.clk, 400)
     assert await rd1(pins, SEQ + 0x00) == 0x3F, "both threads halted"
-    assert await rd1(pins, SEQ + 0x20) == 11, "T0 PC at its HALT"
+    assert await rd1(pins, SEQ + 0x20) == 12, "T0 PC at its HALT"
     exp = {(0, 0): 0x0000, (0, 1): 15, (0, 2): 0x1234, (0, 3): 0x0123,
            (1, 0): 0x0007, (1, 1): 0x0070, (1, 2): 0x0042, (1, 3): 0x7007}
     for (t, r), v in exp.items():
