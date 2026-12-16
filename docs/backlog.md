@@ -58,7 +58,9 @@ pick what the requirements call for. Each entry: what, why, cost, risk, when.
   they must keep the counter from ever reaching N: SPI counts SCK periods in the
   thread, I2C clears the counter on every timer restart. Both lost words to a stray
   bdone push before that was found.
-- **Cost:** 1 config bit (misc bit 7 is free), 1 AND gate per kit; weavec + map entry.
+- **Cost:** 1 config bit, 1 AND gate per kit; weavec + map entry. Misc bit 7 is being taken by
+  `edge_frame` (hardware start-edge timer restart, in progress in another session), so this needs
+  a new bit (kit config bits 61-80 are unused).
 - **When:** before the RTL freeze, if more protocols hit it.
 
 ### B7. Fast SPI / sync serial: sample strobe at the end of a pulse symbol
