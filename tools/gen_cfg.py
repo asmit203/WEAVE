@@ -168,6 +168,17 @@ def mux_sel(m, cand):
     raise ValueError(f"smx{m} ({KIT_MUX_ROLES[m]}) cannot reach candidate {cand}")
 
 
+def mux_sel_any(m, cand):
+    """Like mux_sel, but also accepts any candidate wired to the same RTL signal
+    (e.g. sout / sout_b). Returns (select, candidate name used)."""
+    c = KIT_CAND.index(cand) if isinstance(cand, str) else cand
+    for s in range(8):
+        i = (3 * m + s) % 16
+        if KIT_CAND_RTL[i] == KIT_CAND_RTL[c]:
+            return s, KIT_CAND[i]
+    raise ValueError(f"smx{m} ({KIT_MUX_ROLES[m]}) cannot reach {KIT_CAND_RTL[c]}")
+
+
 def mux_reach(m):
     """Candidate names source mux m can pick, by select value."""
     return [KIT_CAND[(3 * m + s) % 16] for s in range(8)]
@@ -203,6 +214,7 @@ def gen_py(d):
     L.append(f"REG_BITS = {{'kit_status': {dict(next(r for r in d['kit']['regs'] if r['name'] == 'status')['bits'])!r}}}")
     L.append(f"GCTL = {dict(d['global']['gctl_bits'])!r}")
     L.append(f"KIT_CAND = {[c['name'] for c in d['kit']['candidates']]!r}")
+    L.append(f"KIT_CAND_RTL = {[c['rtl'] for c in d['kit']['candidates']]!r}")
     L.append(f"KIT_MUX_ROLES = {[d['kit']['mux_roles'][i] for i in range(16)]!r}")
     s = d["seq"]
     L.append(f"THREADS, KITS, IMEM_WORDS, WINDOW_WORDS = {s['threads']}, {s['kits']}, {s['imem_words']}, {s['window_words']}")

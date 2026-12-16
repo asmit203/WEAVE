@@ -165,6 +165,7 @@ REGS = {
 REG_BITS = {'kit_status': {'sval': 0, 'bdone': 1, 'rxf_full': 2, 'rxf_empty': 3, 'txf_full': 4, 'txf_empty': 5}}
 GCTL = {'out_en': 0, 'seq_irq': 1, 'kit_irq0': 2, 'kit_irq1': 3, 'kit_irq2': 4, 'kit_irq3': 5}
 KIT_CAND = ['pool_line', 'sout', 'sbit', 'rx_bit', 'sout_b', 'pool_rxv', 'lane_in0', 'lane_in1', 'lane_in2', 'lane_in3', 'tick', 'pool_line_b', 'x4', 'x5', 'x6', 'x7']
+KIT_CAND_RTL = ['p_line', 'sout[0]', 'sbit', 'rxb', 'sout[0]', 'p_rxv', 'lane_in[0]', 'lane_in[1]', 'lane_in[2]', 'lane_in[3]', 'tick0', 'p_line', 'x_in[4]', 'x_in[5]', 'x_in[6]', 'x_in[7]']
 KIT_MUX_ROLES = ['edge0_in', 'edge1_in', 'sampler_in', 'sin7', 'sin6', 'sin5', 'sin4', 'sin3', 'sin2', 'sin1', 'lane_out0', 'lane_out1', 'lane_out2', 'lane_out3', 'bc_inc', 'tmr_restart']
 THREADS, KITS, IMEM_WORDS, WINDOW_WORDS = 6, 4, 1024, 256
 
@@ -226,6 +227,17 @@ def mux_sel(m, cand):
         if (3 * m + s) % 16 == c:
             return s
     raise ValueError(f"smx{m} ({KIT_MUX_ROLES[m]}) cannot reach candidate {cand}")
+
+
+def mux_sel_any(m, cand):
+    """Like mux_sel, but also accepts any candidate wired to the same RTL signal
+    (e.g. sout / sout_b). Returns (select, candidate name used)."""
+    c = KIT_CAND.index(cand) if isinstance(cand, str) else cand
+    for s in range(8):
+        i = (3 * m + s) % 16
+        if KIT_CAND_RTL[i] == KIT_CAND_RTL[c]:
+            return s, KIT_CAND[i]
+    raise ValueError(f"smx{m} ({KIT_MUX_ROLES[m]}) cannot reach {KIT_CAND_RTL[c]}")
 
 
 def mux_reach(m):

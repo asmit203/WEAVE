@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""weavec: WEAVE protocol compiler (v1).
+
+protocols/<name>.yaml -> a host write image (every config block, the
+sequencer programs, thread bindings, global control), plus static checks.
+All field positions, pages and register addresses come from the generated
+config map (isa/weave_cfg.py <- isa/weave_cfg.yaml); instruction encodings
+from the assembler (isa/weave_isa.yaml).
+
+Protocol YAML (v1):
+
+  name: uart                      # file stem
+  title: UART 8N1
+  family: async
+  params: {period: 16}            # integers; -D name=value overrides; usable in
+                                  # every expression and as .define in programs
+  lanes:                          # one kit per lane
+    tx:
+      kit: 0                      # optional: first free kit
+      thread: 0                   # optional: first free thread
+      config: {div: period*256, bcn: 10}     # kit fields (isa/weave_cfg.yaml kit)
+      misc: [tmr_on, bc_smx14]    # kit misc bits by name
+      mux: {lane_out2: sout, bc_inc: tick}   # source mux role -> candidate (bank A)
+      mux_b: {...}                # optional bank B (SYS BANK 1)
+      pins:
+        TXD: {dir: out, pin: uo0, from: lane_out2, mode: push_pull}
+        RXD: {dir: in,  pin: ui0, to: lane_in0, invert: false, filter: false}
+      program: |2                 # sequencer assembly (|2: labels may sit left), run by this lane's thread
+        ...
+  pool:                           # optional line-coder pool units
+    crc: {lane: tx, rx: false, w: 15, poly: 0x4599}   # unit fields without the prefix
+    st:  {lane: tx, rx: false, n: 5, any: 1}
+  irq: [seq]                      # gctl IRQ enables: seq, or lane names
+  slots: [0, 1, 2, 3, 4, 5, 6, 7] # optional slot table (default reset table)
+  test: {...}                     # free-form, read by the generic cocotb test
+
+Image: list of steps, {"op": "write", "addr", "data"} or {"op": "reset"} (pulse
+rst_n: config has no reset, so the second reset clears counters/FIFOs started
+on the random power-up config and keeps the config), applied in order.
+"""
+import argparse
+import ast
+import json
+import operator
+import pathlib
+import sys
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "isa"))
+sys.path.insert(0, str(ROOT / "sw" / "asm"))
+import weave_cfg as C  # noqa: E402
+from weave_asm import AsmError, Assembler  # noqa: E402
+
+CLK_HZ = 60_000_000
+OMODES = {"off": 0, "push_pull": 1, "open_drain": 2, "push_pull_inv": 3}
+# pool chain units: yaml key -> (owner field, enable field or None, rx field or None)
+POOL_UNITS = {
+    "crc": ("crc_o", "crc_en", "crc_rx"),
+    "st": ("st_o", "st_en", "st_rx"),
+    "nz": ("nz_o", "nz_en", "nz_rx"),
+    "bp": ("bp_o", "bp_en", "bp_rx"),
+    "pc": ("pc_o", None, None),
+    "fi": ("fi_o", "fi_en", None),
+    "lt": ("lt_o", None, None),
+}
+# pool field prefix per unit (unit fields are written without it)
+POOL_PREFIX = {"crc": "crc_", "st": "st_", "nz": "nz_", "bp": "bp_", "pc": "pc_", "fi": "fi_", "lt": "lut_"}
+
+
+class WeavecError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ pins
+def out_pin(name):
+    """Output pin index 0..13 = uo[5:0], uio[7:0]."""
+    n = name.lower()
+    if n.startswith("uo") and n[2:].isdigit() and int(n[2:]) < 6:
+        return int(n[2:])
+    if n.startswith("uio") and n[3:].isdigit() and int(n[3:]) < 8:
+        return 6 + int(n[3:])
+    raise WeavecError(f"'{name}' is not an output pin (uo0-uo5, uio0-uio7)")
+
+
+def in_pin(name):
+    """Input pin index 0..12 = ui[4:0], uio[7:0]."""
+    n = name.lower()
+    if n.startswith("ui") and not n.startswith("uio") and n[2:].isdigit() and int(n[2:]) < 5:
+        return int(n[2:])
+    if n.startswith("uio") and n[3:].isdigit() and int(n[3:]) < 8:
+        return 5 + int(n[3:])
+    raise WeavecError(f"'{name}' is not an input pin (ui0-ui4, uio0-uio7; ui5-ui7 are the host port)")
+
+
+# ------------------------------------------------------------------ expressions
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+        ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.LShift: operator.lshift,
+        ast.RShift: operator.rshift, ast.BitOr: operator.or_, ast.BitAnd: operator.and_,
+        ast.BitXor: operator.xor, ast.Pow: operator.pow, ast.Div: operator.floordiv}
+
+_CMPS = {ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
+         ast.Eq: operator.eq, ast.NotEq: operator.ne}
+
+
+def evaluate(expr, names, where):
+    """Integer expression over params: + - * / (floor) // % << >> | & ^ **, unary - ~,
+    comparisons, `a if cond else b`, min(), max()."""
+    if isinstance(expr, bool):
+        return int(expr)
+    if isinstance(expr, int):
+        return expr
+    if not isinstance(expr, str):
+        raise WeavecError(f"{where}: expected an integer or expression, got {expr!r}")
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, int):
+            return n.value
+        if isinstance(n, ast.Name):
+            if n.id not in names:
+                raise WeavecError(f"{where}: unknown name '{n.id}'")
+            return names[n.id]
+        if isinstance(n, ast.BinOp) and type(n.op) in _OPS:
+            return _OPS[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.IfExp):
+            return ev(n.body) if ev(n.test) else ev(n.orelse)
+        if isinstance(n, ast.Compare) and len(n.ops) == 1 and type(n.ops[0]) in _CMPS:
+            return int(_CMPS[type(n.ops[0])](ev(n.left), ev(n.comparators[0])))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("min", "max") \
+                and n.args and not n.keywords:
+            return (min if n.func.id == "min" else max)(ev(x) for x in n.args)
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.Invert)):
+            v = ev(n.operand)
+            return -v if isinstance(n.op, ast.USub) else ~v
+        raise WeavecError(f"{where}: unsupported expression '{expr}'")
+    try:
+        return ev(ast.parse(expr, mode="eval"))
+    except SyntaxError as e:
+        raise WeavecError(f"{where}: bad expression '{expr}': {e.msg}") from None
+
+
+# ------------------------------------------------------------------ compiler
+class Compiled:
+    def __init__(self):
+        self.image = []          # steps
+        self.lanes = {}          # name -> {kit, thread, base, words, ...}
+        self.pins = {}           # signal name -> pin info
+        self.params = {}
+        self.warnings = []
+        self.report = []
+        self.blobs = {}          # block page -> config bytes
+        self.spec = {}
+
+    def write(self, addr, data):
+        self.image.append({"op": "write", "addr": addr, "data": list(data)})
+
+
+def _check_keys(d, allowed, where):
+    bad = set(d) - set(allowed)
+    if bad:
+        raise WeavecError(f"{where}: unknown key(s) {sorted(bad)}; allowed {sorted(allowed)}")
+
+
+def compile_protocol(spec, overrides=None):
+    """Compile a parsed protocol dict. Raises WeavecError on any static-check failure."""
+    out = Compiled()
+    out.spec = spec
+    _check_keys(spec, {"name", "title", "family", "doc", "params", "lanes", "pool", "irq", "slots",
+                       "test", "roles", "speeds", "oracle", "faults"}, "protocol")
+    params = {k: evaluate(v, {}, f"params.{k}") for k, v in (spec.get("params") or {}).items()}
+    for k, v in (overrides or {}).items():
+        if k not in params:
+            raise WeavecError(f"-D {k}: not a param of this protocol ({sorted(params)})")
+        params[k] = v
+    out.params = params
+    lanes = spec.get("lanes") or {}
+    if not lanes:
+        raise WeavecError("protocol has no lanes")
+    if len(lanes) > C.KITS:
+        raise WeavecError(f"{len(lanes)} lanes, the chip has {C.KITS} kits")
+
+    # ---- kit / thread allocation
+    kits_used, threads_used = {}, {}
+    for ln, l in lanes.items():
+        _check_keys(l, {"kit", "thread", "config", "misc", "mux", "mux_b", "pins", "program", "doc"},
+                    f"lanes.{ln}")
+        for key, used, lim in (("kit", kits_used, C.KITS), ("thread", threads_used, C.THREADS)):
+            if key in l:
+                v = l[key]
+                if not 0 <= v < lim:
+                    raise WeavecError(f"lanes.{ln}.{key} = {v}: out of range 0..{lim - 1}")
+                if v in used:
+                    raise WeavecError(f"lanes.{ln}.{key} = {v}: already used by lane {used[v]}")
+                used[v] = ln
+    for ln, l in lanes.items():
+        for key, used, lim in (("kit", kits_used, C.KITS), ("thread", threads_used, C.THREADS)):
+            if key not in l and (key == "kit" or l.get("program")):
+                v = next(i for i in range(lim) if i not in used)
+                used[v] = ln
+    lane_kit = {ln: k for k, ln in kits_used.items()}
+    lane_thread = {ln: t for t, ln in threads_used.items()}
+
+    # ---- kits
+    kit_blobs = [C.pack("kit") for _ in range(C.KITS)]
+    misc_bits = C.BLOCKS["kit"]["bits_of"]["misc"]
+    roles = {r: i for i, r in enumerate(C.KIT_MUX_ROLES)}
+    out_srcs = {}  # global lane_out index -> lane name (driven)
+    for ln, l in lanes.items():
+        k = lane_kit[ln]
+        names = dict(params)
+        f = {}
+        for fn, v in (l.get("config") or {}).items():
+            if fn in ("route_a", "route_b", "misc"):
+                raise WeavecError(f"lanes.{ln}.config.{fn}: use the mux / mux_b / misc keys")
+            if fn not in C.BLOCKS["kit"]["fields"]:
+                raise WeavecError(f"lanes.{ln}.config.{fn}: not a kit field "
+                                  f"({sorted(C.BLOCKS['kit']['fields'])})")
+            f[fn] = evaluate(v, names, f"lanes.{ln}.config.{fn}")
+        misc = {}
+        for b in l.get("misc") or []:
+            if b not in misc_bits:
+                raise WeavecError(f"lanes.{ln}.misc: unknown bit '{b}' ({sorted(misc_bits)})")
+            misc[b] = 1
+        if misc:
+            f["misc"] = misc
+        for key, field in (("mux", "route_a"), ("mux_b", "route_b")):
+            sels = [0] * 16
+            for role, cand in (l.get(key) or {}).items():
+                if role not in roles:
+                    raise WeavecError(f"lanes.{ln}.{key}.{role}: unknown mux role ({C.KIT_MUX_ROLES})")
+                if cand not in C.KIT_CAND:
+                    raise WeavecError(f"lanes.{ln}.{key}.{role}: unknown candidate '{cand}' ({C.KIT_CAND})")
+                m = roles[role]
+                try:
+                    sels[m], _ = C.mux_sel_any(m, cand)
+                except ValueError:
+                    raise WeavecError(f"lanes.{ln}.{key}.{role}: smx{m} cannot reach '{cand}'; "
+                                      f"reachable: {C.mux_reach(m)}") from None
+                if role.startswith("lane_out"):
+                    out_srcs[4 * k + int(role[-1])] = ln
+            if l.get(key):
+                f[field] = sels
+        try:
+            kit_blobs[k] = C.pack("kit", **f)
+        except (KeyError, ValueError) as e:
+            raise WeavecError(f"lanes.{ln}.config: {e}") from None
+        if misc.get("seq_pins"):
+            for j in range(4):
+                out_srcs[4 * k + j] = ln
+        # timer
+        if misc.get("tmr_on"):
+            div = f.get("div", 0)
+            if div < 512:
+                raise WeavecError(f"lanes.{ln}: timer div {div} < 512 (2 clock cycles); "
+                                  f"div is in 1/256 clock cycles")
+            if f.get("phase", 0) * 256 >= div:
+                raise WeavecError(f"lanes.{ln}: timer phase {f['phase']} >= period {div / 256:g} cycles "
+                                  f"(first tick comes period - phase cycles after a restart)")
+            out.report.append(f"lane {ln}: kit {k}, timer {div / 256:g} clk/tick = "
+                              f"{CLK_HZ * 256 / div / 1e6:.4g} MHz at {CLK_HZ / 1e6:g} MHz")
+        out.lanes[ln] = {"kit": k, "thread": lane_thread.get(ln), "config": f}
+
+    # ---- router + pins
+    osel, omode = [0] * 14, [0] * 14
+    isel, iinv, filt = [0] * 16, [0] * 16, [0] * 13
+    pin_owner, lin_owner = {}, {}
+    for ln, l in lanes.items():
+        k = lane_kit[ln]
+        for sig, p in (l.get("pins") or {}).items():
+            where = f"lanes.{ln}.pins.{sig}"
+            if sig in out.pins:
+                raise WeavecError(f"{where}: signal name already used")
+            d = p.get("dir")
+            if d == "out":
+                _check_keys(p, {"dir", "pin", "from", "mode", "doc"}, where)
+                i = out_pin(p["pin"])
+                if i in pin_owner:
+                    raise WeavecError(f"{where}: pin {p['pin']} already driven by {pin_owner[i]}")
+                pin_owner[i] = f"{ln}.{sig}"
+                src = p.get("from", "lane_out0")
+                if not (src.startswith("lane_out") and src[8:].isdigit() and int(src[8:]) < 4):
+                    raise WeavecError(f"{where}.from: expected lane_out0..3")
+                g = 4 * k + int(src[8:])
+                mode = p.get("mode", "push_pull")
+                if mode not in OMODES:
+                    raise WeavecError(f"{where}.mode: one of {sorted(OMODES)}")
+                if mode == "open_drain" and i < 6:
+                    raise WeavecError(f"{where}: open drain needs a uio pin (uo pins are output-only)")
+                if g not in out_srcs:
+                    out.warnings.append(f"{where}: {src} of kit {k} has no mux source (stays at smx default)")
+                osel[i], omode[i] = g, OMODES[mode]
+                out.pins[sig] = {"lane": ln, "dir": "out", "pin": p["pin"], "index": i, "mode": mode}
+            elif d == "in":
+                _check_keys(p, {"dir", "pin", "to", "invert", "filter", "doc"}, where)
+                i = in_pin(p["pin"])
+                dst = p.get("to", "lane_in0")
+                if not (dst.startswith("lane_in") and dst[7:].isdigit() and int(dst[7:]) < 4):
+                    raise WeavecError(f"{where}.to: expected lane_in0..3")
+                g = 4 * k + int(dst[7:])
+                if g in lin_owner:
+                    raise WeavecError(f"{where}: {dst} of kit {k} already fed by {lin_owner[g]}")
+                lin_owner[g] = f"{ln}.{sig}"
+                isel[g], iinv[g] = i, int(bool(p.get("invert")))
+                filt[i] |= int(bool(p.get("filter")))
+                out.pins[sig] = {"lane": ln, "dir": "in", "pin": p["pin"], "index": i}
+            else:
+                raise WeavecError(f"{where}.dir: 'in' or 'out'")
+    in_pins = {isel[g] for g in lin_owner}
+    for i in pin_owner:
+        if i >= 6 and (i - 1) in in_pins and omode[i] != OMODES["open_drain"]:
+            out.warnings.append(f"pin uio{i - 6} is both a push-pull output and an input")
+    router = C.pack("router", osel=osel, omode=omode, isel=isel, iinv=iinv, filt=filt)
+
+    # ---- pool
+    pool_f = {}
+    chains = {}
+    for unit, u in (spec.get("pool") or {}).items():
+        if unit not in POOL_UNITS:
+            raise WeavecError(f"pool.{unit}: unknown unit ({sorted(POOL_UNITS)})")
+        u = dict(u)
+        ln = u.pop("lane", None)
+        if ln not in lanes:
+            raise WeavecError(f"pool.{unit}.lane: '{ln}' is not a lane")
+        rx = int(bool(u.pop("rx", False)))
+        o_f, en_f, rx_f = POOL_UNITS[unit]
+        pool_f[o_f] = lane_kit[ln]
+        if en_f:
+            pool_f[en_f] = 1
+        if rx_f:
+            pool_f[rx_f] = rx
+        elif rx and unit != "pc":
+            raise WeavecError(f"pool.{unit}: has no RX direction")
+        chains.setdefault((ln, rx), []).append(unit)
+        pre = POOL_PREFIX[unit]
+        for fn, v in u.items():
+            full = fn if fn.startswith(pre) else pre + fn
+            if full not in C.BLOCKS["pool"]["fields"] or full in (o_f, en_f, rx_f):
+                raise WeavecError(f"pool.{unit}.{fn}: not a {unit} field")
+            pool_f[full] = evaluate(v, params, f"pool.{unit}.{fn}")
+    for (ln, rx), units in chains.items():
+        if "st" in units and "bp" in units:
+            raise WeavecError(f"lane {ln} {'RX' if rx else 'TX'} chain: stuffer + biphase in one chain "
+                              f"is not supported (D21)")
+        out.report.append(f"lane {ln} pool {'RX' if rx else 'TX'} chain: {' -> '.join(units)}")
+    try:
+        pool = C.pack("pool", **pool_f)
+    except (KeyError, ValueError) as e:
+        raise WeavecError(f"pool: {e}") from None
+    xpool = C.pack("xpool")
+
+    # ---- programs
+    imem, bases, binds = [], [0] * C.THREADS, 0
+    cursor = 0
+    for ln, l in lanes.items():
+        src = l.get("program")
+        if not src:
+            continue
+        t = lane_thread[ln]
+        defs = "".join(f".define {k} {v}\n" for k, v in params.items())
+        defs += f".define KIT {lane_kit[ln]}\n.define THREAD {t}\n"
+        try:
+            words, _ = Assembler().assemble(defs + src)
+        except AsmError as e:
+            raise WeavecError(f"lanes.{ln}.program: {e}") from None
+        n = max(words) + 1 if words else 0
+        if n > C.WINDOW_WORDS:
+            raise WeavecError(f"lanes.{ln}.program: {n} words > thread window {C.WINDOW_WORDS}")
+        if cursor + n > C.IMEM_WORDS:
+            raise WeavecError(f"programs need {cursor + n} words > IMEM {C.IMEM_WORDS}")
+        prog = [words.get(i, 0) for i in range(n)]
+        bases[t] = cursor // 16
+        binds |= lane_kit[ln] << (2 * t)
+        imem.append((cursor, prog))
+        out.lanes[ln].update(base=cursor, words=n)
+        out.report.append(f"lane {ln}: thread {t}, IMEM {cursor:#05x}-{cursor + n - 1:#05x} ({n} words)")
+        cursor += (n + 15) // 16 * 16
+    run_mask = sum(1 << lane_thread[ln] for ln, l in lanes.items() if l.get("program"))
+
+    # ---- global control
+    gctl = 1 << C.GCTL["out_en"]
+    for x in spec.get("irq") or []:
+        if x == "seq":
+            gctl |= 1 << C.GCTL["seq_irq"]
+        elif x in lanes:
+            gctl |= 1 << C.GCTL[f"kit_irq{lane_kit[x]}"]
+        else:
+            raise WeavecError(f"irq: '{x}' is not 'seq' or a lane")
+
+    slots = spec.get("slots")
+    if slots is not None:
+        if len(slots) != 8 or not all(0 <= s <= 7 for s in slots):
+            raise WeavecError("slots: 8 entries 0..7 (0-5 thread, 6 host, 7 idle)")
+        for ln in lanes:
+            t = lane_thread.get(ln)
+            if t is not None and lanes[ln].get("program") and t not in slots:
+                raise WeavecError(f"slots: thread {t} (lane {ln}) has no slot")
+
+    # ---- image: config (no reset) -> reset -> sequencer -> IMEM -> gctl -> run
+    P = C.PAGES
+    for k in range(C.KITS):
+        out.write(C.KIT_PAGES[k], kit_blobs[k])
+    fi2 = C.pack("fi2")
+    lut_a, lut_n = C.REGS["pool"][("lut", "w")]
+    fi2_a, _ = C.REGS["pool"][("fi2", "w")]
+    pool_page = pool + [0] * (lut_a - len(pool))          # fills 0x3B..0x3F (0x3F loads FI seed)
+    pool_page += [0] * lut_n + fi2
+    assert len(pool_page) == fi2_a + len(fi2)
+    out.write(P["pool"], pool_page)
+    out.write(P["xpool"], xpool)
+    out.write(P["router"], router)
+    out.blobs = {"kit": kit_blobs, "pool": pool_page, "xpool": xpool, "router": router}
+    out.image.append({"op": "reset"})
+    seq = P["seq"]
+    R = C.REGS["seq"]
+    if slots is not None:
+        tbl = sum(s << (3 * i) for i, s in enumerate(slots))
+        out.write(seq + R[("tbl", "rw")][0], list(tbl.to_bytes(3, "little")))
+        out.write(seq + R[("commit", "w")][0], [1])
+    out.write(seq + R[("kit", "rw")][0], list(binds.to_bytes(2, "little")))
+    out.write(seq + R[("base", "w")][0], bases)
+    ia = seq + R[("imem_a", "w")][0]
+    for a0, prog in imem:
+        for i, w in enumerate(prog):
+            a = a0 + i
+            out.write(ia, [a & 0xFF, a >> 8, w & 0xFF, w >> 8])
+    out.write(P["global"] + C.REGS["global"][("gctl", "rw")][0], [gctl])
+    out.write(seq + R[("halt", "rw")][0], [(~run_mask) & ((1 << C.THREADS) - 1)])
+    return out
+
+
+def load(path, overrides=None):
+    path = pathlib.Path(path)
+    try:
+        spec = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        raise WeavecError(f"YAML: {e}") from None
+    if spec.get("name") != path.stem:
+        raise WeavecError(f"{path.name}: name '{spec.get('name')}' must match the file stem")
+    return compile_protocol(spec, overrides)
+
+
+# ------------------------------------------------------------------ outputs
+def to_json(c):
+    return json.dumps({"name": c.spec["name"], "params": c.params, "lanes": c.lanes, "pins": c.pins,
+                       "image": c.image}, indent=1) + "\n"
+
+
+def to_c_header(c):
+    n = c.spec["name"]
+    N = n.upper()
+    L = [f"/* Generated by sw/weavec from protocols/{n}.yaml -- do not edit. */",
+         f"#ifndef WEAVE_PROTO_{N}_H", f"#define WEAVE_PROTO_{N}_H", "#include <stdint.h>", "",
+         "/* Image: records {op, addr_hi, addr_lo, len, data[len]}; op 1 = write, 2 = reset pulse, 0 = end. */",
+         f"static const uint8_t weave_{n}_image[] = {{"]
+    for s in c.image:
+        if s["op"] == "reset":
+            L.append("  2, 0, 0, 0,")
+        else:
+            a, d = s["addr"], s["data"]
+            L.append(f"  1, 0x{a >> 8:02X}, 0x{a & 0xFF:02X}, {len(d)}, " + ", ".join(f"0x{x:02X}" for x in d) + ",")
+    L += ["  0", "};", ""]
+    for sig, p in c.pins.items():
+        L.append(f"#define WEAVE_{N}_PIN_{sig.upper()} \"{p['pin']}\"")
+    for ln, l in c.lanes.items():
+        L.append(f"#define WEAVE_{N}_LANE_{ln.upper()}_KIT {l['kit']}")
+        if l.get("thread") is not None:
+            L.append(f"#define WEAVE_{N}_LANE_{ln.upper()}_THREAD {l['thread']}")
+    L += ["", "#endif", ""]
+    return "\n".join(L)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("proto", help="protocols/<name>.yaml or <name>")
+    ap.add_argument("-o", "--outdir", help="write <name>.json and <name>.h here")
+    ap.add_argument("-D", action="append", default=[], metavar="NAME=VALUE", help="override a param")
+    a = ap.parse_args(argv)
+    p = pathlib.Path(a.proto)
+    if not p.exists():
+        p = ROOT / "protocols" / f"{a.proto}.yaml"
+    ov = {}
+    for d in a.D:
+        k, _, v = d.partition("=")
+        ov[k] = int(v, 0)
+    try:
+        c = load(p, ov)
+    except WeavecError as e:
+        print(f"weavec: {p.name}: error: {e}", file=sys.stderr)
+        return 1
+    for w in c.warnings:
+        print(f"weavec: {p.name}: warning: {w}", file=sys.stderr)
+    for r in c.report:
+        print(f"  {r}")
+    nw = sum(len(s["data"]) for s in c.image if s["op"] == "write")
+    print(f"weavec: {p.name}: OK, {len(c.image)} steps, {nw} bytes written")
+    if a.outdir:
+        od = pathlib.Path(a.outdir)
+        od.mkdir(parents=True, exist_ok=True)
+        (od / f"{p.stem}.json").write_text(to_json(c), encoding="utf-8")
+        (od / f"{p.stem}.h").write_text(to_c_header(c), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

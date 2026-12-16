@@ -1,0 +1,73 @@
+# UART 8N1, TX + RX. Speed = 60 MHz / period (period 20 -> 3 Mbaud).
+name: uart
+title: UART 8N1
+family: async
+params:
+  period: 20                 # clock cycles per bit. RX needs >= 20 (3 Mbaud at 60 MHz): the
+                             # sample point jitters by 8 cycles (below). 115200 baud = 521.
+  lat: 16                    # start edge -> RX timer restart, cycles: pin sync + edge flag +
+                             # WAIT poll (0..7: the edge is asynchronous to the thread's slot)
+                             # + the next slot for the ACT. Measured centre of the passing
+                             # window with 0..7 cycles of random frame phase; periods 20-64
+                             # pass, 16 fails (test/test_proto.py, loopback_jitter).
+lanes:
+  tx:
+    config:
+      div: period * 256      # one tick per bit
+      bcn: 10                # start + 8 data + stop
+    misc: [tmr_on, bc_smx14, tx_shift_tick, oe_all]
+    mux:
+      lane_out2: sout        # TXD = shift register out
+      bc_inc: tick           # bit counter counts timer ticks
+    pins:
+      TXD: {dir: out, pin: uo0, from: lane_out2}
+    # Host pushes 32-bit words {idle 1s, stop, data, start 0}: 0xFFFFFE00 | d << 1.
+    program: |2
+          act tmr_stop                ; no shifting while idle
+          li r0, 0xFFFF
+          li r1, 0xFFFF
+          mov sh_load, r0             ; line idles high
+      next:
+          wait !tx_empty              ; wait for a word
+          act tmr_restart, bc_clear, sh_load_tx
+          clrf bdone
+          wait bdone
+          act tmr_stop
+          jmp next
+  rx:
+    config:
+      div: period * 256
+      # First sample at mid start bit (period/2 after the edge), or, when half a bit
+      # is shorter than the restart latency, at mid d0 (1.5 periods): first tick
+      # comes (period - phase) cycles after the restart.
+      phase: "period / 2 + lat if period / 2 > lat else lat - period / 2"
+      emode0: 2              # edge detector 0: falling
+      bcn: "9 if period / 2 > lat else 8"    # sampled bits (start bit too, if sampled)
+      len: 8                 # RX word = last 8 bits
+      rxdir: 1
+    misc: [tmr_on]
+    mux:
+      edge0_in: lane_in0
+      sampler_in: lane_in0
+    pins:
+      RXD: {dir: in, pin: ui0, to: lane_in0}
+    program: |2
+          act tmr_stop, bc_clear, rx_flush    ; drop bits sampled during setup
+      frame:
+          act tmr_stop, bc_clear
+          clrf edge0
+          wait edge0                  ; start bit falling edge
+          act tmr_restart             ; sample mid-bit
+          clrf bdone
+          wait bdone                  ; RX word pushed into the FIFO
+          act tmr_stop
+          jmp frame
+
+# Generic cocotb test (test/test_proto.py): the bench wires TXD to RXD.
+test:
+  loopback: {TXD: RXD}
+  loopback_jitter: 8         # frames arrive at random phases to the sequencer slots
+  data: [0x55, 0xA3, 0x00, 0xFF, 0x0F, 0x80, 0x01, 0xFE, 0x7F, 0x3C, 0xC3, 0x5A, 0x96, 0x69, 0x10, 0xEF]
+  send: {lane: tx, word: "0xFFFFFE00 | (d << 1)"}
+  decode: {pin: TXD, oracle: uart, bits: 8}
+  receive: {lane: rx, word: "w & 0xFF"}

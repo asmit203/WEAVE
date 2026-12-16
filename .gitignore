@@ -11,6 +11,8 @@ src/config_merged.json
 test/sim_build
 test/__pycache__/
 test/results.xml
+test/results_*.xml
+test/build/
 test/gate_level_netlist.v
 
 # Local reference clones and private planning notes (not part of the submission)

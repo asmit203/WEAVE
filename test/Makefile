@@ -51,3 +51,12 @@ COCOTB_TEST_MODULES = test
 
 # include cocotb's make rules to take care of the simulator setup
 include $(shell cocotb-config --makefiles)/Makefile.sim
+
+# Protocol flow: weavec compile + static checks, then the generic RTL test.
+#   make proto P=uart [D="period=48"]
+.PHONY: proto
+proto:
+	python3 ../sw/weavec/weavec.py $(P) $(addprefix -D ,$(D)) -o build/proto
+	rm -f results_proto.xml
+	$(MAKE) -B COCOTB_TEST_MODULES=test_proto COCOTB_RESULTS_FILE=results_proto.xml PROTO=$(P) PROTO_D="$(D)"
+	python3 -m cocotb_tools.check_results results_proto.xml

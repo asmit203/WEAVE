@@ -68,6 +68,7 @@ if [ "$MODE" != noharden ]; then
   step "cocotb RTL"     rtl.log      c "cd $P/test && rm -rf sim_build results.xml && make && python3 -m cocotb_tools.check_results results.xml"
   step "lockstep"       lockstep.log c "cd $P/test && SEED=$SEED ROUNDS=40 COCOTB_RESULTS_FILE=results_lockstep.xml make COCOTB_TEST_MODULES=test_lockstep && python3 -m cocotb_tools.check_results results_lockstep.xml"
   step "block tests"    blocks.log   c "cd $P && python3 test/blocks/run_blocks.py"
+  step "protocols"      proto.log    c "cd $P/test && for p in ../protocols/*.yaml; do make proto P=\$(basename \$p .yaml) || exit 1; done"
 fi
 [ "$MODE" = fast ] && { echo "== $([ $FAIL = 0 ] && echo ALL PASS || echo FAILED)"; exit $FAIL; }
 
