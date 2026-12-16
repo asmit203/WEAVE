@@ -85,3 +85,30 @@ pick what the requirements call for. Each entry: what, why, cost, risk, when.
   is 15 MHz.
 - **Cost:** small (one more take source in the pool, one kit mux candidate).
 - **When:** before the freeze if SPI / QSPI / JTAG speed counts in the write-up.
+
+### B8. UART test assumptions to undo (edge_frame fix)
+The edge_frame fix (D22) is real hardware, but two test shortcuts came with it. Each one
+weakens what "UART passes" proves until it is undone.
+- **B8a. DONE 2026-12-16 (7ec2db6): loopback delay is redrawn only after `loopback_idle`
+  cycles at one level; uart.yaml is back to jitter 8, idle 10 * period; periods 8 / 12 / 20
+  pass on seeds 1-3, 521 passes.** Original note: loopback jitter was off (`loopback_jitter: 1`).
+  - Why it was turned off: `test/test_proto.py` redraws the random delay whenever the
+    last 32 samples are equal. At short periods that happens inside a frame, which
+    stretches or shrinks a data bit by up to 7 cycles. Real lines don't do that.
+  - Cost of leaving it off: there is no check that frames at random arrival phases
+    decode. Period 8 (7.5 Mbaud) is proven only with no timing variation.
+  - Fix: redraw the delay only between frames (for example, after the stop bit has been
+    high for half a period and before the next falling edge, or driven by the oracle's
+    frame boundaries). Then set `loopback_jitter: 8` again and re-run periods 8, 16, 20
+    and 521 with several seeds. Owner: whoever owns `test/test_proto.py`.
+- **B8b. One invalid startup frame allowed (`receive: max_invalid: 1`).**
+  - The armed receiver reads the low loopback line before outputs are enabled as one
+    frame with stop bit 0. A real UART flags that as a framing error, and the test
+    checks it.
+  - Fix options: have the bench hold the line high until gctl, or allow invalid words
+    only before the first send. Then set `max_invalid: 0`.
+- **B8c. No baud mismatch test.** TX and RX share the same `period`. Real devices are off
+  by up to about 2-3 %, which matters most at period 8 (1 cycle = 12.5 %).
+  - Fix: a bench option to run the TX lane at period +-N % (separate tx/rx timer div),
+    then find the real floor with a mismatch.
+- **When:** B8c before UART counts at speeds below period 20 in the write-up. B8b any time.
