@@ -168,6 +168,7 @@ async def test_id_checksum(dut):
 async def test_seq_program(dut):
     """Two threads: loop/ALU/compare/JF on T0; WAIT on a signal, JTAB, shifts on T1."""
     pins = await start(dut)
+    await init_config(pins)                     # power-up order: config before use (no reset)
     t0 = assemble("""
         ldi r0, 5
         ldi r1, 0
