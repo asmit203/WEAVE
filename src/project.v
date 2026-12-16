@@ -110,7 +110,8 @@ module tt_um_asmit203_weave (
 
   // ------------------------------------------------------------ kits
   wire [4*K-1:0] lane_out, lane_oe, lane_in;
-  wire [8*K-1:0] to_pool, pool_ret, to_x, x_ret;
+  wire [32*K-1:0] to_pool, pool_ret;
+  wire [8*K-1:0]  to_x, x_ret;
   wire [7:0]     krd [0:K-1];
   wire [K-1:0]   kirq, kpush;
 
@@ -123,16 +124,16 @@ module tt_um_asmit203_weave (
         .mov_port(mov_port), .pin_we(pin_we), .pin_val(pin_val), .bank_we(bank_we), .bank_val(bank_val),
         .flag_clr(fclr), .flag_idx(fidx), .flags(kfl[g*24 +: 24]), .mov_a(kma[g*32 +: 32]),
         .mov_b(kmb[g*32 +: 32]), .mov_c(kmc[g*32 +: 32]),
-        .lane_in(lane_in[g*4 +: 4]), .pool_in(pool_ret[g*8 +: 8]), .x_in(x_ret[g*8 +: 8]),
+        .lane_in(lane_in[g*4 +: 4]), .pool_in(pool_ret[g*32 +: 32]), .x_in(x_ret[g*8 +: 8]),
         .lane_out(lane_out[g*4 +: 4]), .lane_oe(lane_oe[g*4 +: 4]),
-        .to_pool(to_pool[g*8 +: 8]), .to_x(to_x[g*8 +: 8]), .rx_push(kpush[g]), .irq(kirq[g]));
+        .to_pool(to_pool[g*32 +: 32]), .to_x(to_x[g*8 +: 8]), .rx_push(kpush[g]), .irq(kirq[g]));
   end endgenerate
 
   // ------------------------------------------------------------ pools
   wire [7:0] prd, xrd;
-  weave_pool #(.L(K), .WITH_LUT(1), .FI2(1), .CFG_RB(0)) u_pool0 (
+  weave_pool #(.L(K), .WITH_LUT(1), .FI2(1)) u_pool0 (
       .clk(clk), .rst_n(r_pool), .wr(kwr && ka[15:8] == 8'h10), .waddr(ka[6:0]), .wdata(kwd),
-      .raddr(a[6:0]), .rdata(prd), .from_lanes(to_pool), .to_lanes(pool_ret));
+      .raddr(a[6:0]), .rdata(prd), .from_kits(to_pool), .to_kits(pool_ret));
   weave_xpool #(.K(K)) u_xpool (
       .clk(clk), .rst_n(r_x), .wr(kwr && ka[15:8] == 8'h12), .waddr(ka[4:0]), .wdata(kwd),
       .raddr(a[4:0]), .rdata(xrd), .from_kits(to_x), .to_kits(x_ret));

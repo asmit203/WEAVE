@@ -291,3 +291,97 @@ async def test_uart_tx(dut):
     await ClockCycles(dut.clk, 12 * period * 2)
     got = uart_decode(samples, period)
     assert got == data, f"UART TX decoded {[hex(x) for x in got]}"
+
+
+def pool_cfg(**f):
+    """Line-coder pool config bytes 0x00-0x3A (field map in src/pool.v)."""
+    fields = {"crc_w": (0, 6), "crc_poly": (6, 32), "crc_init": (38, 32), "crc_xo": (70, 32),
+              "crc_chk": (102, 32), "st_rx": (149, 1), "st_n": (150, 4), "st_val": (154, 1),
+              "st_any": (155, 1), "crc_o": (446, 2), "crc_en": (448, 1), "crc_rx": (449, 1),
+              "st_o": (450, 2), "st_en": (452, 1)}
+    v = 0
+    for k, x in f.items():
+        lo, n = fields[k]
+        v |= (x & ((1 << n) - 1)) << lo
+    return list(v.to_bytes(59, "little"))
+
+
+def crc_bits(bits, width, poly, init):
+    c, m = init, (1 << width) - 1
+    for b in bits:
+        fb = ((c >> (width - 1)) & 1) ^ b
+        c = (c << 1) & m
+        if fb:
+            c ^= poly
+    return [(c >> (width - 1 - i)) & 1 for i in range(width)]
+
+
+def stuff(bits, n):
+    out, run, last = [], 0, None
+    for b in bits:
+        if run == n:
+            out.append(1 - last)
+            run, last = 1, 1 - last
+        out.append(b)
+        run = run + 1 if b == last else 1
+        last = b
+    return out
+
+
+@cocotb.test()
+async def test_can_chain_tx(dut):
+    """Kit 0 + pool chain: shift -> CRC-16 append -> bit stuffer (5, either value) -> pin."""
+    pins = await start(dut)
+    await init_config(pins)
+    period = 64
+    await wr(pins, kit_page(0), kit_cfg(div=period * 256, bcn=16, rmisc=0x11,   # timer on, OE
+                                        smx12=cand_sel(12, 4)))                  # lane_out[2] = pool line
+    await wr(pins, POOL, pool_cfg(crc_w=16, crc_poly=0x1021, crc_init=0xFFFF, st_n=5, st_any=1,
+                                  crc_en=1, st_en=1))
+    rcfg = [0] * 23
+    rcfg[0], rcfg[7] = 0x02, 0x01
+    await wr(pins, ROUTER, rcfg)
+    await wr(pins, 0x0003, 0x01)
+    prog = [
+        act("tmr_stop"),
+        ldi(0, 0xFF, "ONES"), ldi(1, 0xFF, "ONES"),
+        enc("MOV", rd=0, mdir=1, mport=I.MOV_WRITE["sh_load"]),       # 3: idle line high
+        act("crc_init", "stuff_off"),
+        wait("tx_empty", pol=0, clr=0),
+        act("crc_init", "stuff_on"),
+        act("tmr_restart", "bc_clear", "sh_load_tx"),
+        sys_("CLRF", I.FLAGS["bdone"]), wait("bdone"),                 # 16 data bits
+        act("crc_out"),
+        act("bc_clear"),
+        sys_("CLRF", I.FLAGS["bdone"]), wait("bdone"),                 # 16 CRC bits
+        act("tmr_stop"),
+        enc("JMP", jcond=I.JMP_CONDS["ALWAYS"], addr8=3),
+    ]
+    await load_program(pins, 0, prog)
+    await wr(pins, SEQ + 0x00, 0x3E)
+    samples = []
+
+    async def cap():
+        while True:
+            await RisingEdge(dut.clk)
+            samples.append(uo_bit(dut, 0))
+
+    cocotb.start_soon(cap())
+    await ClockCycles(dut.clk, 100)
+    frames = [0x0000, 0xF83E]                                          # SOF = bit 0 = 0
+    for d in frames:
+        while (await rd1(pins, kit_page(0) + KIT_STATUS)) & TXF_FULL:
+            pass
+        w = 0xFFFF0000 | d
+        await wr(pins, kit_page(0) + KIT_TXSTAGE, [(w >> 8) & 0xFF, (w >> 16) & 0xFF, w >> 24, w & 0xFF])
+    await ClockCycles(dut.clk, 2 * 50 * period)
+    i = 0
+    for d in frames:
+        data = [(d >> k) & 1 for k in range(16)]
+        exp = stuff(data + crc_bits(data, 16, 0x1021, 0xFFFF), 5)
+        while not (samples[i - 1] == 1 and samples[i] == 0):
+            i += 1
+        got = [samples[int(i + (k + 0.5) * period)] for k in range(len(exp))]
+        assert got == exp, f"frame {d:#06x}:\n got {got}\n exp {exp}"
+        i = int(i + len(exp) * period)
+    assert all(s == 1 for s in samples[i + period:i + 2 * period]), "line idles recessive"

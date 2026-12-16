@@ -19,10 +19,12 @@
  *  3 TX shift on tick, 2 bit counter counts smx[14], 1 smx[15] restarts timer,
  *  0 timer on}, [207:160] route bank B.
  * Source mux m (smx[m]) picks cand[(3m + sel) % 16], sel = route[3m +: 3];
- * cand = {x_in[7:4], pool_in[4], tick, sout[0], sampled bit, pool_in[3:0], lane_in[3:0]}.
+ * cand = {x_in[7:4], pool line, tick, sout[0], sampled bit, pool RX valid,
+ *         pool TX chain on, RX bit, pool line, lane_in[3:0]}.
  * smx: 0/1 edge inputs, 2 sampler input, 3-9 shift sin[7:1], 10-13 lane_out,
  *      14 bit counter increment, 15 timer restart.
- * (Kit <-> pool wiring is v0; the M3 pool interface replaces it.)
+ * With a pool TX chain on, the shift register and bit counter advance on the
+ * pool's take strobe; with an RX chain on, they take the decoded RX bits (D21).
  */
 `default_nettype none
 
@@ -56,11 +58,11 @@ module weave_kit #(
     output wire [31:0] mov_c,     // status word (MOV bcnt / pins / pool)
     // pins / pools
     input  wire [3:0]  lane_in,
-    input  wire [7:0]  pool_in,
+    input  wire [31:0] pool_in,   // pool -> kit (pool.v header)
     input  wire [7:0]  x_in,
     output wire [3:0]  lane_out,
     output wire [3:0]  lane_oe,
-    output wire [7:0]  to_pool,
+    output wire [31:0] to_pool,   // kit -> pool
     output wire [7:0]  to_x,
     output wire        rx_push,
     output wire        irq
@@ -126,29 +128,38 @@ module weave_kit #(
   wire        txf_empty, txf_full, rxf_empty, rxf_full;
   wire [FAW:0] txf_level, rxf_level;
 
-  wire [15:0] cand = {x_in[7:4], pool_in[4], tick0, sout[0], sbit,
-                      pool_in[3:0], lane_in};
+  // line-coder pool (D21)
+  wire        p_line = pool_in[0], p_adv = pool_in[1], p_txon = pool_in[2];
+  wire        p_rxb  = pool_in[3], p_rxv = pool_in[4], p_rxon = pool_in[5];
+  wire        p_hold = pool_in[6], p_kick = pool_in[7];
+  wire [6:0]  p_ev   = pool_in[14:8];
+  wire [15:0] p_res  = pool_in[31:16];
+  wire        rxb    = p_rxon ? p_rxb : sbit;     // RX bit stream into the shift register
+  wire        rxv    = p_rxon ? p_rxv : sval;
+
+  wire [15:0] cand = {x_in[7:4], p_line, tick0, sout[0], sbit,
+                      p_rxv, p_txon, rxb, p_line, lane_in};
   reg  [15:0] smx;
   integer m;
   always @(posedge clk)
     for (m = 0; m < 16; m = m + 1)
       smx[m] <= cand[(m * 3 + route[m*3 +: 3]) % 16];
 
-  blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(rmisc[0] & ~stopped), .restart(acts[ACT_TMR_RESTART] | (smx[15] & rmisc[1])),
+  blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(rmisc[0] & ~stopped & ~p_hold), .restart(acts[ACT_TMR_RESTART] | p_kick | (smx[15] & rmisc[1])),
                  .cfg_div(div0), .cfg_phase(phase0), .tick(tick0));
   blk_edge u_e0 (.clk(clk), .rst_n(rst_n), .din(smx[0]), .cfg_mode(emode0), .edge_o(edg0));
   blk_edge u_e1 (.clk(clk), .rst_n(rst_n), .din(smx[1]), .cfg_mode(emode1), .edge_o(edg1));
   blk_sampler u_s (.clk(clk), .rst_n(rst_n), .din(smx[2]), .tick(tick0), .cfg_maj(maj),
                    .bit_out(sbit), .bit_valid(sval));
-  blk_bitcnt u_bc (.clk(clk), .rst_n(rst_n), .clear(acts[ACT_BC_CLEAR]), .inc(sval | (smx[14] & rmisc[2])),
+  blk_bitcnt u_bc (.clk(clk), .rst_n(rst_n), .clear(acts[ACT_BC_CLEAR]), .inc((rxdir ? rxv : p_txon ? p_adv : sval) | (smx[14] & rmisc[2])),
                    .cfg_n(bcn), .count(bcount), .done(bdone));
 
   wire txf_pop = acts[ACT_SH_LOAD_TX] & ~txf_empty;
   wire [31:0] aligned;
   blk_shift u_sh (.clk(clk), .rst_n(rst_n), .load(txf_pop | mw_sh | acts[ACT_SH_CLEAR]),
                   .load_data(mw_sh ? md : acts[ACT_SH_CLEAR] ? 32'd0 : txf_dout),
-                  .shift(acts[ACT_SH_STEP] | (rxdir ? sval : tick0 & rmisc[3])),
-                  .sin({smx[3], smx[4], smx[5], smx[6], smx[7], smx[8], smx[9], sbit}),
+                  .shift(acts[ACT_SH_STEP] | (rxdir ? rxv : p_txon ? p_adv : tick0 & rmisc[3])),
+                  .sin({smx[3], smx[4], smx[5], smx[6], smx[7], smx[8], smx[9], rxb}),
                   .cfg_bps(bps), .cfg_msb_first(msb), .cfg_len(len),
                   .sout(sout), .par_out(aligned), .raw(raw));
 
@@ -162,7 +173,7 @@ module weave_kit #(
       .pop((wr && waddr == 5'd30) | mp), .dout(rxf_dout), .empty(rxf_empty), .full(rxf_full), .level(rxf_level));
 
   // ISA flags 0-15: sticky events (cleared by the bound thread), 16-23: live levels
-  wire [15:0] events = {pool_in[7], x_in[2:0], pool_in[5:0], x_in[3], bdone, sval, edg1, edg0, tick0};
+  wire [15:0] events = {p_ev[6], x_in[2:0], p_ev[5:0], x_in[3], bdone, sval, edg1, edg0, tick0};
   reg  [15:0] sticky;
   always @(posedge clk)
     if (!rst_n) sticky <= 16'd0;
@@ -171,10 +182,11 @@ module weave_kit #(
 
   assign mov_a    = rxf_dout;
   assign mov_b    = aligned;
-  assign mov_c    = {pool_in, x_in, 2'b00, bcount, txf_level[FAW:0], rxf_level[FAW:0], lane_in};
+  assign mov_c    = {p_res, 2'b00, bcount, txf_level[FAW:0], rxf_level[FAW:0], lane_in};
   assign lane_out = rmisc[6] ? sp_out : smx[13:10];
   assign lane_oe  = rmisc[6] ? sp_oe : ({smx[12:11], smx[13], smx[10]} | {4{rmisc[4]}});
-  assign to_pool  = {acts[ACT_CRC_INIT], acts[ACT_PULSE_START], acts[ACT_FI_FIRE], bdone, sval, sbit, tick0, sout[0]};
+  assign to_pool  = {md[15:0], mw && mport == MW_POOL_IN, acts[ACT_CODER_RESET:ACT_CRC_INIT],
+                     sval, sbit, smx[2], tick0, sout[0]};
   assign to_x     = {acts[ACT_XTMR1_RESTART], acts[ACT_XSH1_LOAD], acts[ACT_XSH1_STEP], acts[ACT_PAT_ARM],
                      sval, sbit, tick0, smx[15]};
   assign rx_push  = bdone;
