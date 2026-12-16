@@ -211,6 +211,8 @@ class SeqModel:
         cf_n = ((arith & (a_s >> 16)) << 1) | (ar == 0)
         fp = npc if (redirect and te == tf) else self.fpc[tf]
 
+        self.dbg = dict(op=op, ir=hex(ir), te=te, v3=self.v3, p3=self.p3, npc=npc, nxt=nxt, redirect=redirect,
+                        tf=tf, s0=s0, s0_thr=s0_thr, fp=fp, fa=fa, fb=fb, fl=hex(fl), ra=ra)
         # ---------------- clock edge (RTL statement order: later writes win)
         n = {}
         n["tsc"] = (self.tsc + 1) & 0xFFFFFFFF
