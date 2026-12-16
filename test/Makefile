@@ -60,3 +60,13 @@ proto:
 	rm -f results_proto.xml
 	$(MAKE) -B COCOTB_TEST_MODULES=test_proto COCOTB_RESULTS_FILE=results_proto.xml PROTO=$(P) PROTO_D="$(D)"
 	python3 -m cocotb_tools.check_results results_proto.xml
+
+# Python whole-chip model only (L1), and RTL vs model pin trace (every pin, every clock).
+#   make proto-model P=spi      make proto-trace P=spi
+.PHONY: proto-model proto-trace
+proto-model:
+	python3 ../sw/model/run_proto.py $(P) $(addprefix -D ,$(D))
+proto-trace:
+	rm -f results_trace.xml
+	$(MAKE) -B COCOTB_TEST_MODULES=test_proto_trace COCOTB_RESULTS_FILE=results_trace.xml PROTO=$(P) PROTO_D="$(D)"
+	python3 -m cocotb_tools.check_results results_trace.xml

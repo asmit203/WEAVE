@@ -25,10 +25,12 @@ from seq_model import SeqModel  # noqa: E402
 from kit_model import INPUTS as KIT_INPUTS, KitModel  # noqa: E402
 from pool_model import INPUTS as POOL_INPUTS, PoolModel  # noqa: E402
 from xpool_model import ROUTER_INPUTS, XPOOL_INPUTS, RouterModel, XPoolModel  # noqa: E402
+from top_model import TopModel  # noqa: E402
 from weave_asm import encode  # noqa: E402
-from test import POOL, ROUTER, XPOOL, SEQ, Pins, init_config, kit_page, rd1, wr  # noqa: E402
+from test import POOL, ROUTER, XPOOL, SEQ, Pins, init_config, kit_page, rd, rd1, wr  # noqa: E402
 
-PR = C.REGS["pool"]
+PR, PBR, GR = C.REGS["pool"], C.REGS["pbuf"], C.REGS["global"]
+PBUF = C.PAGES["pbuf"]
 T, PROG = 6, 48          # threads, words per thread (thread t at word 64 * t)
 SAFE_READS = [I.MOV_READ[p] for p in ("ts_lo", "ts_hi", "pool_hi", "x_lo")] + [12, 13, 14, 15]
 SEQ_FLAGS = list(range(24, 32))  # sequencer-side flags (kit flags need the kit model)
@@ -69,6 +71,10 @@ XPOOL_STATE = {"cfg": "cfg", "rdata": "rdata", "u_t0.acc": "t0.acc", "u_t0.tick"
                "u_bc.count": "bc.count", "u_bc.done": "bc.done", "u_pm.window": "pm.window",
                "u_pm.match": "pm.match"}
 ROUTER_STATE = ("s1", "s2", "s3", "s4", "uo", "uio_out", "uio_oe", "lane_in")
+TOP_STATE = ("rst_s", "r_top", "gctl", "wsum", "rsel", "pbb", "pb_own", "pb_wp", "pb_ra", "pb_men", "pb_wen",
+             "pb_ren", "pb_addr", "pb_din", "pb_rd1", "pb_hold", "pb_q")
+HB_STATE = ("cs_s", "sck_s", "mosi_s", "sck_q", "bitcnt", "rx_sh", "tx_sh", "phase", "cmd", "addr", "rd_buf",
+            "rd_wait", "pend_pop", "peek_req", "bus_addr", "bus_wdata", "bus_wr", "bus_rd", "bus_pop")
 
 
 def path(h, p):
@@ -160,6 +166,7 @@ class Lockstep:
         self.xh, self.xm = (up.u_xpool, XPoolModel()) if xr else (None, None)
         self.rh, self.rm = (up.u_rt, RouterModel()) if xr else (None, None)
         self.xcov = {}                         # extras pool / router activity
+        self.tm = TopModel() if xr else None   # top glue: host bridge, gctl, wsum, packet buffer, readback
         self.full = os.environ.get("FULL", "0") == "1"
         self.xcheck = False                    # X checks on inputs before full compare starts
         self.cycles = self.checked = 0
@@ -201,6 +208,8 @@ class Lockstep:
                         self.check_pool()
                     if self.xm:
                         self.check_xr()
+                    if self.tm:
+                        self.check_top()
                     if m.v3:
                         self.retired[m.t3 % T] += 1
                         self.ops.add(m.ir >> 12)
@@ -258,6 +267,8 @@ class Lockstep:
                 rw = {n: to_int(getattr(rc, n).value)[0] for n in ("wr", "waddr", "wdata")}
                 self.rm.step(**rin)
                 self.rm.write(rw["wr"], rw["waddr"], rw["wdata"])
+            if self.tm:
+                self.tm.step(**self.top_inputs())
             if not rst:
                 self.adopt_unreset()
                 self.synced = True
@@ -285,6 +296,10 @@ class Lockstep:
             pm.lt.tab = to_int(ph.g_lut.u_lt_i.tab.value)[0]
             pm.ev_crc_ok, pm.ev_crc_bad, pm.bp_vreq = (to_int(getattr(ph, n).value)[0]
                                                       for n in ("ev_crc_ok", "ev_crc_bad", "bp_vreq"))
+        if self.tm:
+            up, tm = self.dut.user_project, self.tm
+            tm.rst_s, tm.r_top = to_int(up.rst_s.value)[0], to_int(up.r_top.value)[0]
+            tm.pb_hold, tm.pb_q = to_int(up.pb_hold.value)[0], to_int(up.pb_q.value)[0]
         if self.xm:
             self.xm.cfg = to_int(self.xh.cfg.value)[0]
             self.rm.cfg = to_int(self.dut.user_project.rcfg.value)[0]
@@ -297,6 +312,25 @@ class Lockstep:
                 raise AssertionError(f"cycle {self.cycles}: {tag}.{n} has X bits {getattr(h, n).value}")
             ins[n] = v
         return ins
+
+    def top_inputs(self):
+        up = self.dut.user_project
+        i = {"rst_n": to_int(self.dut.rst_n.value)[0], "ui_in": to_int(self.dut.ui_in.value)[0],
+             "krd": sum(to_int(h.rdata.value)[0] << (8 * k) for k, h in enumerate(self.kh))}
+        for n in ("srd", "prd", "xrd", "kpush", "kma", "kirq", "sirq", "r_uo"):
+            i[n] = to_int(getattr(up, n).value)[0]
+        return i
+
+    def check_top(self):
+        up, tm = self.dut.user_project, self.tm
+        self.cmp("uo_out", self.dut.uo_out, tm.outputs(self.top_inputs())["uo_out"])
+        for n in HB_STATE:
+            self.cmp(f"host.{n}", getattr(up.u_host, n), getattr(tm.hb, n))
+        for n in TOP_STATE:
+            self.cmp(f"top.{n}", getattr(up, n), getattr(tm, n))
+        for n, v in (("pb_write", tm.pb_men and tm.pb_wen), ("pb_read", tm.pb_rd1), ("host_rd", tm.hb.bus_rd)):
+            if v:
+                self.xcov[n] = self.xcov.get(n, 0) + 1
 
     def check_xr(self):
         xh, xm, rh, rm = self.xh, self.xm, self.rh, self.rm
@@ -563,7 +597,8 @@ async def xr_traffic(pins, rng, stop):
     """Host writes to the extras pool / router, gctl toggles, status reads, uio pin activity."""
     while not stop[0]:
         await ClockCycles(pins.dut.clk, rng.randrange(100, 800))
-        op = rng.choices(["x", "xall", "r", "rall", "gctl", "read", "uio"], [3, 1, 3, 1, 1, 2, 4])[0]
+        op = rng.choices(["x", "xall", "r", "rall", "gctl", "read", "uio", "pbo", "pbr", "glob"],
+                         [3, 1, 3, 1, 1, 2, 4, 1, 3, 1])[0]
         if op == "x":
             await wr(pins, XPOOL + rng.randrange(22), rng.randrange(256))
         elif op == "xall":
@@ -573,9 +608,18 @@ async def xr_traffic(pins, rng, stop):
         elif op == "rall":
             await wr(pins, ROUTER, rand_router_cfg(rng))
         elif op == "gctl":
-            await wr(pins, 0x0003, rng.choice([1, 1, 1, 0]))
+            await wr(pins, GR[("gctl", "rw")][0], rng.choice([1, 1, 1, 0]) | rng.randrange(32) << 1)
         elif op == "read":
             await rd1(pins, XPOOL + rng.choice([24, 25, 26, 0]))
+        elif op == "pbo":                        # packet buffer owner kit
+            await wr(pins, PBUF + PBR[("owner", "w")][0], rng.randrange(4))
+        elif op == "pbr":                        # read address, strobe, read the word back
+            ra = rng.randrange(16)
+            await wr(pins, PBUF + PBR[("raddr", "w")][0], [ra & 0xFF, ra >> 8])
+            await wr(pins, PBUF + PBR[("rd", "w")][0], 0)
+            await rd(pins, PBUF + PBR[("word", "r")][0], 4)
+        elif op == "glob":                       # ID, write checksum, control readback
+            await rd(pins, 0x0000, 4)
         else:
             pins.uio = rng.randrange(256)
             pins.apply()
@@ -595,6 +639,10 @@ async def test_system_lockstep(dut):
     pins = Pins(dut)
     dut.rst_n.value = 0
     ls = Lockstep(dut, kits=True, pool=True, xr=True)
+    sram = dut.user_project.pbuf.i_SRAM_1P_behavioral_bm_bist   # packet buffer: no reset, start at 0
+    for j in range(512):
+        sram.memory[j].value = 0
+    sram.dr_r.value = 0
     for h in ls.kh:                            # unreset: FIFO memories, MOV data to the pool
         h.md.value = 0
         for f in (h.u_txf, h.u_rxf):
