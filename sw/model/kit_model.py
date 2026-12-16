@@ -196,8 +196,10 @@ class KitModel:
         smx_n = sum(b(cand, (m * 3 + b(route, 3 * m, 3)) % 16) << m for m in range(16))
 
         # blk_baud
-        en = misc("tmr_on") and (not self.stopped or act("tmr_restart")) and not c["p_hold"]
-        restart = act("tmr_restart") or c["p_kick"] or (b(smx, 15) and misc("smx15_restart"))
+        efr = misc("edge_frame")                       # edge frame: stopped timer restarts on edge 0
+        e_start = efr and self.stopped and self.edg0
+        en = misc("tmr_on") and (not self.stopped or act("tmr_restart") or e_start) and not c["p_hold"]
+        restart = act("tmr_restart") or e_start or c["p_kick"] or (b(smx, 15) and misc("smx15_restart"))
         div, phase = self.f("div"), self.f("phase") << 8
         if not rst_n or not en:
             acc_n, tick_n = 0, 0
@@ -293,13 +295,14 @@ class KitModel:
         # ---------------- commit
         if not rst_n:
             self.reset()
+            self.stopped = int(bool(efr))              # edge frame: armed (stopped) out of reset
         else:
             self.acts = i["act_in"] if me else 0
             self.mw = int(bool(me and i["mov_we"]))
             self.mp = int(bool(me and i["mov_pop"]))
-            if act("tmr_stop"):
+            if act("tmr_stop") or (efr and self.bdone):
                 self.stopped = 1
-            elif act("tmr_restart"):
+            elif act("tmr_restart") or e_start:
                 self.stopped = 0
             if me and i["bank_we"]:
                 self.bank = i["bank_val"] & 1
