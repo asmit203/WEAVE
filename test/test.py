@@ -208,7 +208,7 @@ async def test_seq_program(dut):
 def kit_cfg(**f):
     """Kit config bytes (field map in src/kit.v): returns the 26 config bytes."""
     v = 0
-    fields = {"div": (0, 24), "bcn": (45, 6), "bps": (51, 2), "msb": (53, 1), "len": (54, 6),
+    fields = {"div": (0, 24), "phase": (24, 16), "emode0": (40, 2), "bcn": (45, 6), "bps": (51, 2), "msb": (53, 1), "len": (54, 6),
               "rxdir": (60, 1), "rmisc": (129, 8)}
     for k, x in f.items():
         if k.startswith("smx"):
@@ -251,7 +251,7 @@ async def test_uart_tx(dut):
     await init_config(pins)
     period = 16
     cfg = kit_cfg(div=period * 256, bcn=10, rmisc=0x1D,     # timer on, count ticks, shift on tick, OE
-                  smx12=cand_sel(12, 9),                    # lane_out[2] = sout[0]
+                  smx12=cand_sel(12, 4),                    # lane_out[2] = sout[0]
                   smx14=cand_sel(14, 10))                   # bit counter counts timer ticks
     await wr(pins, kit_page(0), cfg)
     rcfg = [0] * 23                                         # all pins off, inputs from pin 0
@@ -298,7 +298,7 @@ def pool_cfg(**f):
     fields = {"crc_w": (0, 6), "crc_poly": (6, 32), "crc_init": (38, 32), "crc_xo": (70, 32),
               "crc_chk": (102, 32), "st_rx": (149, 1), "st_n": (150, 4), "st_val": (154, 1),
               "st_any": (155, 1), "crc_o": (446, 2), "crc_en": (448, 1), "crc_rx": (449, 1),
-              "st_o": (450, 2), "st_en": (452, 1)}
+              "st_o": (450, 2), "st_en": (452, 1), "crc_ref": (134, 1)}
     v = 0
     for k, x in f.items():
         lo, n = fields[k]
@@ -335,7 +335,7 @@ async def test_can_chain_tx(dut):
     await init_config(pins)
     period = 64
     await wr(pins, kit_page(0), kit_cfg(div=period * 256, bcn=16, rmisc=0x11,   # timer on, OE
-                                        smx12=cand_sel(12, 4)))                  # lane_out[2] = pool line
+                                        smx12=cand_sel(12, 11)))                 # lane_out[2] = pool line
     await wr(pins, POOL, pool_cfg(crc_w=16, crc_poly=0x1021, crc_init=0xFFFF, st_n=5, st_any=1,
                                   crc_en=1, st_en=1))
     rcfg = [0] * 23
@@ -375,7 +375,7 @@ async def test_can_chain_tx(dut):
         w = 0xFFFF0000 | d
         await wr(pins, kit_page(0) + KIT_TXSTAGE, [(w >> 8) & 0xFF, (w >> 16) & 0xFF, w >> 24, w & 0xFF])
     await ClockCycles(dut.clk, 2 * 50 * period)
-    i = 0
+    i = 1
     for d in frames:
         data = [(d >> k) & 1 for k in range(16)]
         exp = stuff(data + crc_bits(data, 16, 0x1021, 0xFFFF), 5)
@@ -385,3 +385,63 @@ async def test_can_chain_tx(dut):
         assert got == exp, f"frame {d:#06x}:\n got {got}\n exp {exp}"
         i = int(i + len(exp) * period)
     assert all(s == 1 for s in samples[i + period:i + 2 * period]), "line idles recessive"
+
+
+KIT_RXWORD, KIT_RXPOP = 0x18, 0x1E
+RXF_EMPTY = 0x08
+
+
+@cocotb.test()
+async def test_can_chain_rx(dut):
+    """Pin -> kit sampler -> pool destuffer -> CRC-16 residue check -> kit shift -> RX FIFO.
+    Three stuffed frames on ui[0]; the third has a flipped data bit (CRC must fail)."""
+    pins = await start(dut)
+    pins.set_ui(0, 1)
+    await init_config(pins)
+    period = 64
+    await wr(pins, kit_page(0), kit_cfg(div=period * 256, phase=period // 2, emode0=2, bcn=32,
+                                        len=32, rxdir=1, rmisc=0x01,
+                                        smx0=cand_sel(0, 6), smx2=cand_sel(2, 6)))  # lane_in[0]
+    await wr(pins, POOL, pool_cfg(crc_w=16, crc_poly=0x1021, crc_init=0xFFFF, crc_chk=0,
+                                  st_rx=1, st_n=5, st_any=1, crc_en=1, crc_rx=1, st_en=1))
+    await wr(pins, ROUTER, [0] * 23)                       # every lane input from ui[0]
+    prog = [
+        ldi(2, 0), ldi(3, 0),
+        act("tmr_stop", "bc_clear", "rx_flush"),           # drop words sampled during setup
+        act("tmr_stop", "bc_clear"),                       # 3
+        act("coder_reset"),
+        act("stuff_on"),
+        sys_("CLRF", I.FLAGS["edge0"]), wait("edge0"),     # SOF falling edge
+        act("tmr_restart"),                                # first tick at mid-bit (phase)
+        sys_("CLRF", I.FLAGS["bdone"]), wait("bdone"),     # 32 destuffed bits
+        act("tmr_stop"),
+        act("crc_check"),
+        wait("crc_ok", clr=0, other="crc_bad"),
+        enc("JF", rel7=2, flag=I.FLAGS["crc_ok"]),
+        enc("ALUI", rd=3, aluif=I.ALUI_FNS["ADDI"], imm8=1),
+        enc("JMP", jcond=I.JMP_CONDS["ALWAYS"], addr8=18),
+        enc("ALUI", rd=2, aluif=I.ALUI_FNS["ADDI"], imm8=1),
+        sys_("CLRF", I.FLAGS["crc_ok"]),                   # 18
+        sys_("CLRF", I.FLAGS["crc_bad"]),
+        enc("JMP", jcond=I.JMP_CONDS["ALWAYS"], addr8=3),
+    ]
+    await load_program(pins, 0, prog)
+    await wr(pins, SEQ + 0x00, 0x3E)
+    await ClockCycles(dut.clk, 200)
+    for d, corrupt in [(0x0000, False), (0xF83E, False), (0x1234, True)]:
+        data = [(d >> k) & 1 for k in range(16)]
+        crc = crc_bits(data, 16, 0x1021, 0xFFFF)
+        if corrupt:
+            data[5] ^= 1
+        for b in stuff(data + crc, 5) + [1] * 12:
+            pins.set_ui(0, b)
+            await ClockCycles(dut.clk, period)
+        w = sum(b << k for k, b in enumerate(data + crc))
+        assert not (await rd1(pins, kit_page(0) + KIT_STATUS)) & RXF_EMPTY, "RX word missing"
+        got = await rd(pins, kit_page(0) + KIT_RXWORD, 4)
+        got = got[0] | got[1] << 8 | got[2] << 16 | got[3] << 24
+        assert got == w, f"RX word {got:#010x}, expected {w:#010x}"
+        await wr(pins, kit_page(0) + KIT_RXPOP, 0)
+    assert (await rd1(pins, kit_page(0) + KIT_STATUS)) & RXF_EMPTY, "no extra RX words"
+    assert await read_reg(pins, 0, 2) == 2, "two frames with good CRC"
+    assert await read_reg(pins, 0, 3) == 1, "one frame with bad CRC"

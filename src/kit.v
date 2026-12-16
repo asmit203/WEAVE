@@ -19,8 +19,8 @@
  *  3 TX shift on tick, 2 bit counter counts smx[14], 1 smx[15] restarts timer,
  *  0 timer on}, [207:160] route bank B.
  * Source mux m (smx[m]) picks cand[(3m + sel) % 16], sel = route[3m +: 3];
- * cand = {x_in[7:4], pool line, tick, sout[0], sampled bit, pool RX valid,
- *         pool TX chain on, RX bit, pool line, lane_in[3:0]}.
+ * cand[15:0] = {x_in[7:4], pool line, tick, lane_in[3:0], pool RX valid,
+ *               sout[0], RX bit, sampled bit, sout[0], pool line}.
  * smx: 0/1 edge inputs, 2 sampler input, 3-9 shift sin[7:1], 10-13 lane_out,
  *      14 bit counter increment, 15 timer restart.
  * With a pool TX chain on, the shift register and bit counter advance on the
@@ -137,15 +137,17 @@ module weave_kit #(
   wire        rxb    = p_rxon ? p_rxb : sbit;     // RX bit stream into the shift register
   wire        rxv    = p_rxon ? p_rxv : sval;
 
-  wire [15:0] cand = {x_in[7:4], p_line, tick0, sout[0], sbit,
-                      p_rxv, p_txon, rxb, p_line, lane_in};
+  // lane_in at 6-9: reachable by both edge inputs (smx0: 0-7, smx1: 3-10)
+  // and the sampler (smx2: 6-13)
+  wire [15:0] cand = {x_in[7:4], p_line, tick0, lane_in, p_rxv, sout[0], rxb, sbit,
+                      sout[0], p_line};
   reg  [15:0] smx;
   integer m;
   always @(posedge clk)
     for (m = 0; m < 16; m = m + 1)
       smx[m] <= cand[(m * 3 + route[m*3 +: 3]) % 16];
 
-  blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(rmisc[0] & ~stopped & ~p_hold), .restart(acts[ACT_TMR_RESTART] | p_kick | (smx[15] & rmisc[1])),
+  blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(rmisc[0] & (~stopped | acts[ACT_TMR_RESTART]) & ~p_hold), .restart(acts[ACT_TMR_RESTART] | p_kick | (smx[15] & rmisc[1])),
                  .cfg_div(div0), .cfg_phase(phase0), .tick(tick0));
   blk_edge u_e0 (.clk(clk), .rst_n(rst_n), .din(smx[0]), .cfg_mode(emode0), .edge_o(edg0));
   blk_edge u_e1 (.clk(clk), .rst_n(rst_n), .din(smx[1]), .cfg_mode(emode1), .edge_o(edg1));
