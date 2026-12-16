@@ -34,6 +34,9 @@ jobs:
       - name: ISA tables up to date (isa/weave_isa.yaml is the single source)
         run: python tools/gen_isa.py --check
 
+      - name: Assembler unit tests
+        run: python -m pytest -q sw/asm
+
       - name: Block unit tests
         run: python test/blocks/run_blocks.py
 

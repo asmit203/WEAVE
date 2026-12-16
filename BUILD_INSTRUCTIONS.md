@@ -331,7 +331,7 @@ Every cut has to be checked against `PROTOCOLS.md`: recount which protocols are 
   - a generated cocotb test stub.
 
   It also runs the static checks (pin conflicts, illegal sources, pool over-allocation).
-- `sw/asm/`: sequencer assembler (labels, `.define`, `[delay]`), used by weavec, with unit tests.
+- `sw/asm/`: sequencer assembler (`weave_asm.py`: labels, `.define`, `.org`, `.word`, `li` pseudo; encodings from the ISA YAML; syntax in its docstring), used by weavec, with unit tests (`pytest sw/asm`).
 - `sw/model/`: **cycle-accurate Python model** of the blocks + sequencer + router. This is the golden reference.
 - `sw/host/`: host library for the demo board (MicroPython on the RP2350): `load(lane, proto)`, `reconfig(field, val)`, `start/stop/step`, `fifo_put/get`, `sniff(lane)`, debug readback. The same API runs in cocotb for simulation.
 - `protocols/<name>.yaml`: one per protocol in `PROTOCOLS.md`, holding wiring, parameters, program, roles, speeds, oracle and fault profile. Plus a host demo script.
