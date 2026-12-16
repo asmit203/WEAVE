@@ -113,6 +113,7 @@ per pool copy ~60k µm² (+18k with the LUT), about half of it config.
 | + M3 trims: shared ALU rotator, register debug read through the S2 window, delay cell on every SRAM input (D20) | 547k | 1024x16 + 512x32 buffer | **63.9%** | - | +4.22 ns (~80 MHz) | +0.027 ns (0) | 0 / clean; 0 antenna, 46 max-slew |
 | **src/ (M3 RTL, stage 1)**: proxies promoted, real blk_shift in kits/extras, reset-0 global control (pin outputs + IRQ enables) | 549k | 1024x16 + 512x32 buffer | **64.0%** | - | +3.19 ns (~74 MHz) | +0.013 ns (0) | 0 / clean; 0 antenna, 32 max-slew |
 | **src/ stage 2 (D21)**: coder chains per kit, 32-bit kit<->pool buses, actions 10-19 + MOV pool_in wired; PL hold margin 0.15 (0.1 left 6 config->CRC hold paths at -28 ps) | 562k | 1024x16 + 512x32 buffer | **65.5%** | - | +3.46 ns (~76 MHz) | +0.109 ns (0) | 0 / clean; 2 antenna, 70 max-slew |
+| **src/ stage 2 + RX fixes**: sampler reaches lane_in, timer phase kept on restart; hold margins PL 0.2 / GRT 0.15 (PL 0.15 left 4 config->datapath hold paths at -27 ps) | 563k | 1024x16 + 512x32 buffer | **67.4%** | - | +2.18 ns (~69 MHz) | +0.024 ns (0) | 0 / clean; 1 antenna, 74 max-slew. 1865 hold buffers (429 before): late gated-clock config flops -> datapath. Candidate fix: hold-relax quasi-static config paths in the SDC |
 | **3 kits + 4 threads (m2mt3)** | **528k** | 1024x16 + 512x32 buffer | **56.9%** | **57%** | **+3.55 ns (77 MHz)** | -0.058 ns (2) | 0 / clean |
 | 4 kits + 6 threads (m2mt, no IR stage) | - | 1024x16 + 512x32 | 66.6% | 80% | -1.86 ns (152) | -0.061 ns (16) | 0 / clean |
 
