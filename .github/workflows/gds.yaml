@@ -1,7 +1,20 @@
 name: gds
 
 on:
+  # ~2 h on the 2-core private-repo runner: only rebuild when the chip, its
+  # docs/precheck inputs or the gate-level test inputs change.
   push:
+    paths:
+      - "src/**"
+      - "info.yaml"
+      - "docs/info.md"
+      - ".github/workflows/gds.yaml"
+      - "test/Makefile"
+      - "test/tb.v"
+      - "test/test.py"
+      - "test/sram_model/**"
+      - "sw/asm/**"        # test.py assembles its programs
+      - "isa/weave_isa.py"
   workflow_dispatch:
 
 jobs:
