@@ -15,7 +15,11 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "isa"))
+import weave_cfg as C  # noqa: E402
 import weave_isa as I  # noqa: E402
+
+KF = C.BLOCKS["kit"]["fields"]                 # name -> (lsb, width, array)
+MISC = C.BLOCKS["kit"]["bits_of"]["misc"]      # misc bit names
 
 A = I.ACTIONS
 MW = I.MOV_WRITE
@@ -98,21 +102,25 @@ class KitModel:
         self.rxf.reset()
 
     # ------------------------------------------------------------------ config fields
-    def f(self, lo, n=1):
+    def f(self, name):
+        lo, n, _ = KF[name]
         return b(self.cfg, lo, n)
+
+    def misc(self, name):
+        return b(self.f("misc"), MISC[name])
 
     @property
     def route(self):
-        return self.f(160, 48) if self.bank else self.f(81, 48)
+        return self.f("route_b") if self.bank else self.f("route_a")
 
     def sout(self):
-        bps, msb, sh = self.f(51, 2), self.f(53), self.sh
+        bps, msb, sh = self.f("bps"), self.f("msb"), self.sh
         if msb:
             return sh >> (32 - (1, 2, 4, 8)[bps])
         return sh & 0xFF
 
     def aligned(self):
-        msb, ln, sh = self.f(53), self.f(54, 6), self.sh
+        msb, ln, sh = self.f("msb"), self.f("len"), self.sh
         if msb:
             return sh
         if ln == 0:
@@ -135,7 +143,7 @@ class KitModel:
 
     def outputs(self, i):
         c = self.comb(i)
-        rm, smx, acts, md = self.f(129, 8), self.smx, self.acts, self.md
+        smx, acts, md = self.smx, self.acts, self.md
         lane_in = i["lane_in"]
         o = {}
         o["flags"] = (lane_in << 20) | (self.rxf.full << 19) | (self.rxf.empty << 18) | \
@@ -145,11 +153,11 @@ class KitModel:
         lw = self.faw + 1
         o["mov_c"] = (c["p_res"] << 16) | (self.bcount << 8) | (self.txf.level << (4 + lw)) | \
                      (self.rxf.level << 4) | lane_in
-        if b(rm, 6):
+        if self.misc("seq_pins"):
             o["lane_out"], o["lane_oe"] = self.sp_out, self.sp_oe
         else:
             o["lane_out"] = b(smx, 10, 4)
-            o["lane_oe"] = ((b(smx, 11, 2) << 2) | (b(smx, 13) << 1) | b(smx, 10)) | (0xF if b(rm, 4) else 0)
+            o["lane_oe"] = ((b(smx, 11, 2) << 2) | (b(smx, 13) << 1) | b(smx, 10)) | (0xF if self.misc("oe_all") else 0)
         o["to_pool"] = ((md & 0xFFFF) << 16) | (int(self.mw and self.mport == MW["pool_in"]) << 15) | \
                        (b(acts, A["crc_init"], 10) << 5) | (self.sval << 4) | (self.sbit << 3) | \
                        (b(smx, 2) << 2) | (self.tick0 << 1) | (c["sout"] & 1)
@@ -157,7 +165,7 @@ class KitModel:
                     (b(acts, A["xsh1_step"]) << 5) | (b(acts, A["pat_arm"]) << 4) | \
                     (self.sval << 3) | (self.sbit << 2) | (self.tick0 << 1) | b(smx, 15)
         o["rx_push"] = self.bdone
-        o["irq"] = int(not self.rxf.empty) & b(rm, 5)
+        o["irq"] = int(not self.rxf.empty) & self.misc("rx_irq")
         o["rdata"] = self.rdata
         return o
 
@@ -167,26 +175,30 @@ class KitModel:
             i.setdefault(k, 0)
         rst_n = i["rst_n"]
         c = self.comb(i)
-        acts, smx, rm, md, mport = self.acts, self.smx, self.f(129, 8), self.md, self.mport
+        acts, smx, md, mport = self.acts, self.smx, self.md, self.mport
+        misc = self.misc
         me = i["act_kit"] == self.id
         mw_tx = self.mw and mport == MW["tx_push"]
         mw_sh = self.mw and mport == MW["sh_load"]
         mw_rx = self.mw and mport == MW["rx_push"]
         act = lambda n: b(acts, A[n])  # noqa: E731
-        rxdir, p_txon = self.f(60), c["p_txon"]
+        rxdir, p_txon = self.f("rxdir"), c["p_txon"]
 
         # cand / source muxes
         lane_in, x_in = i["lane_in"], i["x_in"]
-        cand = (b(x_in, 4, 4) << 12) | (c["p_line"] << 11) | (self.tick0 << 10) | (lane_in << 6) | \
-               (c["p_rxv"] << 5) | ((c["sout"] & 1) << 4) | (c["rxb"] << 3) | (self.sbit << 2) | \
-               ((c["sout"] & 1) << 1) | c["p_line"]
+        src = {"pool_line": c["p_line"], "pool_line_b": c["p_line"], "sout": c["sout"] & 1,
+               "sout_b": c["sout"] & 1, "sbit": self.sbit, "rx_bit": c["rxb"], "pool_rxv": c["p_rxv"],
+               "tick": self.tick0}
+        src.update({f"lane_in{j}": b(lane_in, j) for j in range(4)})
+        src.update({f"x{j}": b(x_in, j) for j in range(4, 8)})
+        cand = sum(src[n] << k for k, n in enumerate(C.KIT_CAND))
         route = self.route
         smx_n = sum(b(cand, (m * 3 + b(route, 3 * m, 3)) % 16) << m for m in range(16))
 
         # blk_baud
-        en = b(rm, 0) and (not self.stopped or act("tmr_restart")) and not c["p_hold"]
-        restart = act("tmr_restart") or c["p_kick"] or (b(smx, 15) and b(rm, 1))
-        div, phase = self.f(0, 24), self.f(24, 16) << 8
+        en = misc("tmr_on") and (not self.stopped or act("tmr_restart")) and not c["p_hold"]
+        restart = act("tmr_restart") or c["p_kick"] or (b(smx, 15) and misc("smx15_restart"))
+        div, phase = self.f("div"), self.f("phase") << 8
         if not rst_n or not en:
             acc_n, tick_n = 0, 0
         elif restart:
@@ -201,7 +213,7 @@ class KitModel:
         def edge(din, prev, mode):
             return int((b(mode, 0) and din and not prev) or (b(mode, 1) and not din and prev))
         d0, d1 = b(smx, 0), b(smx, 1)
-        edg0_n, edg1_n = edge(d0, self.prev0, self.f(40, 2)), edge(d1, self.prev1, self.f(42, 2))
+        edg0_n, edg1_n = edge(d0, self.prev0, self.f("emode0")), edge(d1, self.prev1, self.f("emode1"))
 
         # blk_sampler
         din, h = b(smx, 2), self.hist
@@ -209,11 +221,11 @@ class KitModel:
         maj &= 1
         hist_n = ((h << 1) | din) & 3
         sval_n = self.tick0
-        sbit_n = ((maj if self.f(44) else din) if self.tick0 else self.sbit)
+        sbit_n = ((maj if self.f("maj") else din) if self.tick0 else self.sbit)
 
         # blk_bitcnt
-        inc = (c["rxv"] if rxdir else (c["p_adv"] if p_txon else self.sval)) or (b(smx, 14) and b(rm, 2))
-        last = ((self.bcount + 1) & 0x3F) == self.f(45, 6)
+        inc = (c["rxv"] if rxdir else (c["p_adv"] if p_txon else self.sval)) or (b(smx, 14) and misc("bc_smx14"))
+        last = ((self.bcount + 1) & 0x3F) == self.f("bcn")
         if not rst_n or act("bc_clear"):
             bc_n, bd_n = 0, 0
         else:
@@ -224,11 +236,11 @@ class KitModel:
         txf_pop = act("sh_load_tx") and not self.txf.empty
         load = txf_pop or mw_sh or act("sh_clear")
         load_data = md if mw_sh else (0 if act("sh_clear") else self.txf.dout)
-        shift = act("sh_step") or (c["rxv"] if rxdir else (c["p_adv"] if p_txon else (self.tick0 and b(rm, 3))))
+        shift = act("sh_step") or (c["rxv"] if rxdir else (c["p_adv"] if p_txon else (self.tick0 and misc("tx_shift_tick"))))
         sin = (b(smx, 3) << 7) | (b(smx, 4) << 6) | (b(smx, 5) << 5) | (b(smx, 6) << 4) | \
               (b(smx, 7) << 3) | (b(smx, 8) << 2) | (b(smx, 9) << 1) | c["rxb"]
-        nb = (1, 2, 4, 8)[self.f(51, 2)]
-        if self.f(53):
+        nb = (1, 2, 4, 8)[self.f("bps")]
+        if self.f("msb"):
             sh_nxt = ((self.sh << nb) | (sin & ((1 << nb) - 1))) & M32
         else:
             sh_nxt = ((sin & ((1 << nb) - 1)) << (32 - nb)) | (self.sh >> nb)

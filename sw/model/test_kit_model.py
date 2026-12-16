@@ -6,25 +6,9 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "isa"))
+import weave_cfg as C  # noqa: E402
 import weave_isa as I  # noqa: E402
 from kit_model import KitModel  # noqa: E402
-
-
-def cfg_bytes(**f):
-    fields = {"div": (0, 24), "phase": (24, 16), "emode0": (40, 2), "bcn": (45, 6), "len": (54, 6),
-              "rxdir": (60, 1), "rmisc": (129, 8)}
-    v = 0
-    for k, x in f.items():
-        if k.startswith("smx"):
-            lo, n = 81 + 3 * int(k[3:]), 3
-        else:
-            lo, n = fields[k]
-        v |= x << lo
-    return list(v.to_bytes(26, "little"))
-
-
-def sel(m, cand):
-    return next(s for s in range(8) if (3 * m + s) % 16 == cand)
 
 
 def run(k, cycles, **ins):
@@ -43,7 +27,9 @@ def test_uart_tx_bits():
     """Kit 0 as in test_uart_tx: timer period 16, shift on tick, lane_out[2] = sout[0]."""
     k = KitModel(0)
     k.step(rst_n=0)
-    for a, d in enumerate(cfg_bytes(div=16 * 256, bcn=10, rmisc=0x1D, smx12=sel(12, 4), smx14=sel(14, 10))):
+    cfg = C.pack("kit", div=16 * 256, bcn=10, misc=0x1D, route_a_12=C.mux_sel(12, "sout_b"),
+                 route_a_14=C.mux_sel(14, "tick"))
+    for a, d in enumerate(cfg):
         host(k, a, d)
     w = 0xFFFFFE00 | (0xA5 << 1)                       # start 0, 0xA5 LSB first, stop
     for a, d in zip((26, 27, 28), ((w >> 8) & 0xFF, (w >> 16) & 0xFF, w >> 24)):
@@ -63,7 +49,7 @@ def test_edge_sticky_and_clear():
     """Falling edge on lane_in[0] sets sticky edge0; a flag clear from the bound thread clears it."""
     k = KitModel(1)
     k.step(rst_n=0)
-    for a, d in enumerate(cfg_bytes(emode0=2, smx0=sel(0, 6))):
+    for a, d in enumerate(C.pack("kit", emode0=2, route_a_0=C.mux_sel(0, "lane_in0"))):
         host(k, a, d)
     run(k, 5, lane_in=0xF)
     run(k, 5, lane_in=0xE)

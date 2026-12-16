@@ -7,6 +7,12 @@ the pre-edge state. PoolModel.step takes the pool's own ports (host byte
 bus, 32-bit kit buses) and reproduces every register; `outputs()` gives
 to_kits for the current state and inputs."""
 
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "isa"))
+import weave_cfg as C  # noqa: E402
+
 M32 = 0xFFFFFFFF
 
 
@@ -348,16 +354,16 @@ A_CRC_INIT, A_CRC_OUT, A_CRC_CHECK, A_STUFF_ON, A_STUFF_OFF, A_PULSE_START, A_PU
 INPUTS = ("rst_n", "wr", "waddr", "wdata", "raddr", "from_kits")
 
 
-def fi_fields(c, base_type, base=0):
-    """Fault injector config from the main block (FI1) or the FI2 block."""
-    if base_type == 1:
-        return {"type": bits(c, 379, 3), "pos": bits(c, 382, 8), "mag": bits(c, 390, 8),
-                "len": bits(c, 398, 8), "repeat": bits(c, 406, 4), "rand": bits(c, 410, 1),
-                "rmask": bits(c, 411, 8), "seed": bits(c, 419, 16), "idle": bits(c, 435, 1),
-                "bypass": bits(c, 436, 1)}
-    return {"type": bits(c, 0, 3), "pos": bits(c, 3, 8), "mag": bits(c, 11, 8), "len": bits(c, 19, 8),
-            "repeat": bits(c, 27, 4), "rand": bits(c, 31, 1), "rmask": bits(c, 32, 8),
-            "seed": bits(c, 40, 16), "idle": bits(c, 56, 1), "bypass": bits(c, 57, 1)}
+def fields(block, v):
+    """All fields of a config block from its bit vector (arrays as one int)."""
+    return {n: bits(v, lo, w) for n, (lo, w, _) in C.BLOCKS[block]["fields"].items()}
+
+
+def fi_cfg(f, pre=""):
+    """Fault injector config dict from FI1 (pool fields, prefix fi_) or FI2 fields."""
+    return {"type": f[pre + "type"], "pos": f[pre + "pos"], "mag": f[pre + "mag"], "len": f[pre + "len"],
+            "repeat": f[pre + "rep"], "rand": f[pre + "rand"], "rmask": f[pre + "rmask"],
+            "seed": f[pre + "seed"], "idle": f[pre + "idle"], "bypass": f[pre + "byp"]}
 
 
 class PoolModel:
@@ -375,30 +381,13 @@ class PoolModel:
 
     # ---------------------------------------------------------------- decode
     def dec(self):
-        c = self.cfg
-        f = {
-            "crc_w": bits(c, 0, 6), "crc_poly": bits(c, 6, 32), "crc_init": bits(c, 38, 32),
-            "crc_xo": bits(c, 70, 32), "crc_chk": bits(c, 102, 32), "crc_ref": bits(c, 134, 1),
-            "nz_tog": bits(c, 135, 1), "nz_idle": bits(c, 136, 1),
-            "bp_mode": bits(c, 137, 2), "bp_pol": bits(c, 139, 1), "bp_vpat": bits(c, 140, 8),
-            "bp_idle": bits(c, 148, 1),
-            "st_rx": bits(c, 149, 1), "st_n": bits(c, 150, 4), "st_val": bits(c, 154, 1),
-            "st_any": bits(c, 155, 1),
-            "pc_seg": bits(c, 156, 160), "pc_symw": bits(c, 316, 1), "pc_idle_lvl": bits(c, 317, 1),
-            "pc_cls": bits(c, 318, 1), "pc_thr0": bits(c, 319, 10), "pc_thr1": bits(c, 329, 10),
-            "pc_thr2": bits(c, 339, 10), "pc_min": bits(c, 349, 10), "pc_max": bits(c, 359, 10),
-            "pc_idle_t": bits(c, 369, 10),
-            "lut_rev": bits(c, 437, 1), "lut_mask": bits(c, 438, 8),
-            "crc_o": bits(c, 446, 2), "crc_en": bits(c, 448, 1), "crc_rx": bits(c, 449, 1),
-            "st_o": bits(c, 450, 2), "st_en": bits(c, 452, 1),
-            "nz_o": bits(c, 453, 2), "nz_en": bits(c, 455, 1), "nz_rx": bits(c, 456, 1),
-            "bp_o": bits(c, 457, 2), "bp_en": bits(c, 459, 1), "bp_rx": bits(c, 460, 1),
-            "pc_o": bits(c, 461, 2), "pc_tx": bits(c, 463, 1), "pc_rxc": bits(c, 464, 1),
-            "fi_o": bits(c, 465, 2), "fi_en": bits(c, 467, 1), "lt_o": bits(c, 468, 2),
-            "f2_o": bits(self.c2, 62, 2), "f2_en": bits(self.c2, 58, 1),
-        }
-        f["fi"] = fi_fields(c, 1)
-        f["f2"] = fi_fields(self.c2, 2)
+        f = fields("pool", self.cfg)
+        f2 = fields("fi2", self.c2)
+        f["nz_tog"], f["nz_idle"] = f["nz_cfg"] & 1, f["nz_cfg"] >> 1
+        f["pc_symw"], f["pc_idle_lvl"], f["pc_cls"] = f["pc_misc"] & 1, (f["pc_misc"] >> 1) & 1, f["pc_misc"] >> 2
+        f["pc_idle_t"] = f["pc_idle"]
+        f["f2_o"], f["f2_en"] = f2["owner"], f2["en"]
+        f["fi"], f["f2"] = fi_cfg(f, "fi_"), fi_cfg(f2)
         return f
 
     # ---------------------------------------------------------------- combinational

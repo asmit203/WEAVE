@@ -19,13 +19,16 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "sw" / "model"))
 sys.path.insert(0, str(ROOT / "sw" / "asm"))
 sys.path.insert(0, str(ROOT / "isa"))
+import weave_cfg as C  # noqa: E402
 import weave_isa as I  # noqa: E402
 from seq_model import SeqModel  # noqa: E402
 from kit_model import INPUTS as KIT_INPUTS, KitModel  # noqa: E402
 from pool_model import INPUTS as POOL_INPUTS, PoolModel  # noqa: E402
+from xpool_model import ROUTER_INPUTS, XPOOL_INPUTS, RouterModel, XPoolModel  # noqa: E402
 from weave_asm import encode  # noqa: E402
-from test import POOL, SEQ, Pins, init_config, kit_page, rd1, wr  # noqa: E402
+from test import POOL, ROUTER, XPOOL, SEQ, Pins, init_config, kit_page, rd1, wr  # noqa: E402
 
+PR = C.REGS["pool"]
 T, PROG = 6, 48          # threads, words per thread (thread t at word 64 * t)
 SAFE_READS = [I.MOV_READ[p] for p in ("ts_lo", "ts_hi", "pool_hi", "x_lo")] + [12, 13, 14, 15]
 SEQ_FLAGS = list(range(24, 32))  # sequencer-side flags (kit flags need the kit model)
@@ -60,6 +63,12 @@ for _u, _m, _regs in (
     for _r in _regs.split():
         POOL_STATE[f"{_u}.{_r}"] = f"{_m}.{_r}"
 POOL_STATE["g_lut.u_lt_i.tab"] = "lt.tab"
+
+XPOOL_STATE = {"cfg": "cfg", "rdata": "rdata", "u_t0.acc": "t0.acc", "u_t0.tick": "t0.tick",
+               "u_t1.acc": "t1.acc", "u_t1.tick": "t1.tick", "u_h0.sh": "h0.sh", "u_h1.sh": "h1.sh",
+               "u_bc.count": "bc.count", "u_bc.done": "bc.done", "u_pm.window": "pm.window",
+               "u_pm.match": "pm.match"}
+ROUTER_STATE = ("s1", "s2", "s3", "s4", "uo", "uio_out", "uio_oe", "lane_in")
 
 
 def path(h, p):
@@ -137,7 +146,7 @@ def to_int(v):
 
 
 class Lockstep:
-    def __init__(self, dut, kits=False, pool=False):
+    def __init__(self, dut, kits=False, pool=False, xr=False):
         self.dut, self.s = dut, dut.user_project.u_seq
         self.m = SeqModel(T=T, K=4)
         self.kh = [dut.user_project.g_kit[k].u_kit for k in range(4)] if kits else []
@@ -147,6 +156,10 @@ class Lockstep:
         self.pm = PoolModel() if pool else None
         self.pev = 0                           # pool event bits seen (OR over kits)
         self.pcov = {}                         # pool unit activity: cycles each was busy
+        up = dut.user_project
+        self.xh, self.xm = (up.u_xpool, XPoolModel()) if xr else (None, None)
+        self.rh, self.rm = (up.u_rt, RouterModel()) if xr else (None, None)
+        self.xcov = {}                         # extras pool / router activity
         self.full = os.environ.get("FULL", "0") == "1"
         self.xcheck = False                    # X checks on inputs before full compare starts
         self.cycles = self.checked = 0
@@ -186,6 +199,8 @@ class Lockstep:
                         self.check_kit(k, h, km)
                     if self.pm:
                         self.check_pool()
+                    if self.xm:
+                        self.check_xr()
                     if m.v3:
                         self.retired[m.t3 % T] += 1
                         self.ops.add(m.ir >> 12)
@@ -236,6 +251,13 @@ class Lockstep:
                                              f"rf {[str(self.s.g_rf[i].q.value) for i in range(24)]}")
                     pin[n] = v
                 self.pm.step(**pin)
+            if self.xm:
+                self.xm.step(**self.inputs(self.xh, XPOOL_INPUTS, "xpool"))
+                rin = self.inputs(self.rh, ROUTER_INPUTS, "router")
+                rc = self.dut.user_project.u_rcfg
+                rw = {n: to_int(getattr(rc, n).value)[0] for n in ("wr", "waddr", "wdata")}
+                self.rm.step(**rin)
+                self.rm.write(rw["wr"], rw["waddr"], rw["wdata"])
             if not rst:
                 self.adopt_unreset()
                 self.synced = True
@@ -263,6 +285,33 @@ class Lockstep:
             pm.lt.tab = to_int(ph.g_lut.u_lt_i.tab.value)[0]
             pm.ev_crc_ok, pm.ev_crc_bad, pm.bp_vreq = (to_int(getattr(ph, n).value)[0]
                                                       for n in ("ev_crc_ok", "ev_crc_bad", "bp_vreq"))
+        if self.xm:
+            self.xm.cfg = to_int(self.xh.cfg.value)[0]
+            self.rm.cfg = to_int(self.dut.user_project.rcfg.value)[0]
+
+    def inputs(self, h, names, tag):
+        ins = {}
+        for n in names:
+            v, known = to_int(getattr(h, n).value)
+            if (self.full or self.xcheck) and known != (1 << len(getattr(h, n).value)) - 1:
+                raise AssertionError(f"cycle {self.cycles}: {tag}.{n} has X bits {getattr(h, n).value}")
+            ins[n] = v
+        return ins
+
+    def check_xr(self):
+        xh, xm, rh, rm = self.xh, self.xm, self.rh, self.rm
+        out = xm.outputs()
+        self.cmp("xpool.to_kits", xh.to_kits, out["to_kits"])
+        for rp, mp in XPOOL_STATE.items():
+            self.cmp(f"xpool.{rp}", path(xh, rp), path(xm, mp))
+        self.cmp("router.cfg", self.dut.user_project.rcfg, rm.cfg)
+        for n in ROUTER_STATE:
+            self.cmp(f"router.{n}", getattr(rh, n), getattr(rm, n))
+        for n, v in (("t0", xm.t0.tick), ("t1", xm.t1.tick), ("bc_done", xm.bc.done), ("pmatch", xm.pm.match),
+                     ("h0", xm.h0.sh != 0), ("h1", xm.h1.sh != 0), ("x_to_kits", out["to_kits"] != 0),
+                     ("uio_oe", rm.uio_oe != 0), ("uo", rm.uo != 0), ("lane_in_low", rm.lane_in != 0xFFFF)):
+            if v:
+                self.xcov[n] = self.xcov.get(n, 0) + 1
 
     def check_pool(self):
         ph, pm = self.ph, self.pm
@@ -375,16 +424,28 @@ async def pin_wiggle(pins, rng, stop):
         pins.set_ui(rng.randrange(5), rng.randrange(2))
 
 
+def rand_cfg(rng, block, **over):
+    """Random bits for a whole config block, with named fields overridden (lists for arrays)."""
+    v = rng.getrandbits(C.BLOCKS[block]["bits"])
+    for name, val in over.items():
+        lo, w, arr = C.field(block, name)
+        if isinstance(val, list):
+            val = sum(x << (k * arr[1]) for k, x in enumerate(val))
+        m = ((1 << w) - 1) << lo
+        v = v & ~m | (val << lo) & m
+    return list(v.to_bytes(C.BLOCKS[block]["nbytes"], "little"))
+
+
 def rand_kit_cfg(rng):
     """Random config, biased to an active kit: timer on, short bit periods, edges armed."""
-    c = [rng.randrange(256) for _ in range(26)]
-    c[1] = rng.choice([2, 4, 8, rng.randrange(256)])        # divider [15:8]: 2..255 cycles
-    c[2] = rng.choice([0, 0, 0, 1])                         # divider [23:16]
-    c[3] = rng.choice([0, c[1] // 2, rng.randrange(256)])   # phase
-    c[5] |= rng.choice([0x5, 0xA, 0xF])                     # both edge detectors armed
+    d1 = rng.choice([2, 4, 8, rng.randrange(256)])
+    e = rng.choice([1, 2, 3])
+    misc = rng.randrange(256)
     if rng.randrange(5):
-        c[16] |= 0x02                                       # rmisc[0] = cfg[129]: timer on
-    return c
+        misc |= 1 << C.BLOCKS["kit"]["bits_of"]["misc"]["tmr_on"]
+    return rand_cfg(rng, "kit", div=rng.choice([0, 0, 0, 1]) << 16 | d1 << 8 | rng.randrange(256),
+                    phase=rng.randrange(256) << 8 | rng.choice([0, d1 // 2, rng.randrange(256)]),
+                    emode0=e | rng.randrange(4), emode1=e | rng.randrange(4), misc=misc)
 
 
 @cocotb.test()
@@ -440,55 +501,19 @@ async def test_kit_lockstep(dut):
 def rand_pool_cfg(rng):
     """Random line-coder pool config: random chains (owner / enable / direction per unit),
     real-ish CRC widths, short stuffing runs and pulse segments, faults that fire soon."""
-    f = {}
-
-    def put(lo, n, v):
-        f[lo] = (n, v & ((1 << n) - 1))
-
-    w = rng.choice([5, 8, 15, 16, 17, 24, 32, rng.randrange(64)])
-    put(0, 6, w)
-    for lo in (6, 38, 70, 102):                    # poly, init, xorout, check
-        put(lo, 32, rng.randrange(1 << 32))
-    put(134, 1, rng.randrange(2))
-    put(135, 2, rng.randrange(4))                  # NRZI
-    put(137, 2, rng.randrange(4))                  # biphase mode, pol, vpat, idle
-    put(139, 1, rng.randrange(2))
-    put(140, 8, rng.randrange(256))
-    put(148, 1, rng.randrange(2))
-    put(149, 1, rng.randrange(2))                  # stuffer rx, n, val, any
-    put(150, 4, rng.choice([0, 3, 4, 5, 6, rng.randrange(16)]))
-    put(154, 1, rng.randrange(2))
-    put(155, 1, rng.randrange(2))
-    for i in range(16):                            # pulse segments {last, level, dur}
-        put(156 + 10 * i, 10, rng.randrange(4) << 8 | rng.choice([0, 1, 2, 3, 5, rng.randrange(256)]))
-    put(316, 3, rng.randrange(8))
-    for i in range(6):                             # thresholds, min, max, idle time
-        put(319 + 10 * i, 10, rng.choice([1, 2, 4, 8, 20, rng.randrange(1024)]))
-    put(379, 3, rng.randrange(8))                  # FI1: type pos mag len rep rand rmask seed idle byp
-    put(382, 8, rng.choice([0, 1, 3, rng.randrange(256)]))
-    put(390, 8, rng.choice([1, 2, 5, rng.randrange(256)]))
-    put(398, 8, rng.choice([1, 4, rng.randrange(256)]))
-    put(406, 4, rng.randrange(16))
-    put(410, 1, rng.randrange(2))
-    put(411, 8, rng.choice([3, 15, rng.randrange(256)]))
-    put(419, 16, rng.randrange(1 << 16))
-    put(435, 1, rng.randrange(2))
-    put(436, 1, int(rng.randrange(6) == 0))
-    put(437, 1, rng.randrange(2))                  # LUT miss7, mask
-    put(438, 8, rng.randrange(256))
-    for lo, n in ((446, 4), (450, 3), (453, 4), (457, 4), (461, 4), (465, 3), (468, 2)):
-        put(lo, n, rng.randrange(1 << n))          # owners, enables, directions
-    for lo in (448, 452, 455, 459, 467):           # mostly enabled
-        if rng.randrange(4):
-            put(lo, 1, 1)
-    v = 0
-    for lo, (n, x) in f.items():
-        v = v & ~(((1 << n) - 1) << lo) | x << lo
-    main = list(v.to_bytes(59, "little"))
-    lut = [rng.randrange(256) for _ in range(32)]
-    c2 = [rng.randrange(256) for _ in range(8)]
-    c2[0] = c2[0] & ~0x7 | rng.randrange(8)
-    c2[7] = (c2[7] & ~0x06) | (0x04 if rng.randrange(4) else 0)          # FI2 enable, no bypass
+    pick = rng.choice
+    main = rand_cfg(
+        rng, "pool", crc_w=pick([5, 8, 15, 16, 17, 24, 32, rng.randrange(64)]),
+        st_n=pick([0, 3, 4, 5, 6, rng.randrange(16)]),
+        pc_seg=[rng.randrange(4) << 8 | pick([0, 1, 2, 3, 5, rng.randrange(256)]) for _ in range(16)],
+        **{n: pick([1, 2, 4, 8, 20, rng.randrange(1024)])
+           for n in ("pc_thr0", "pc_thr1", "pc_thr2", "pc_min", "pc_max", "pc_idle")},
+        fi_pos=pick([0, 1, 3, rng.randrange(256)]), fi_mag=pick([1, 2, 5, rng.randrange(256)]),
+        fi_len=pick([1, 4, rng.randrange(256)]), fi_rmask=pick([3, 15, rng.randrange(256)]),
+        fi_byp=int(rng.randrange(6) == 0),
+        **{n: int(rng.randrange(4) > 0) for n in ("crc_en", "st_en", "nz_en", "bp_en", "fi_en")})
+    lut = [rng.randrange(256) for _ in range(C.REGS["pool"][("lut", "w")][1])]
+    c2 = rand_cfg(rng, "fi2", en=int(rng.randrange(4) > 0), byp=0)
     return main, lut, c2
 
 
@@ -497,16 +522,18 @@ async def pool_traffic(pins, rng, stop):
     while not stop[0]:
         await ClockCycles(pins.dut.clk, rng.randrange(100, 600))
         op = rng.choices(["cfg", "own", "seed", "lut", "fi2", "read"], [3, 3, 1, 1, 1, 3])[0]
-        if op == "own":                          # owners / enables / directions (bits 446-469)
-            await wr(pins, POOL + rng.randrange(55, 59), rng.randrange(256))
+        if op == "own":                          # owners / enables / directions
+            lo = C.field("pool", "crc_o")[0] // 8
+            hi = sum(C.field("pool", "lt_o")[:2]) // 8
+            await wr(pins, POOL + rng.randrange(lo, hi + 1), rng.randrange(256))
         elif op == "cfg":
-            await wr(pins, POOL + rng.randrange(59), rng.randrange(256))
-        elif op == "seed":
-            await wr(pins, POOL + rng.choice([0x3F, 0x67]), 0)
+            await wr(pins, POOL + rng.randrange(C.BLOCKS["pool"]["nbytes"]), rng.randrange(256))
+        elif op == "seed":                       # FI1 seed load, or the FI2 byte that also loads its seed
+            await wr(pins, POOL + rng.choice([PR[("fi_seed_load", "w")][0], PR[("fi2", "w")][0] + 7]), 0)
         elif op == "lut":
-            await wr(pins, POOL + 0x40 + rng.randrange(32), rng.randrange(256))
+            await wr(pins, POOL + PR[("lut", "w")][0] + rng.randrange(PR[("lut", "w")][1]), rng.randrange(256))
         elif op == "fi2":
-            await wr(pins, POOL + 0x60 + rng.randrange(8), rng.randrange(256))
+            await wr(pins, POOL + PR[("fi2", "w")][0] + rng.randrange(PR[("fi2", "w")][1]), rng.randrange(256))
         else:
             await rd1(pins, POOL + rng.randrange(16))
 
@@ -517,23 +544,57 @@ async def pool_reconfig(pins, rng, stop):
         await ClockCycles(pins.dut.clk, rng.randrange(4000, 12000))
         main, lut, c2 = rand_pool_cfg(rng)
         await wr(pins, POOL, main)
-        await wr(pins, POOL + 0x40, lut + c2)
+        await wr(pins, POOL + PR[("lut", "w")][0], lut + c2)
+
+
+def rand_xpool_cfg(rng):
+    """Extras pool: short timer periods, random shift / counter / pattern setup, random owners."""
+    div = lambda: rng.choice([256, 512, 1024, 1536, 4096, rng.randrange(1 << 24)])  # noqa: E731
+    return rand_cfg(rng, "xpool", div0=div(), div1=div(),
+                    pmask=rng.choice([0xF, 0xFF, rng.randrange(1 << 32)]))
+
+
+def rand_router_cfg(rng):
+    """Router: random output sources / modes, lane inputs from random pins, inversion, filters."""
+    return rand_cfg(rng, "router", isel=[rng.randrange(13) for _ in range(16)])
+
+
+async def xr_traffic(pins, rng, stop):
+    """Host writes to the extras pool / router, gctl toggles, status reads, uio pin activity."""
+    while not stop[0]:
+        await ClockCycles(pins.dut.clk, rng.randrange(100, 800))
+        op = rng.choices(["x", "xall", "r", "rall", "gctl", "read", "uio"], [3, 1, 3, 1, 1, 2, 4])[0]
+        if op == "x":
+            await wr(pins, XPOOL + rng.randrange(22), rng.randrange(256))
+        elif op == "xall":
+            await wr(pins, XPOOL, rand_xpool_cfg(rng))
+        elif op == "r":
+            await wr(pins, ROUTER + rng.randrange(23), rng.randrange(256))
+        elif op == "rall":
+            await wr(pins, ROUTER, rand_router_cfg(rng))
+        elif op == "gctl":
+            await wr(pins, 0x0003, rng.choice([1, 1, 1, 0]))
+        elif op == "read":
+            await rd1(pins, XPOOL + rng.choice([24, 25, 26, 0]))
+        else:
+            pins.uio = rng.randrange(256)
+            pins.apply()
 
 
 @cocotb.test()
-async def test_pool_lockstep(dut):
-    """Sequencer + kits + line-coder pool against their models: random coder chains, pool
-    actions and MOV pool_in from random programs, sequencer CFG writes to the pool, pin
-    activity, host kit and pool traffic."""
+async def test_system_lockstep(dut):
+    """Every model at once (sequencer, 4 kits, line-coder pool, extras pool, router) against
+    the RTL: random programs (pool actions, MOV pool_in, CFG to every target), random kit /
+    pool / extras-pool / router configs, pin activity on ui and uio, host traffic to all."""
     seed = int(os.environ.get("SEED", random.randrange(1 << 30)))
     rounds = int(os.environ.get("ROUNDS", "40"))
-    dut._log.info(f"pool lockstep seed {seed}")
+    dut._log.info(f"system lockstep seed {seed}")
     rng = random.Random(seed)
     cocotb.start_soon(Clock(dut.clk, 16, unit="ns").start())
     dut.ena.value = 1
     pins = Pins(dut)
     dut.rst_n.value = 0
-    ls = Lockstep(dut, kits=True, pool=True)
+    ls = Lockstep(dut, kits=True, pool=True, xr=True)
     for h in ls.kh:                            # unreset: FIFO memories, MOV data to the pool
         h.md.value = 0
         for f in (h.u_txf, h.u_rxf):
@@ -549,10 +610,12 @@ async def test_pool_lockstep(dut):
         await wr(pins, kit_page(k) + 0x1A, [0, 0, 0])
     main, lut, c2 = rand_pool_cfg(rng)
     await wr(pins, POOL, main)
-    await wr(pins, POOL + 0x40, lut + c2)
+    await wr(pins, POOL + PR[("lut", "w")][0], lut + c2)
+    await wr(pins, XPOOL, rand_xpool_cfg(rng))
+    await wr(pins, ROUTER, rand_router_cfg(rng))
+    await wr(pins, 0x0003, 1)                  # protocol pins on
     ls.xcheck = True
-    cfg_tgts = (I.CFG_TARGETS["KIT"], I.CFG_TARGETS["POOL"], I.CFG_TARGETS["ROUTE"])
-    progs = [rand_prog(rng, list(range(32)), list(range(16)), cfg_tgts, act_w=12, wait_w=1,
+    progs = [rand_prog(rng, list(range(32)), list(range(16)), (0, 1, 2, 3), act_w=12, wait_w=1,
                        movp_w=6)
              for _ in range(T)]
     for t, p in enumerate(progs):
@@ -565,13 +628,12 @@ async def test_pool_lockstep(dut):
     stop = [False]
     cocotb.start_soon(pin_wiggle(pins, rng, stop))
     await wr(pins, SEQ + 0x00, 0x00)
-    cocotb.start_soon(kit_traffic(pins, rng, stop))
-    cocotb.start_soon(pool_traffic(pins, rng, stop))
-    cocotb.start_soon(pool_reconfig(pins, rng, stop))
+    for co in (kit_traffic, pool_traffic, pool_reconfig, xr_traffic):
+        cocotb.start_soon(co(pins, rng, stop))
     await host_traffic(pins, rng, rounds)
     stop[0] = True
     await ClockCycles(dut.clk, 500)
-    dut._log.info(f"pool lockstep OK: {ls.cycles} cycles, {ls.checked} comparisons, retired "
-                  f"{ls.retired}, pool events seen {ls.pev:#x} (bits: crc_ok crc_bad stuff_err "
-                  f"pulse_done pulse_rx fi_done code_err), unit activity {ls.pcov}")
+    dut._log.info(f"system lockstep OK: {ls.cycles} cycles, {ls.checked} comparisons, retired "
+                  f"{ls.retired}, pool events seen {ls.pev:#x}, pool activity {ls.pcov}, "
+                  f"xpool/router activity {ls.xcov}")
     assert sum(ls.retired) > 1000, "too few instructions retired"
