@@ -34,8 +34,14 @@ jobs:
       - name: ISA tables up to date (isa/weave_isa.yaml is the single source)
         run: python tools/gen_isa.py --check
 
-      - name: Assembler unit tests
-        run: python -m pytest -q sw/asm
+      - name: Assembler + model unit tests
+        run: python -m pytest -q sw
+
+      - name: Sequencer lockstep vs Python model (random seed, printed in the log)
+        run: |
+          cd test
+          ROUNDS=40 COCOTB_RESULTS_FILE=results_lockstep.xml make COCOTB_TEST_MODULES=test_lockstep
+          python -m cocotb_tools.check_results results_lockstep.xml
 
       - name: Block unit tests
         run: python test/blocks/run_blocks.py
@@ -43,7 +49,7 @@ jobs:
       - name: Test Summary
         uses: test-summary/action@v2.6
         with:
-          paths: "test/results.xml"
+          paths: "test/results*.xml"
         if: always()
 
       - name: upload waveform and test results
@@ -53,5 +59,5 @@ jobs:
           name: test-results
           path: |
             test/tb.fst
-            test/results.xml
+            test/results*.xml
             test/output/*
