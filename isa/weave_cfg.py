@@ -19,7 +19,7 @@ BLOCKS = {
         'misc': (129, 8, None),
         'route_b': (160, 48, (16, 3)),
     }, 'bits_of': {
-        'misc': {'tmr_on': 0, 'smx15_restart': 1, 'bc_smx14': 2, 'tx_shift_tick': 3, 'oe_all': 4, 'rx_irq': 5, 'seq_pins': 6},
+        'misc': {'tmr_on': 0, 'smx15_restart': 1, 'bc_smx14': 2, 'tx_shift_tick': 3, 'oe_all': 4, 'rx_irq': 5, 'seq_pins': 6, 'edge_frame': 7},
     }},
     'pool': {'bits': 472, 'nbytes': 59, 'fields': {
         'crc_w': (0, 6, None),

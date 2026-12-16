@@ -39,6 +39,7 @@ localparam CF_KIT_MISC_TX_SHIFT_TICK = 3;
 localparam CF_KIT_MISC_OE_ALL = 4;
 localparam CF_KIT_MISC_RX_IRQ = 5;
 localparam CF_KIT_MISC_SEQ_PINS = 6;
+localparam CF_KIT_MISC_EDGE_FRAME = 7;
 localparam CF_KIT_ROUTE_B_LSB = 160;  localparam CF_KIT_ROUTE_B_W = 48;
 localparam CF_KIT_ROUTE_B_N = 16;  localparam CF_KIT_ROUTE_B_EW = 3;
 

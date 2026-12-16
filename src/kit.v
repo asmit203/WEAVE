@@ -83,23 +83,27 @@ module weave_kit #(
   wire [47:0] route  = bank ? cfg[CF_KIT_ROUTE_B_LSB +: CF_KIT_ROUTE_B_W]     // 16 source muxes x 3, 2 banks
                             : cfg[CF_KIT_ROUTE_A_LSB +: CF_KIT_ROUTE_A_W];
   wire [7:0]  rmisc  = cfg[CF_KIT_MISC_LSB +: CF_KIT_MISC_W];
+  wire        tick0, edg0, edg1, sbit, sval, bdone;
+  reg         stopped;
+  wire        efr     = rmisc[CF_KIT_MISC_EDGE_FRAME];   // edge frame (see the timer below)
+  wire        e_start = efr & stopped & edg0;
 
   // actions for this kit, registered (the sequencer is shared and far away)
   reg [31:0] acts;
-  reg        mw, mp, stopped;
+  reg        mw, mp;
   reg [3:0]  mport, sp_out, sp_oe;
   reg [31:0] md;
   wire       me = act_kit == ID;
   always @(posedge clk) begin
     if (!rst_n) begin
-      acts <= 32'd0; mw <= 1'b0; mp <= 1'b0; stopped <= 1'b0; bank <= 1'b0;
+      acts <= 32'd0; mw <= 1'b0; mp <= 1'b0; stopped <= efr; bank <= 1'b0;   // edge frame: armed
       sp_out <= 4'd0; sp_oe <= 4'd0;
     end else begin
       acts <= me ? act_in : 32'd0;
       mw   <= me & mov_we;
       mp   <= me & mov_pop;
-      if (acts[ACT_TMR_STOP]) stopped <= 1'b1;
-      else if (acts[ACT_TMR_RESTART]) stopped <= 1'b0;
+      if (acts[ACT_TMR_STOP] | (efr & bdone)) stopped <= 1'b1;
+      else if (acts[ACT_TMR_RESTART] | e_start) stopped <= 1'b0;
       if (me && bank_we) bank <= bank_val;
       if (me && pin_we) begin
         sp_oe  <= (sp_oe  & ~pin_val[11:8]) | (pin_val[7:4] & pin_val[11:8]);
@@ -112,7 +116,6 @@ module weave_kit #(
   wire mw_sh = mw && mport == MW_SH_LOAD;
   wire mw_rx = mw && mport == MW_RX_PUSH;
 
-  wire        tick0, edg0, edg1, sbit, sval, bdone;
   wire [5:0]  bcount;
   wire [7:0]  sout;
   wire [31:0] raw;
@@ -138,7 +141,10 @@ module weave_kit #(
     for (m = 0; m < 16; m = m + 1)
       smx[m] <= cand[(m * 3 + route[m*3 +: 3]) % 16];
 
-  blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(rmisc[CF_KIT_MISC_TMR_ON] & (~stopped | acts[ACT_TMR_RESTART]) & ~p_hold), .restart(acts[ACT_TMR_RESTART] | p_kick | (smx[15] & rmisc[CF_KIT_MISC_SMX15_RESTART])),
+  // Edge frame (misc edge_frame): while the timer is stopped, edge 0 restarts it
+  // (start bit; fixed latency, no sequencer in the loop) and bdone stops it again.
+  blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(rmisc[CF_KIT_MISC_TMR_ON] & (~stopped | acts[ACT_TMR_RESTART] | e_start) & ~p_hold),
+                 .restart(acts[ACT_TMR_RESTART] | e_start | p_kick | (smx[15] & rmisc[CF_KIT_MISC_SMX15_RESTART])),
                  .cfg_div(div0), .cfg_phase(phase0), .tick(tick0));
   blk_edge u_e0 (.clk(clk), .rst_n(rst_n), .din(smx[0]), .cfg_mode(emode0), .edge_o(edg0));
   blk_edge u_e1 (.clk(clk), .rst_n(rst_n), .din(smx[1]), .cfg_mode(emode1), .edge_o(edg1));

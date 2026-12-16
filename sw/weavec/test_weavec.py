@@ -37,7 +37,8 @@ def compile_mod(fn):
 def test_uart_image_contents():
     c = W.compile_protocol(uart())
     tx, rx = c.lanes["tx"], c.lanes["rx"]
-    assert (tx["kit"], tx["thread"], rx["kit"], rx["thread"]) == (0, 0, 1, 1)
+    assert (tx["kit"], tx["thread"], rx["kit"]) == (0, 0, 1)
+    assert rx.get("thread") is None                               # edge frame: no RX program
     kit0 = C.unpack("kit", c.blobs["kit"][0])
     assert kit0["div"] == 20 * 256 and kit0["bcn"] == 10
     assert C.KIT_CAND_RTL[(3 * 12 + kit0["route_a"][12]) % 16] == "sout[0]"   # alias sout -> sout_b
@@ -45,20 +46,21 @@ def test_uart_image_contents():
     assert r["osel"][0] == 2 and r["omode"][0] == 1             # uo0 <- kit 0 lane_out2, push-pull
     assert r["isel"][4] == 0                                      # kit 1 lane_in0 <- ui0
     halt = c.image[-2]["data"][0]
-    assert halt == 0x3C                                           # threads 0, 1 run
+    assert halt == 0x3E                                           # thread 0 runs
+    assert C.unpack("kit", c.blobs["kit"][1])["misc"] >> C.BLOCKS["kit"]["bits_of"]["misc"]["edge_frame"] & 1
 
 
 def test_override_and_expressions():
     c = W.compile_protocol(uart(), {"period": 48})
     rx = C.unpack("kit", c.blobs["kit"][1])
-    assert rx["bcn"] == 9 and rx["phase"] == 24 + 16              # start bit sampled
+    assert rx["bcn"] == 10 and rx["phase"] == 24 + 5              # start bit sampled
     s = uart()
     s["checks"] = []
-    c = W.compile_protocol(s, {"period": 16})
+    c = W.compile_protocol(s, {"period": 8})
     rx = C.unpack("kit", c.blobs["kit"][1])
-    assert rx["bcn"] == 8 and rx["phase"] == 16 - 8               # start bit skipped
+    assert rx["bcn"] == 9 and rx["phase"] == 5 - 4                # start bit skipped
     with pytest.raises(WeavecError, match="check failed: RX needs"):
-        W.compile_protocol(uart(), {"period": 16})
+        W.compile_protocol(uart(), {"period": 6})
     with pytest.raises(WeavecError, match="not a param"):
         W.compile_protocol(uart(), {"nope": 1})
     with pytest.raises(WeavecError, match="unknown name"):
@@ -77,7 +79,7 @@ def test_override_and_expressions():
     (lambda s: s["lanes"]["tx"].update(misc=["warp"]), "unknown bit"),
     (lambda s: (s["lanes"]["tx"].update(kit=0), s["lanes"]["rx"].update(kit=0)), "already used"),
     (lambda s: s["lanes"]["rx"]["config"].update(phase="period"), "phase"),
-    (lambda s: s["lanes"]["rx"].update(thread=6), "out of range"),
+    (lambda s: s["lanes"]["tx"].update(thread=6), "out of range"),
     (lambda s: s["lanes"]["rx"]["pins"].update(X={"dir": "out", "pin": "uo0"}), "already driven"),
     (lambda s: s["lanes"]["rx"]["pins"].update(X={"dir": "in", "pin": "ui1", "to": "lane_in0"}), "already fed"),
     (lambda s: s["lanes"]["tx"]["pins"]["TXD"].update(mode="open_drain"), "uio pin"),
@@ -91,7 +93,7 @@ def test_override_and_expressions():
     (lambda s: s.update(pool={"crc": {"lane": "tx", "bogus": 1}}), "not a crc field"),
     (lambda s: s.update(pool={"pc": {"lane": "tx"}, "lt": {"lane": "tx", "rx": 1}}), "no RX direction"),
     (lambda s: s.update(irq=["seq", "nope"]), "not 'seq' or a lane"),
-    (lambda s: s.update(slots=[0, 0, 0, 0, 6, 6, 7, 7]), "has no slot"),
+    (lambda s: s.update(slots=[1, 1, 1, 1, 6, 6, 7, 7]), "has no slot"),
     (lambda s: s.update(lanes={f"l{i}": {} for i in range(5)}), "kits"),
     (lambda s: s.update(colour="red"), "unknown key"),
 ])
@@ -123,4 +125,4 @@ def test_warning_unsourced_output():
 def test_cli(tmp_path, capsys):
     assert W.main(["uart", "-o", str(tmp_path)]) == 0
     assert (tmp_path / "uart.json").exists() and (tmp_path / "uart.h").exists()
-    assert W.main(["uart", "-D", "period=4"]) == 1                   # RX phase 14 >= period 4
+    assert W.main(["uart", "-D", "period=4"]) == 1                   # check: RX needs >= 8

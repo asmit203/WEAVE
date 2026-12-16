@@ -3,15 +3,11 @@ name: uart
 title: UART 8N1
 family: async
 params:
-  period: 20                 # clock cycles per bit. RX needs >= 20 (3 Mbaud at 60 MHz): the
-                             # sample point jitters by 8 cycles (below). 115200 baud = 521.
-  lat: 16                    # start edge -> RX timer restart, cycles: pin sync + edge flag +
-                             # WAIT poll (0..7: the edge is asynchronous to the thread's slot)
-                             # + the next slot for the ACT. Measured centre of the passing
-                             # window with 0..7 cycles of random frame phase; periods 20-64
-                             # pass, 16 fails (test/test_proto.py, loopback_jitter).
+  period: 20                 # clock cycles per bit (115200 baud = 521)
+  lat: 5                     # start edge at the pin -> RX timer restart, cycles: fixed, in
+                             # hardware (kit misc edge_frame): pin sync + edge detector
 checks:
-  - {expr: "period >= 20", msg: "RX needs >= 20 clock cycles per bit (start-edge latency jitter)"}
+  - {expr: "period >= 8", msg: "RX needs >= 8 clock cycles per bit"}
 lanes:
   tx:
     config:
@@ -44,32 +40,27 @@ lanes:
       # comes (period - phase) cycles after the restart.
       phase: "period / 2 + lat if period / 2 > lat else lat - period / 2"
       emode0: 2              # edge detector 0: falling
-      bcn: "9 if period / 2 > lat else 8"    # sampled bits (start bit too, if sampled)
-      len: 8                 # RX word = last 8 bits
+      bcn: "10 if period / 2 > lat else 9"   # start (if sampled) + 8 data + stop
+      len: 9                 # RX word = {stop, d7..d0}: stop 0 = framing error / break
       rxdir: 1
-    misc: [tmr_on]
+    # Edge frame: the stopped timer restarts on the start edge, bdone (RX word into
+    # the FIFO) stops it again. No sequencer thread in the loop, so no program.
+    misc: [tmr_on, edge_frame]
     mux:
       edge0_in: lane_in0
       sampler_in: lane_in0
     pins:
       RXD: {dir: in, pin: ui0, to: lane_in0}
-    program: |2
-          act tmr_stop, bc_clear, rx_flush    ; drop bits sampled during setup
-      frame:
-          act tmr_stop, bc_clear
-          clrf edge0
-          wait edge0                  ; start bit falling edge
-          act tmr_restart             ; sample mid-bit
-          clrf bdone
-          wait bdone                  ; RX word pushed into the FIFO
-          act tmr_stop
-          jmp frame
 
 # Generic cocotb test (test/test_proto.py): the bench wires TXD to RXD.
 test:
   loopback: {TXD: RXD}
-  loopback_jitter: 8         # frames arrive at random phases to the sequencer slots
+  loopback_jitter: 1         # off: RX no longer depends on the sequencer slot phase, and the
+                             # bench redraws its delay mid-frame on 32 equal samples, which
+                             # distorts bits at short periods. Periods 8-64 pass, lat 3-8 at 16.
   data: [0x55, 0xA3, 0x00, 0xFF, 0x0F, 0x80, 0x01, 0xFE, 0x7F, 0x3C, 0xC3, 0x5A, 0x96, 0x69, 0x10, 0xEF]
   send: {lane: tx, word: "0xFFFFFE00 | (d << 1)"}
   decode: {oracle: uart, pin: TXD, bits: 8}
-  receive: {lane: rx, word: "w & 0xFF"}
+  # The loopback line is low until outputs are enabled and TX idles high: the
+  # armed RX reports that as one frame with a framing error (stop bit 0).
+  receive: {lane: rx, word: "w & 0xFF", valid: "(w >> 8) & 1", max_invalid: 1}

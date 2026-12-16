@@ -48,7 +48,8 @@ kit:
     - {name: rxdir,   lsb: 60,  width: 1,  doc: "Shift register is RX (shifts on sampled / pool RX bits)"}
     - {name: route_a, lsb: 81,  width: 48, array: [16, 3], doc: "Source mux selects, bank A: smx[m] = cand[(3m + sel) % 16]"}
     - {name: misc,    lsb: 129, width: 8,  doc: "Misc enables",
-       bits: {tmr_on: 0, smx15_restart: 1, bc_smx14: 2, tx_shift_tick: 3, oe_all: 4, rx_irq: 5, seq_pins: 6}}
+       bits: {tmr_on: 0, smx15_restart: 1, bc_smx14: 2, tx_shift_tick: 3, oe_all: 4, rx_irq: 5, seq_pins: 6,
+              edge_frame: 7}}   # edge_frame: stopped timer restarts on edge 0, stops on bdone (reset: stopped)
     - {name: route_b, lsb: 160, width: 48, array: [16, 3], doc: "Source mux selects, bank B (SYS BANK 1)"}
   regs:
     - {name: tx_stage, addr: 0x1A, dir: w, bytes: 3, doc: "TX word bits [15:8], [23:16], [31:24]"}
