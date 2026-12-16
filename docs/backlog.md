@@ -19,11 +19,24 @@ pick what the requirements call for. Each entry: what, why, cost, risk, when.
   to config-store data pins only and confirm with gate-level simulation.
 - **When:** just before the hardware freeze, with B2.
 
-### B2. Max-slew / max-cap cleanup
-- **What:** fix the 86 max-slew and 34 max-cap warnings (stage 2 harden).
-- **Why:** sign-off quality; precheck may flag them.
-- **Cost:** ~0.5-1 day (buffering / fanout limits / placement density).
-- **When:** final GDS step.
+### B2. Max-slew / max-cap cleanup (and the pool -> kit timing path)
+- **What:** fix the max-slew / max-cap warnings (stage 2: 86 / 34; 37ce3e2: 109 / 60,
+  slow corner 198 slew pins, worst 4.3 ns vs 2.5 ns limit).
+- **Cause (37ce3e2 harden):** size-1 cells (61 of them `buf_1`, plus a221oi_1 / nand4_1)
+  left driving long routed wires: design repair runs only after placement, before
+  routing. The same weak drivers cost ~2.5 ns on the worst setup path, pool0 config /
+  CRC -> line-coder chain -> pool_line -> kit 3 `smx[12]` across the die: +2.39 ns
+  (was +6.1 ns on that path at 60c53c7; placement variance, edge_frame is not on it).
+  Decision 2026-12-16: left as is (+2.39 ns meets 60 MHz; precheck, gate-level pass).
+- **Options when we do it:**
+  1. Config: `RUN_POST_GRT_DESIGN_REPAIR` + `RUN_POST_GRT_RESIZER_TIMING` (LibreLane
+     3.1.0rc1, both off by default, marked experimental): repair with routed wire loads.
+     No RTL change; one harden (~35 min) to try.
+  2. RTL: register the pool outputs (pool_line etc.) before the 4-kit fan-out: about
+     halves the path, but +1 cycle pool -> kit (models, lockstep, protocol timing).
+- **Why:** sign-off quality; precheck may flag them; timing margin.
+- **Cost:** option 1 ~1 h; option 2 ~2-3 h + harden.
+- **When:** final GDS step, or earlier if a harden drops below ~+1 ns.
 
 ### B3. Hold slack margin
 - **What:** `PL_RESIZER_HOLD_SLACK_MARGIN` raised 0.1 -> 0.15 in stage 2 to clear

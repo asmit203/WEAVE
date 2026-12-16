@@ -9,7 +9,7 @@
 # Usage (host, Git Bash):  tools/ci_local.sh [--fast | --no-harden] [--committed] [project dir under DESIGNS]
 #   --fast       tests only (ISA check, unit tests, cocotb RTL, lockstep, blocks): ~5 min
 #   --no-harden  reuse the last harden; run precheck + gate-level test on it
-#   (default)    everything: ~35 min
+#   (default)    everything: ~40 min (incl. gate-level protocols)
 #   --committed  test HEAD only (git archive), not the working tree: use it
 #                before a milestone tag, so uncommitted work cannot leak in
 # Default project dir: asmit/m3. Parallel sessions: give each its own dir
@@ -108,6 +108,10 @@ step "precheck"         precheck.log c "
 
 # ---------------------------------------------------------------- gds.yaml: gl_test
 step "gate-level test"  gl.log       c "cd $P/test && cp ../tt_submission/*.v gate_level_netlist.v && make clean >/dev/null && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make && python3 -m cocotb_tools.check_results results.xml"
+# Not in gds.yaml: every protocol on the same netlist (~4-5 min for uart / spi / i2c)
+step "gate-level protocols" gl_proto.log c "cd $P/test && for p in ../protocols/*.yaml; do q=\$(basename \$p .yaml); \
+  GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make -B COCOTB_TEST_MODULES=test_proto COCOTB_RESULTS_FILE=results_gl_\$q.xml PROTO=\$q \
+  && python3 -m cocotb_tools.check_results results_gl_\$q.xml || exit 1; done"
 
 echo "== metrics:"; sed 's/^/   /' "$LOG/metrics.log"
 echo "== $([ $FAIL = 0 ] && echo 'ALL PASS: ready for a milestone push (git tag milestone-<name> && git push --tags)' || echo FAILED)"
