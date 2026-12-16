@@ -179,7 +179,8 @@ module weave_kit #(
   reg  [15:0] sticky;
   always @(posedge clk)
     if (!rst_n) sticky <= 16'd0;
-    else sticky <= (sticky | events) & ~({15'd0, flag_clr && me} << flag_idx);
+    else sticky <= (sticky | events) & ~((16'd1 << flag_idx) & {16{flag_clr && me}});  // AND, not a
+                                         // shifted enable: an X index with no clear stays a no-op in sim
   assign flags = {lane_in, rxf_full, rxf_empty, txf_full, txf_empty, sticky};
 
   assign mov_a    = rxf_dout;

@@ -332,7 +332,7 @@ Every cut has to be checked against `PROTOCOLS.md`: recount which protocols are 
 
   It also runs the static checks (pin conflicts, illegal sources, pool over-allocation).
 - `sw/asm/`: sequencer assembler (`weave_asm.py`: labels, `.define`, `.org`, `.word`, `li` pseudo; encodings from the ISA YAML; syntax in its docstring), used by weavec, with unit tests (`pytest sw/asm`).
-- `sw/model/`: **cycle-accurate Python model** of the blocks + sequencer + router. This is the golden reference. Done: sequencer + IMEM (`seq_model.py`) and the protocol kit (`kit_model.py`), held to the RTL every cycle by `test/test_lockstep.py` (random programs on all threads, random kit configs, pin activity, host traffic; CI runs a random seed). To do: line-coder pool, extras pool, router.
+- `sw/model/`: **cycle-accurate Python model** of the blocks + sequencer + router. This is the golden reference. Done: sequencer + IMEM (`seq_model.py`), the protocol kit (`kit_model.py`) and the line-coder pool (`pool_model.py`), held to the RTL every cycle by `test/test_lockstep.py` (random programs on all threads, random kit and pool configs, pin activity, host traffic; CI runs a random seed). To do: extras pool, router.
 - `sw/host/`: host library for the demo board (MicroPython on the RP2350): `load(lane, proto)`, `reconfig(field, val)`, `start/stop/step`, `fifo_put/get`, `sniff(lane)`, debug readback. The same API runs in cocotb for simulation.
 - `protocols/<name>.yaml`: one per protocol in `PROTOCOLS.md`, holding wiring, parameters, program, roles, speeds, oracle and fault profile. Plus a host demo script.
 
