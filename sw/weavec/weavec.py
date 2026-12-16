@@ -416,7 +416,7 @@ def compile_protocol(spec, overrides=None):
             if t is not None and lanes[ln].get("program") and t not in slots:
                 raise WeavecError(f"slots: thread {t} (lane {ln}) has no slot")
 
-    # ---- image: config (no reset) -> reset -> sequencer -> IMEM -> gctl -> run
+    # ---- image: config (no reset) -> reset -> sequencer -> IMEM -> run -> gctl
     P = C.PAGES
     for k in range(C.KITS):
         out.write(C.KIT_PAGES[k], kit_blobs[k])
@@ -444,8 +444,10 @@ def compile_protocol(spec, overrides=None):
         for i, w in enumerate(prog):
             a = a0 + i
             out.write(ia, [a & 0xFF, a >> 8, w & 0xFF, w >> 8])
-    out.write(P["global"] + C.REGS["global"][("gctl", "rw")][0], [gctl])
+    # threads run first, so programs set their idle pin levels (SETP, sh_load)
+    # before gctl turns the outputs on: no bus glitch at start-up
     out.write(seq + R[("halt", "rw")][0], [(~run_mask) & ((1 << C.THREADS) - 1)])
+    out.write(P["global"] + C.REGS["global"][("gctl", "rw")][0], [gctl])
     return out
 
 

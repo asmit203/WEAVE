@@ -1,0 +1,154 @@
+# I2C controller (standard / fast mode), 7-bit addressing, START / repeated START /
+# STOP, ACK / NACK, clock stretching. Bit time = 2 * half + ~112 cycles of
+# instructions (measured): at 60 MHz, half 19 -> 400 kHz, half 244 -> 100 kHz.
+# Tested: half 10 (~455 kHz), 19, 40, 250.
+#
+# How: kit 0 in sequencer-pin mode; the thread drives SCL (lane_out2) and SDA
+# (lane_out3) with SETP onto open-drain pins and reads the bus back through
+# the pin flags (pin2 = SCL, so a target can stretch the clock; pin3 = SDA).
+# The kit timer (restarted per half bit) paces the bus. The bit counter counts
+# every timer tick here and its bdone would push the shift register into the RX
+# FIFO after 64, so each restart also clears it and the timer stops when idle.
+#
+# Host -> TX FIFO, one word per byte: [7:0] byte, [8] START before (repeated
+# START if the bus is busy), [9] STOP after, [10] read (send 0xFF, take the
+# target's bits), [11] NACK the read byte (last byte of a read).
+# RX FIFO, one word per byte: (byte seen on the bus << 1) | ACK bit (0 = ACK):
+# for writes the byte sent and the target's ACK, for reads the target's byte
+# and our ACK / NACK.
+name: i2c
+title: I2C controller
+family: open_drain
+params:
+  half: 19                   # timer cycles per SCL half period (+ instruction time): 400 kHz
+checks:
+  - {expr: "half >= 10", msg: "SCL half period >= 10 cycles"}
+lanes:
+  ctl:
+    config:
+      div: half * 256
+      msb: 1                 # MSB mode: sh_lo reads the raw shift register (LSB mode right-aligns by len)
+    misc: [tmr_on, seq_pins]
+    pins:
+      SCL:    {dir: out, pin: uio2, from: lane_out2, mode: open_drain}
+      SDA:    {dir: out, pin: uio3, from: lane_out3, mode: open_drain}
+      SCL_IN: {dir: in,  pin: uio2, to: lane_in2}
+      SDA_IN: {dir: in,  pin: uio3, to: lane_in3}
+    program: |2
+      .define SCL 4                     ; SETP bit of lane_out2
+      .define SDA 8                     ; SETP bit of lane_out3
+          setp 12, 12, 12               ; release SCL and SDA
+          act tmr_stop, rx_flush
+      next:
+          act tmr_stop                  ; no ticks while idle
+          wait !tx_empty
+          act sh_load_tx                ; command word -> shift register (read with sh_lo)
+          mov r0, sh_lo
+          li r3, 0x100
+          tst r0, r3
+          jf eq, data                   ; no START
+          ; START / repeated START: SDA high, SCL high, SDA low (SCL high), SCL low
+          setp SDA, SDA, SDA
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SCL, SCL, SCL
+          wait pin2                     ; target may stretch
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SDA, SDA, 0              ; START
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SCL, SCL, 0
+      data:
+          ; r0 = {byte, ack bit, 7'b0}: writes release SDA in the ACK slot, reads
+          ; send 0xFF and drive ACK (0) or NACK (1) from command bit 11
+          mov r0, sh_lo
+          li r3, 0x400
+          tst r0, r3
+          jf eq, write                  ; eq: not a read
+          ldi r0, 0xFF
+          shl r0, r0, 8
+          mov r2, sh_lo
+          li r3, 0x800
+          tst r2, r3
+          jf eq, go                     ; eq: ACK
+          ori r0, 0x80                  ; NACK
+          jmp go
+      write:
+          shl r0, r0, 8                 ; byte -> [15:8], flags shifted out
+          ori r0, 0x80                  ; release SDA for the target's ACK
+      go:
+          li r3, 0x8000
+          ldi r2, 0
+          ldi r1, 9                     ; 8 data bits + ACK
+      bit:
+          tst r0, r3
+          jf eq, b0
+          setp SDA, SDA, SDA            ; 1: release
+          jmp b1
+      b0: setp SDA, SDA, 0              ; 0: pull low
+      b1: act tmr_restart
+          clrf tick
+          wait tick                     ; SCL low half (data setup)
+          setp SCL, SCL, SCL
+          wait pin2                     ; clock stretching
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick                     ; SCL high half
+          shl r2, r2, 1
+          jnf pin3, s0
+          ori r2, 1                     ; sample SDA
+      s0: setp SCL, SCL, 0
+          shl r0, r0, 1
+          djnz r1, bit
+          mov rx_push, r2               ; {byte, ack} (+ r3 in the top half)
+          mov r0, sh_lo
+          li r3, 0x200
+          tst r0, r3
+          jnf eq, stop
+          jmp next                      ; no STOP: hold SCL low until the next byte
+      stop:                             ; STOP: SDA low, SCL high, SDA high (SCL high)
+          setp SDA, SDA, 0
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SCL, SCL, SCL
+          wait pin2
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SDA, SDA, SDA            ; STOP
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick                     ; bus free time
+          jmp next
+
+# Bench: wired-AND bus with pull-ups, an I2C target at 0x50 (ACKs its address,
+# stores writes, answers reads from `reply`, stretches SCL 300 cycles before each
+# of its ACK slots); 0x51 is absent (NACK).
+test:
+  device: {model: i2c_target, scl: SCL, sda: SDA, addr: 0x50, reply: [0xC3, 0x5A], stretch: 300}
+  data:          # S = 0x100, P = 0x200, R = 0x400, N = 0x800
+    - 0x1A0      # S, 0x50 write
+    - 0x012
+    - 0x034
+    - 0x2A5      # 0xA5, P
+    - 0x1A1      # S, 0x50 read
+    - 0x400      # read, ACK
+    - 0xE00      # read, NACK, P
+    - 0x1A2      # S, 0x51 write: no target
+    - 0x200      # P (write 0x00 to nobody, then STOP)
+  send: {lane: ctl, word: "d"}
+  receive:
+    lane: ctl
+    word: "w & 0x1FF"
+    expect_list: [0x140, 0x024, 0x068, 0x14A, 0x142, 0x186, 0x0B5, 0x145, 0x001]
+  decode:
+    oracle: i2c
+    scl: SCL
+    sda: SDA
+    expect_list: [[0x50, 0, [0x12, 0x34, 0xA5]], [0x50, 1, [0xC3, 0x5A]], [0x51, 0, [0x00]]]
+  device_expect: [[0x50, 0, [0x12, 0x34, 0xA5]], [0x50, 1, [0xC3, 0x5A]]]

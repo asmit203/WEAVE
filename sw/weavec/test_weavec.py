@@ -18,7 +18,7 @@ PROTOS = sorted((ROOT / "protocols").glob("*.yaml"))
 @pytest.mark.parametrize("path", PROTOS, ids=[p.stem for p in PROTOS])
 def test_protocol_compiles(path):
     c = W.load(path)
-    assert c.image[-1]["addr"] == C.PAGES["seq"] and c.image[-1]["op"] == "write"   # halt release last
+    assert c.image[-2]["addr"] == C.PAGES["seq"] and c.image[-1]["addr"] == C.PAGES["global"] + 3  # run, then gctl
     assert sum(s["op"] == "reset" for s in c.image) == 1
     W.to_c_header(c)
     W.to_json(c)
@@ -44,7 +44,7 @@ def test_uart_image_contents():
     r = C.unpack("router", c.blobs["router"])
     assert r["osel"][0] == 2 and r["omode"][0] == 1             # uo0 <- kit 0 lane_out2, push-pull
     assert r["isel"][4] == 0                                      # kit 1 lane_in0 <- ui0
-    halt = c.image[-1]["data"][0]
+    halt = c.image[-2]["data"][0]
     assert halt == 0x3C                                           # threads 0, 1 run
 
 
