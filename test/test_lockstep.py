@@ -300,6 +300,7 @@ class Lockstep:
             up, tm = self.dut.user_project, self.tm
             tm.rst_s, tm.r_top = to_int(up.rst_s.value)[0], to_int(up.r_top.value)[0]
             tm.pb_hold, tm.pb_q = to_int(up.pb_hold.value)[0], to_int(up.pb_q.value)[0]
+            tm.rsel, tm.pbb = to_int(up.rsel.value)[0], to_int(up.pbb.value)[0]   # readback select: no reset
         if self.xm:
             self.xm.cfg = to_int(self.xh.cfg.value)[0]
             self.rm.cfg = to_int(self.dut.user_project.rcfg.value)[0]
