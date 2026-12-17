@@ -39,6 +39,7 @@ lanes:
       next:
           wait !tx_empty
           clrf bdone
+      fault_fire:
           act tmr_restart
           wait bdone
           jmp next
@@ -73,3 +74,25 @@ test:
   send: {lane: data, word: "(d & ((1 << bits) - 1)) << (32 - bits if msb else 0)"}
   decode: {oracle: spi, cs: CS, sck: SCK, mosi: MOSI, half_period: half, mode: mode, bits: bits, msb: msb, cs_setup: 1, cs_hold: 1, check_mosi_setup: true}
   receive: {lane: capture, word: "w & ((1 << bits) - 1)", expect: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)"}
+fault_profiles:
+  - name: mosi_bit_flip
+    type: flip
+    lane: data
+    pos: 2
+    params: {half: 24}
+    test: &single_word
+      data: [0x55]
+      sigrok: []
+    expect:
+      decode: {expect_list: [0x15]}
+      device_expect: [0x15]
+  - name: mosi_sample_glitch
+    type: glitch
+    lane: data
+    pos: 4
+    mag: half
+    params: {half: 24}
+    test: *single_word
+    expect:
+      decode: {expect_list: [0x75]}
+      device_expect: [0x75]

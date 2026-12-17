@@ -67,6 +67,20 @@ def compile_mod(fn):
     return W.compile_protocol(s)
 
 
+def test_fault_line_uses_reachable_output_for_spi_mosi():
+    path = ROOT / "protocols" / "spi.yaml"
+    plain = W.load(path)
+    faulted = W.load(path, fault="mosi_bit_flip")
+    control = W.load(path, fault="mosi_bit_flip", control=True)
+    assert faulted.pins == control.pins
+    assert faulted.blobs["router"] == control.blobs["router"]
+    index = plain.pins["MOSI"]["index"]
+    assert C.unpack("router", plain.blobs["router"])["osel"][index] == 1
+    assert C.unpack("router", faulted.blobs["router"])["osel"][index] == 2
+    tx = C.unpack("kit", faulted.blobs["kit"][0])
+    assert C.KIT_CAND_RTL[(3 * 12 + tx["route_a"][12]) % 16] == "p_line"
+
+
 def test_uart_image_contents():
     c = W.compile_protocol(uart())
     tx, rx = c.lanes["tx"], c.lanes["rx"]

@@ -48,6 +48,9 @@ pool line in the corresponding output mux. `seq_pins` selects SETP directly, so
 those lanes can exercise timer faults. For a `seq_pins` lane that explicitly
 shifts via instructions, set `manual_shift: true` and leave the pulse codec free.
 The compiler uses its RX valid output to suppress the automatic pool-paced shift.
+`lane_out1` cannot select the pool line. For a fault campaign, the compiler can
+move its source to a free `lane_out2` or `lane_out3` while keeping the external
+pad. A sequencer that controls OE must use the new lane output's OE bit.
 
 Optional `params` supplies profile defaults that `-D` can override. Optional
 `test` adjusts the fixture in both runs. `expect` applies only to the faulted
@@ -107,3 +110,25 @@ the received payload. The host reads those status words over SPI.
 | ARINC 429 | `null_kick` | `shorten` | Rejects a bit cell shortened in its NULL half | Independent ARINC 429 pin decoder |
 | S/PDIF | `parity_stretch` | `stretch` | Rejects a subframe with odd parity | S/PDIF pin decoder |
 | S/PDIF | `bmc_glitch` | `glitch` | Rejects a payload bit with a missing BMC boundary | S/PDIF pin decoder |
+| `spi` | `mosi_bit_flip` | `flip` | MOSI byte changes from `0x55` to `0x15`. | SPI pin oracle and bench target |
+| `spi` | `mosi_sample_glitch` | `glitch` | MOSI byte changes from `0x55` to `0x75`. | SPI pin oracle and bench target |
+| `spi_flash_read` | `address_msb_flip` | `flip` | Flash observes address `0x923456` in place of `0x123456`. | Bench flash target |
+| `spi_flash_read` | `address_low_byte_glitch` | `glitch` | Flash observes address `0x1234D6` in place of `0x123456`. | Bench flash target |
+| `i2s` | `left_sign_flip` | `flip` | Left sample becomes `0x80000000`, right stays at zero. | I²S pin oracle and bench receiver |
+| `i2s` | `right_sample_glitch` | `glitch` | Right sample becomes `0x20000000`, left stays at zero. | I²S pin oracle and bench receiver |
+| `jtag` | `tck_low_stretch` | `stretch` | TCK low interval falls outside the configured timing. | TAP pin oracle |
+| `jtag` | `tck_high_restart` | `shorten` | Restart from phase zero lengthens a TCK high interval. | TAP pin oracle |
+| `swd` | `turnaround_stretch` | `stretch` | The DPIDR request-to-turnaround clock interval exceeds the configured timing. | SW-DP pin oracle |
+| `swd` | `read_parity_clock_restart` | `shorten` | Restart from phase zero lengthens the clock interval into the DPIDR read parity sample. | SW-DP pin oracle |
+| `onewire` | `invert_reset` | `flip` | The bus has no complete reset pulse in the reset and presence window. | DS18B20 pin oracle |
+| `onewire` | `command_drop` | `drop` | Presence completes, the target sees no command, and the controller reads eight `0xFF` bytes. | Sigrok, DS18B20 bench target and WEAVE RX |
+| `ws2812` | `high_pulse_stretch` | `stretch` | The first LED high pulse falls outside both symbol timing windows. | WS2812B pin oracle |
+| `ws2812` | `pixel_drop` | `drop` | The receiver latches no pixel in place of `0x000000`. | WS2812B pin oracle |
+| `nec_ir` | `missing_leader` | `drop` | The receiver cannot acquire the NEC leader. | NEC envelope oracle |
+| `nec_ir` | `split_data_mark` | `glitch` | The first data mark after the leader has an invalid width. | NEC envelope oracle |
+
+`spi_target` has no L4 profiles. In `src/kit.v`, synchronous target mode drives
+MISO from `sbit` and clocks the shifter from external `target_sample`. The pool
+line and timer hold/kick signals cannot affect the transfer. In synchronous
+controller mode, `baud_en` and `baud_restart` also bypass `p_hold` and `p_kick`,
+so the controller profiles use data line faults.

@@ -1427,6 +1427,29 @@ def factory_swd_oracle(cap, params, clock, bus, **opts):
 ORACLES["factory_swd"] = factory_swd_oracle
 
 
+def swd_read_timing_oracle(cap, params, clock, bus, **opts):
+    """Locate the first SW-DP read and check timing into turnaround and parity."""
+    edges = [i for i in range(1, len(cap[clock])) if cap[clock][i] > cap[clock][i - 1]]
+    bits = [cap[bus][i] for i in edges]
+    entry = SwdEntry()
+    cursor = 0
+    while cursor < len(bits) and entry.phase != "ready":
+        entry.sample(bits[cursor])
+        cursor += 1
+    while cursor < len(bits) and not bits[cursor]:
+        cursor += 1
+    assert len(bits) >= cursor + 45, "incomplete SW-DP read"
+    assert swd_header(bits[cursor:cursor + 8]) == (0, 0), "expected DPIDR request"
+    assert lsb_value(bits[cursor + 9:cursor + 12]) == 1, "DPIDR read needs ACK OK"
+    for offset, phase in ((8, "turnaround"), (44, "read parity")):
+        period = edges[cursor + offset] - edges[cursor + offset - 1]
+        assert abs(period - 2 * params["half"]) <= 3, f"SWCLK gap at {phase}"
+    return factory_swd_oracle(cap, params, clock, bus, **opts)
+
+
+ORACLES["swd_read_timing"] = swd_read_timing_oracle
+
+
 def factory_swd_device(spec, params, data, evaluate):
     return SwdTarget(spec)
 
@@ -2007,6 +2030,15 @@ class OneWireTarget:
 
 def factory_onewire_device(spec, params, data, evaluate):
     return OneWireTarget(spec["sig"], spec["serial"], spec.get("overdrive", False))
+
+
+def onewire_presence_oracle(cap, params):
+    import spec_oracles
+
+    return spec_oracles.onewire_presence(cap, params)
+
+
+ORACLES["onewire_presence"] = onewire_presence_oracle
 # END factory hooks: onewire
 
 
@@ -2063,6 +2095,15 @@ def factory_ws2812_oracle(cap, params, pin):
 
 ORACLES["factory_ws2812"] = factory_ws2812_oracle
 # END factory hooks: ws2812
+
+
+def nec_acquisition_oracle(cap, params):
+    import spec_oracles
+
+    return spec_oracles.nec_acquisition(cap, params)
+
+
+ORACLES["nec_acquisition"] = nec_acquisition_oracle
 
 
 # BEGIN factory hooks: sent
