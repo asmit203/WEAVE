@@ -182,3 +182,22 @@ lockstep (3/3) and the family RTL runs. They still need a re-harden and gate-lev
 - **IrDA SIR RX.** Decoding 3/16 pulses back into bits needs a pulse-to-bit timer the
   kit does not have. Only TX is covered.
 - **ISO 7816-3 T=0** (row 7). Not started: error signal, retransmit, card clock.
+
+
+### Pulse-time family gaps
+
+- **1-Wire.** The controller covers standard-speed Read ROM with a single
+  target. The separate overdrive profile starts with the device already in
+  overdrive. Overdrive entry from standard speed and an exact 8 us slot
+  remain open. CRC-8 is checked in the host bench.
+- **WS2812 / SK6812.** The transmitter latches after every FIFO word. A
+  cascaded chain needs a continuous multiword burst before the reset gap.
+  A 5 V strip may require a level shifter in the physical fixture.
+- **NEC IR.** The output is an active-high envelope and the input expects
+  a demodulated envelope. The 38 kHz carrier and optical fixture remain
+  open. Receiver timing uses edge flags and a restarted timer, so it
+  avoids the IrDA missing-symbol problem described in B10.
+- **SENT.** The Fast Channel sensor profile exercises six data nibbles and
+  host-generated CRC. Receiver, pause pulse and slow-channel messages
+  remain open. Pulse-codec RX supplies one classified bit to the shifter.
+  A SENT receiver can instead measure falling-edge intervals in microcode.

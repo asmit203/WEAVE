@@ -142,6 +142,22 @@ Gaps: IrDA RX (decoding pulses back into bits needs a pulse-to-bit timer the kit
 | 55 | Morse (CW keyer + auto-speed decoder) | F C | PC F, auto-baud | 1 | – | 5-40 WPM | sigrok `morse` |
 | 56 | Kansas City Standard (cassette FSK) | F C | T PC SR F | 1-2 | RC filter | 300 / 1200 bps | own model |
 
+### Pulse-time family status
+
+Evidence below is from the local generic protocol bench. The catalogue count
+requires L2 in CI. Gate-level and physical fixtures are pending.
+
+| # | YAML and role | L1 | L2 | Trace | Coverage |
+|---|---|---|---|---|---|
+| 36 | `onewire`, controller | Pass | Pass | Pass | Standard-speed reset, presence and Read ROM, with 65 and 75 us nominal slots. The pulled-up target returns a Dallas/Maxim CRC-8 ROM. Sigrok `onewire_link` and `onewire_network` check the bus, and the host receives the eight ROM bytes. |
+| 36 (overdrive) | `onewire_overdrive`, controller | Pass | Pass | Pass | Preconfigured DS2431 target, 8.33 and 8.75 us nominal slots. Sigrok decodes the reset, presence and ROM, and the host receives the CRC-bearing ROM. |
+| 42 | `ws2812`, transmitter | Pass | Pass | Pending | 800 kbps, one latched word per update. Tested GRB with 50 and 280 us reset and GRBW with 80 us reset. The timing model checks all bits and sigrok `rgb_led_ws281x` checks the RGB fields. |
+| 45 | `nec_ir`, envelope TX and demodulated RX | Pass at reduced clock | Pending | Pending | NEC address and command with inverse bytes, trailing mark and repeat. The RX sequencer checks both mark and space widths with a kit timer. Sigrok `ir_nec` checks the envelope. |
+| 50 | `sent`, sensor transmitter | Pass | Pass | Pending | SAE J2716 Fast Channel, 56-tick sync, status and six data nibbles, without a pause pulse. Tested recommended CRC-4 at 3.0 us and legacy at 3.6 us. The host packs the CRC and the independent pin decoder recomputes it. |
+
+Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.com/media/en/technical-documentation/data-sheets/ds18b20.pdf), [DS2431 Rev. 16](https://www.analog.com/media/en/technical-documentation/data-sheets/DS2431.pdf), [WS2812B-V5/W](https://www.world-semi.com/web/userfiles/productfile/WS2812B_V5WDatasheet_V6.1_EN.pdf), [SK6812](https://cdn-shop.adafruit.com/product-files/1138/SK6812%20LED%20datasheet%20.pdf), [NEC timing, Microchip AN2933](https://ww1.microchip.com/downloads/en/Appnotes/AN2933-DC-Motor-Control-with-Touch-Interface-and-IR00002933A.pdf), [SAE J2716 APR2016](https://dokumen.pub/sent-single-edge-nibble-transmission-for-automotive-applications-j2716-2016-04.html).
+
+
 ## 5. Line-coded / framed
 
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
