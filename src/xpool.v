@@ -54,9 +54,9 @@ module weave_xpool #(
   // from_kits bits: [0] routed line [1] tick [2] bit [3] valid [4..7] action strobes
   wire tk0, tk1;
   blk_baud u_t0 (.clk(clk), .rst_n(rst_n), .en(1'b1), .restart(s_t0[7] | s_t0[0]),
-                 .cfg_div(div0), .cfg_phase({ph0, 8'd0}), .tick(tk0));
+                 .cfg_scale4(1'b0), .cfg_div(div0), .cfg_phase({ph0, 8'd0}), .tick(tk0));
   blk_baud u_t1 (.clk(clk), .rst_n(rst_n), .en(1'b1), .restart(s_t1[7] | s_t1[0]),
-                 .cfg_div(div1), .cfg_phase({ph1, 8'd0}), .tick(tk1));
+                 .cfg_scale4(1'b0), .cfg_div(div1), .cfg_phase({ph1, 8'd0}), .tick(tk1));
 
   wire [7:0]  so0, so1;
   wire [31:0] rw0, rw1;

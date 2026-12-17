@@ -1,0 +1,44 @@
+# TBS Crossfire / ExpressLRS serial protocol (CRSF): 420 kbaud 8N1, frames
+# [address][length][type][payload][CRC-8/DVB-S2 over type + payload]. Tested:
+# RC channels (0x16, 16 x 11 bits), link statistics (0x14), battery (0x08).
+# 420 kbaud is 142.857 clocks per bit: the fractional timer divides by 36571/256.
+name: crsf
+title: CRSF (Crossfire / ExpressLRS)
+extends: uart
+family: async
+roles: [transmitter, receiver]
+speeds: ["420 kbaud"]
+oracle: own model (frames.decode_crsf) + sigrok uart
+params:
+  period: 143                # nearest whole clock count, for the RX phase and checks
+  div: 36571                 # 60 MHz / 420 kbaud * 256
+lanes:
+  tx:
+    config: {div: div}
+    pins:
+      CRSF_TX: {dir: out, pin: uo0, from: lane_out2}
+  rx:
+    config: {div: div}
+    pins:
+      CRSF_RX: {dir: in, pin: ui0, to: lane_in0}
+test:
+  loopback: {CRSF_TX: CRSF_RX}
+  loopback_idle_high: true
+  loopback_jitter: 8
+  loopback_idle: "(data_bits + 4) * period"
+  timeout_cycles: 2000000
+  drain_cycles: "8 * period"
+  frames:
+    kind: crsf
+    list:
+      - {rc: [992, 992, 172, 992, 1811, 191, 992, 992, 172, 1811, 992, 992, 992, 992, 992, 992]}
+      - {type: 0x14, payload: [0xB4, 0xB0, 100, 10, 0, 4, 3, 0xA6, 98, 8]}   # link statistics
+      - {type: 0x08, payload: [0x00, 0xA8, 0x00, 0x2A, 0x00, 0x05, 0xDC, 87]}  # battery 16.8 V
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: CRSF_TX, check: crsf}
+  receive: {lane: rx, codec: uart}
+  sigrok:
+    - pins: [CRSF_TX]
+      stack: "uart:rx=0:baudrate={baud}"
+      ann: "uart=rx-data"
+      expect: line

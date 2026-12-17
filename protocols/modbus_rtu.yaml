@@ -1,0 +1,80 @@
+# Modbus RTU (Modbus over Serial Line V1.02): 19.2 kbaud 8E1 on RS-485 with a
+# driver-enable pin. Frames are separated by >= 3.5 character times of silence
+# and end in CRC-16 (low byte first). The TX thread asks a third kit, which owns
+# DE in sequencer-pin mode, to raise DE before the first start bit (signal 0,
+# acknowledged on signal 2) and drops it (signal 1) once the TX FIFO is empty
+# after a stop bit. The host computes the CRC; the decoder checks it.
+name: modbus_rtu
+title: Modbus RTU
+extends: uart
+family: async
+roles: [client (request), server receive path]
+speeds: ["19.2 kbaud"]
+oracle: sigrok modbus + own model (frames.decode_modbus, DE timing)
+params:
+  period: 3125               # 60 MHz / 19200
+  parity: 1                  # even (the Modbus default)
+lanes:
+  tx:
+    pins:
+      TXD: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop                ; no shifting while idle
+          li r0, 0xFFFF
+          li r1, 0xFFFF
+          mov sh_load, r0             ; line idles high
+      next:
+          wait !tx_empty              ; a frame is queued
+          sig 0                       ; DE on ...
+          wait sig2                   ; ... and confirmed (wait clears the signal)
+      char:
+          act tmr_restart, bc_clear, sh_load_tx
+          clrf bdone
+          wait bdone
+          act tmr_stop
+          jnf tx_empty, char          ; more characters: keep DE on
+          sig 1                       ; FIFO empty after the stop bit: DE off
+          jmp next
+  rx:
+    pins:
+      RXD: {dir: in, pin: ui0, to: lane_in0}
+  de:
+    misc: [seq_pins]
+    pins:
+      DE: {dir: out, pin: uo1, from: lane_out0}
+    program: |2
+          setp 1, 1, 0                ; driver off
+      off:
+          wait sig0
+          setp 1, 1, 1                ; driver on
+          sig 2
+          wait sig1
+          setp 1, 1, 0
+          jmp off
+test:
+  loopback: {TXD: RXD}
+  loopback_idle_high: true
+  loopback_jitter: 8
+  loopback_idle: "(data_bits + 4) * period"
+  timeout_cycles: 6000000
+  drain_cycles: "8 * period"
+  frames:
+    kind: modbus
+    list:
+      - {addr: 0x11, fn: 0x03, data: [0x00, 0x6B, 0x00, 0x03]}         # read holding registers
+      - {addr: 0x11, fn: 0x06, data: [0x00, 0x01, 0x00, 0x03]}         # write single register
+      - {addr: 0x01, fn: 0x10, data: [0x00, 0x01, 0x00, 0x02, 0x04, 0x00, 0x0A, 0x01, 0x02]}  # write multiple
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: TXD, check: modbus, de: DE}
+  receive: {lane: rx, codec: uart}
+  sigrok:
+    - pins: [TXD]
+      stack: "uart:rx=0:baudrate={baud}:parity=even,modbus:scchannel=TX:cschannel=RX"
+      ann: modbus
+      expect: ["Slave ID: 17", "Function 3: Read Holding Registers", "Start at address 0x6B / 30108",
+               "Read 3 units of data", "CRC correct",
+               "Slave ID: 17", "Function 6: Write Single Register", "Address 0x1 / 30001",
+               "Register Value 0x3 / 3", "CRC correct",
+               "Slave ID: 1", "Function 16: Write Multiple Registers", "Start at address 0x1 / 30002",
+               "Write 2 Registers", "Byte count: 4", "Value 0x0", "Value 0xA", "Value 0x1", "Value 0x2",
+               "CRC correct"]

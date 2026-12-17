@@ -4,7 +4,7 @@
 `ifndef WEAVE_CFG_MACROS
 `define WEAVE_CFG_MACROS
 // kit source-mux candidates, cand[15] first
-`define CF_KIT_CAND {x_in[7], x_in[6], x_in[5], x_in[4], p_line, tick0, lane_in[3], lane_in[2], lane_in[1], lane_in[0], p_rxv, sout[0], rxb, sbit, sout[0], p_line}
+`define CF_KIT_CAND {x_in[7], x_in[6], x_in[5], x_in[4], p_line, timer_out, lane_in[3], lane_in[2], lane_in[1], lane_in[0], p_rxv, sout[0], rxb, sbit, sout[0], p_line}
 `endif
 
 // host address pages (address[15:8]); kit k is at CF_PAGE_KIT + k
@@ -29,6 +29,15 @@ localparam CF_KIT_BPS_LSB = 51;  localparam CF_KIT_BPS_W = 2;
 localparam CF_KIT_MSB_LSB = 53;  localparam CF_KIT_MSB_W = 1;
 localparam CF_KIT_LEN_LSB = 54;  localparam CF_KIT_LEN_W = 6;
 localparam CF_KIT_RXDIR_LSB = 60;  localparam CF_KIT_RXDIR_W = 1;
+localparam CF_KIT_CLOCKED_SHIFT_LSB = 61;  localparam CF_KIT_CLOCKED_SHIFT_W = 1;
+localparam CF_KIT_SYNC_MODE_LSB = 62;  localparam CF_KIT_SYNC_MODE_W = 2;
+localparam CF_KIT_SYNC_PEER_LSB = 64;  localparam CF_KIT_SYNC_PEER_W = 2;
+localparam CF_KIT_SYNC_PHASE_LSB = 66;  localparam CF_KIT_SYNC_PHASE_W = 1;
+localparam CF_KIT_SYNC_POLARITY_LSB = 67;  localparam CF_KIT_SYNC_POLARITY_W = 1;
+localparam CF_KIT_SYNC_DELAY_LSB = 68;  localparam CF_KIT_SYNC_DELAY_W = 4;
+localparam CF_KIT_MANUAL_RX_COMMIT_LSB = 72;  localparam CF_KIT_MANUAL_RX_COMMIT_W = 1;
+localparam CF_KIT_SYNC_SEQ_OE_LSB = 73;  localparam CF_KIT_SYNC_SEQ_OE_W = 1;
+localparam CF_KIT_TIMER_SCALE4_LSB = 74;  localparam CF_KIT_TIMER_SCALE4_W = 1;
 localparam CF_KIT_ROUTE_A_LSB = 81;  localparam CF_KIT_ROUTE_A_W = 48;
 localparam CF_KIT_ROUTE_A_N = 16;  localparam CF_KIT_ROUTE_A_EW = 3;
 localparam CF_KIT_MISC_LSB = 129;  localparam CF_KIT_MISC_W = 8;

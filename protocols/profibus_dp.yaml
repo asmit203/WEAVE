@@ -1,0 +1,41 @@
+# PROFIBUS DP data link (FDL) telegrams, IEC 61158 type 3: 500 kbaud 8E1 on
+# RS-485 with a driver-enable pin. Start delimiters SD1 0x10, SD2 0x68 LE LEr 0x68,
+# SD3 0xA2, SD4 0xDC (token) and the short acknowledgement SC 0xE5; FCS is the
+# byte sum of DA..DU; ED 0x16; each telegram follows >= 33 bit times of idle
+# (SYN). DE handling is the Modbus RTU arrangement.
+name: profibus_dp
+title: PROFIBUS DP (FDL telegrams)
+extends: modbus_rtu
+family: async
+roles: [master (requests, token), receive path]
+speeds: ["500 kbaud"]
+oracle: own model (frames.decode_profibus, DE timing) + sigrok uart
+params:
+  period: 120                # 60 MHz / 500000
+lanes:
+  tx:
+    pins:
+      TXD: {dir: out, pin: uo0, from: lane_out2}
+test:
+  loopback: {TXD: RXD}
+  loopback_idle_high: true
+  loopback_jitter: 8
+  loopback_idle: "(data_bits + 4) * period"
+  timeout_cycles: 2000000
+  drain_cycles: "20 * period"
+  frames:
+    kind: profibus
+    list:
+      - {sd: 1, da: 0x02, sa: 0x01, fc: 0x49}                 # FDL status request
+      - {sd: "sc"}
+      - {sd: 2, da: 0x82, sa: 0x81, fc: 0x6D, data: [0x3E, 0x3C, 0x00, 0x05, 0x02]}  # SAP 62 -> 60
+      - {sd: 3, da: 0x05, sa: 0x01, fc: 0x7D, data: [1, 2, 3, 4, 5, 6, 7, 8]}
+      - {sd: 4, da: 0x02, sa: 0x01}                           # token pass
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: TXD, check: profibus, de: DE}
+  receive: {lane: rx, codec: uart}
+  sigrok:
+    - pins: [TXD]
+      stack: "uart:rx=0:baudrate={baud}:parity=even"
+      ann: "uart=rx-data"
+      expect: line

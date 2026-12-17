@@ -1,0 +1,36 @@
+# SPI target. The core synchronizes external SCK, CS and MOSI. MISO is driven
+# only when selected. Prequeue replies in the TX FIFO and drain the RX FIFO.
+name: spi_target
+title: SPI target
+family: sync
+params:
+  mode: 0
+  bits: 8
+  msb: 1
+  half: 6                   # external half-period in core clocks, 5 MHz at 60 MHz
+  phase_ps: 4000            # external edge offset in the RTL bench
+checks:
+  - {expr: "(mode >= 0) & (mode < 4)", msg: "SPI mode must be 0-3"}
+  - {expr: "(bits >= 4) & (bits <= 32)", msg: "SPI word width must be 4-32"}
+  - {expr: "(msb == 0) | (msb == 1)", msg: "SPI bit order must be 0 or 1"}
+  - {expr: "half >= 6", msg: "external SCK half-period must leave margin for the synchronized I/O pipeline"}
+  - {expr: "(phase_ps > 0) & (phase_ps < 16666)", msg: "external edge offset must be inside the core period"}
+lanes:
+  target:
+    config:
+      sync_mode: 3
+      sync_phase: mode & 1
+      sync_polarity: mode >> 1
+      bcn: bits
+      len: bits
+      msb: msb
+    pins:
+      SCK:  {dir: in, pin: uio3, to: lane_in0}
+      CS:   {dir: in, pin: uio0, to: lane_in1}
+      MOSI: {dir: in, pin: uio1, to: lane_in2}
+      MISO: {dir: out, pin: uio2, from: lane_out1}
+test:
+  data: ["0x55A300FF & ((1 << bits) - 1)", "0x0F80013C & ((1 << bits) - 1)"]
+  send: {lane: target, word: "d << (32 - bits if msb else 0)"}
+  master: {cs: CS, sck: SCK, mosi: MOSI, miso: MISO, mode: mode, bits: bits, msb: msb, half: half, extra: true, word: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)"}
+  receive: {lane: target, word: "w & ((1 << bits) - 1)", expect: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)"}

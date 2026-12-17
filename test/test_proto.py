@@ -5,9 +5,12 @@
 #   loopback: {OUT_SIG: IN_SIG}     bench wires an output pin to an input pin
 #   loopback_jitter: 8              random per-frame loopback delay 0..7 cycles (default 8)
 #   loopback_idle: expr             cycles at one level before the delay is redrawn (default 32)
+#   loopback_idle_high: true       hold loopback inputs high through setup, then connect
+#   loopback_idle_level: 0          same, for a line that idles low (inverted UART)
 #   timeout_cycles / drain_cycles   wait for all RX words (default 2M) / then idle (2000)
-#   data: [...]                     values d to send
+#   data: [...]                     values d (or parameter expressions) to send
 #   send:    {lane, word: expr(d)}  host pushes each 32-bit word into the lane's TX FIFO
+#            use codec: uart in place of word/valid for the UART host FIFO format
 #   device:  {model: spi_target, cs, sck, mosi, miso, reply: expr(d)}  bench device, or
 #            {model: i2c_target, scl, sda, addr, reply: [...]} (also resolves the OD bus)
 #   device_expect: [...]            what the device must have received (default: data)
@@ -23,7 +26,8 @@ import random
 import sys
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, RisingEdge, Timer
+from cocotb.utils import get_sim_time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test import C, Pins, rd, rd1, start, wr  # noqa: E402,F401
@@ -39,7 +43,7 @@ KIT_TXSTAGE = C.REGS["kit"][("tx_stage", "w")][0]
 KIT_RXWORD = C.REGS["kit"][("rx_word", "r")][0]
 KIT_RXPOP = C.REGS["kit"][("rx_pop", "w")][0]
 SB = C.REG_BITS["kit_status"]
-TXF_FULL, RXF_EMPTY = 1 << SB["txf_full"], 1 << SB["rxf_empty"]
+TXF_FULL, RXF_EMPTY, TXF_EMPTY = 1 << SB["txf_full"], 1 << SB["rxf_empty"], 1 << SB["txf_empty"]
 
 
 def chip_level(dut, p):
@@ -68,11 +72,14 @@ def drive_sig(pins, p, v):
 async def run_device(dut, pins, sigs, dev):
     """Clock a bench.py device: chip output levels in, pin drives out, every clock."""
     outs = [s for s, p in sigs.items() if p["dir"] == "out"]
+    observe_oe = getattr(dev, "oe_signals", ())
     for s, v in dev.initial().items():
         drive_sig(pins, sigs[s], v)
     while True:
         await RisingEdge(dut.clk)
-        for s, v in dev.step({s: chip_level(dut, sigs[s]) for s in outs}).items():
+        levels = {s: chip_level(dut, sigs[s]) for s in outs}
+        levels.update({f"{s}.oe": int(dut.uio_oe.value[sigs[s]["index"] - 6]) for s in observe_oe})
+        for s, v in dev.step(levels).items():
             drive_sig(pins, sigs[s], v)
 
 
@@ -116,17 +123,20 @@ async def test_proto(dut):
     await run_proto(dut)
 
 
-async def run_proto(dut):
-    name = os.environ.get("PROTO", "uart")
-    ov = {}
-    for d in os.environ.get("PROTO_D", "").split():           # "period=48 lat=12"
-        k, _, v = d.partition("=")
-        ov[k] = int(v, 0)
-    comp = weavec.load(ROOT / "protocols" / f"{name}.yaml", ov)
+async def run_proto(dut, name=None, overrides=None):
+    if name is None:
+        name = os.environ.get("PROTO", "uart")
+    if overrides is None:
+        overrides = {}
+        for d in os.environ.get("PROTO_D", "").split():       # "period=48 lat=12"
+            k, _, v = d.partition("=")
+            overrides[k] = int(v, 0)
+    comp = weavec.load(ROOT / "protocols" / f"{name}.yaml", overrides)
     t = comp.spec.get("test") or {}
     params, sigs, lanes = comp.params, comp.pins, comp.lanes
     dut._log.info(f"protocol {name}: " + "; ".join(comp.report))
-    pins = await start(dut)
+    core_ps = 16_666 if t.get("master") else 16_000
+    pins = await start(dut, period_ps=core_ps)
 
     # Loopback with a random delay of 0..jitter-1 cycles, redrawn only after the line
     # has been at one level for `loopback_idle` cycles (expression of params; set it
@@ -137,22 +147,28 @@ async def run_proto(dut):
     assert idle >= jit, "test.loopback_idle must be >= loopback_jitter"
     rng = random.Random(int(os.environ.get("SEED", "1")))
     redraws = collections.Counter()
-    for o, i in (t.get("loopback") or {}).items():
-        po, pi = sigs[o], sigs[i]
+    loopbacks = [(sigs[o], sigs[i], o) for o, i in (t.get("loopback") or {}).items()]
+    idle_high = t.get("loopback_idle_high", False) or "loopback_idle_level" in t
+    idle_level = int(t.get("loopback_idle_level", 1))   # wire level at idle (0: inverted line)
 
-        async def wire(po=po, pi=pi, o=o):
-            hist = collections.deque([1] * jit, maxlen=jit)
-            d, run = 0, idle
-            while True:
-                await RisingEdge(dut.clk)
-                v = pin_value(dut, po)
-                run = run + 1 if v == hist[-1] else 1
-                hist.append(v)
-                if run == idle:                       # once per idle stretch
-                    d = rng.randrange(jit)
-                    redraws[o] += 1
-                drive_in(pins, pi, hist[-1 - d])
-        cocotb.start_soon(wire())
+    async def wire(po, pi, o):
+        hist = collections.deque([idle_level] * jit, maxlen=jit)
+        d, run = rng.randrange(jit) if idle_high else 0, idle
+        while True:
+            await RisingEdge(dut.clk)
+            v = pin_value(dut, po)
+            run = run + 1 if v == hist[-1] else 1
+            hist.append(v)
+            if run == idle:                       # once per idle stretch
+                d = rng.randrange(jit)
+                redraws[o] += 1
+            drive_in(pins, pi, hist[-1 - d])
+
+    for po, pi, o in loopbacks:
+        if idle_high:
+            drive_in(pins, pi, idle_level)
+        else:
+            cocotb.start_soon(wire(po, pi, o))
 
     samples = {}
     for sig, p in sigs.items():
@@ -165,7 +181,12 @@ async def run_proto(dut):
             for sig, buf in samples.items():
                 buf.append(pin_value(dut, sigs[sig]))
 
-    data = t.get("data") or []
+    vec = bench.Vectors(t, params, weavec.evaluate)
+    data = vec.tx
+    master = bench.SpiMaster(t["master"], params, data, weavec.evaluate) if t.get("master") else None
+    if master:
+        for name, level in master.levels(1, 0, 0).items():
+            drive_sig(pins, sigs[name], level)
     dev = t.get("device")
     if dev:
         device = bench.make_device(dev, params, data, weavec.evaluate)
@@ -174,8 +195,19 @@ async def run_proto(dut):
     await load_image(pins, comp.image)
     cocotb.start_soon(cap())
     await ClockCycles(dut.clk, 100)
+    if idle_high:
+        for po, pi, o in loopbacks:
+            assert pin_value(dut, po) == idle_level, f"loopback output {o} did not reach its idle level"
+            cocotb.start_soon(wire(po, pi, o))
 
     snd, rcv = t.get("send"), t.get("receive")
+
+    def rx_expect():
+        if rcv.get("expect_list"):
+            return rcv["expect_list"]
+        if "expect" in rcv:
+            return [weavec.evaluate(rcv["expect"], {**params, "d": d}, "test.receive.expect") for d in vec.line]
+        return list(vec.line)
     got_rx, n_invalid = [], 0
 
     async def pop_rx(lane):
@@ -185,30 +217,68 @@ async def run_proto(dut):
             b = await rd(pins, page + KIT_RXWORD, 4)
             w = b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24
             await wr(pins, page + KIT_RXPOP, 0)
-            if "valid" in rcv and not weavec.evaluate(rcv["valid"], {**params, "w": w}, "test.receive.valid"):
+            value = bench.rx_fifo_data(rcv, params, w, weavec.evaluate)
+            if value is None:
                 n_invalid += 1                    # e.g. framing error: counted, not compared
                 dut._log.info(f"receive {rcv['lane']}: invalid word {w:#x}")
                 continue
-            got_rx.append(weavec.evaluate(rcv["word"], {**params, "w": w}, "test.receive.word"))
+            got_rx.append(value)
 
     if snd:
         page = C.KIT_PAGES[lanes[snd["lane"]]["kit"]]
-        for d in data:
-            w = weavec.evaluate(snd["word"], {**params, "d": d}, "test.send.word")
+        for index, d in enumerate(data):
+            if isinstance(d, bench.Idle):                 # silent interval: drain, then wait
+                while not (await rd1(pins, page + KIT_STATUS)) & TXF_EMPTY:
+                    if rcv:
+                        await pop_rx(rcv["lane"])
+                # Keep popping RX during the gap: replies arrive in it, and the RX
+                # FIFO is only two words deep.
+                end = get_sim_time("ps") + bench.idle_cycles(d, params) * core_ps
+                while (left := int(end - get_sim_time("ps")) // core_ps) > 0:
+                    await ClockCycles(dut.clk, min(left, 500))
+                    if rcv:
+                        await pop_rx(rcv["lane"])
+                continue
+            w = bench.tx_fifo_word(snd, params, d, weavec.evaluate)
             while (await rd1(pins, page + KIT_STATUS)) & TXF_FULL:
                 if rcv:
                     await pop_rx(rcv["lane"])      # the 2-deep RX FIFO must not overflow
             await wr(pins, page + KIT_TXSTAGE, [(w >> 8) & 0xFF, (w >> 16) & 0xFF, (w >> 24) & 0xFF, w & 0xFF])
             if rcv:
                 await pop_rx(rcv["lane"])
+            if snd.get("wait_rx"):
+                for _ in range(200):
+                    if len(got_rx) > index:
+                        break
+                    await ClockCycles(dut.clk, 20)
+                    await pop_rx(rcv["lane"])
+                else:
+                    raise AssertionError("timed out waiting for the reply before queuing another word")
+    if master:
+        await Timer(params["phase_ps"], unit="ps")
+        miso = sigs[master.miso]
+        oe = miso["index"] - 6
+        bits = []
+        for drives, clocks, capture in master.steps():
+            for name, level in drives.items():
+                drive_sig(pins, sigs[name], level)
+            await Timer(clocks * core_ps, unit="ps")
+            if capture == "released":
+                assert not int(dut.uio_oe.value[oe]), "SPI target drove MISO while deselected"
+            elif capture is not None:
+                assert int(dut.uio_oe.value[oe]), "SPI target disabled MISO at a sample edge"
+                bits.append(pin_value(dut, miso) << capture)
+        replies = [sum(bits[i:i + master.bits]) for i in range(0, len(bits), master.bits)]
+        assert replies == master.expected, f"SPI target sent {replies}, expected {master.expected}"
+        dut._log.info(f"SPI target sent {len(replies)} words, all match")
     if rcv:                                           # wait for every expected RX word
-        n_exp = len(rcv.get("expect_list") or data)
-        left = int(t.get("timeout_cycles", 2_000_000))
+        n_exp = len(rx_expect())
+        left = weavec.evaluate(t.get("timeout_cycles", 2_000_000), params, "test.timeout_cycles")
         while len(got_rx) < n_exp and left > 0:
             await ClockCycles(dut.clk, 500)
             left -= 500
             await pop_rx(rcv["lane"])
-    await ClockCycles(dut.clk, int(t.get("drain_cycles", 2000)))
+    await ClockCycles(dut.clk, weavec.evaluate(t.get("drain_cycles", 2000), params, "test.drain_cycles"))
     if rcv:
         await pop_rx(rcv["lane"])
 
@@ -216,18 +286,19 @@ async def run_proto(dut):
         dut._log.info(f"loopback: delay redrawn {dict(redraws)} times (jitter {jit}, idle {idle})")
     dec = t.get("decode")
     if dec:
-        got, exp = bench.run_oracle(dec, samples, params)
+        got, exp = bench.run_oracle(dec, samples, params, vec)
         exp = data if exp is None else exp
         assert got == exp, f"{dec['oracle']} oracle: {got}, expected {exp}"
         dut._log.info(f"decode ({dec['oracle']} oracle): {len(got)} values match")
+    sig_errs = bench.run_sigrok(t.get("sigrok"), samples, params, dut._log.info, vec)
+    assert not sig_errs, "; ".join(sig_errs)
     if dev:
         dev_got = device.got
-        exp = t.get("device_expect", data)
+        exp = t.get("device_expect", vec.device if vec.device is not None else data)
         assert dev_got == exp, f"{dev['model']} received {dev_got}, expected {exp}"
         dut._log.info(f"device {dev['model']}: received {len(dev_got)} values, all match")
     if rcv:
-        exp = rcv.get("expect_list") or \
-            [weavec.evaluate(rcv.get("expect", "d"), {**params, "d": d}, "test.receive.expect") for d in data]
+        exp = rx_expect()
         assert got_rx == exp, f"RX lane {rcv['lane']}: {[hex(x) for x in got_rx]}, expected {[hex(x) for x in exp]}"
         max_inv = int(rcv.get("max_invalid", 0))
         assert n_invalid <= max_inv, f"RX lane {rcv['lane']}: {n_invalid} invalid words (max {max_inv})"

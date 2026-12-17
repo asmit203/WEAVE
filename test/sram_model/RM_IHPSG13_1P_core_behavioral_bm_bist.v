@@ -74,13 +74,24 @@ wire                        WEN_MUX;
 wire                        REN_MUX;
 wire                        CLK_MUX;
 
+// The routed design has a delay cell on each SRAM address, data, and enable
+// input. The zero-delay standard-cell models collapse those cells, letting
+// data changes overtake the clock through different buffer trees. In gate
+// simulation, one simulation tick preserves the intended clock/data order.
+// The extracted timing analysis checks the actual SRAM hold margin.
+`ifdef GL_TEST
+localparam realtime INPUT_DELAY = 0.01;
+`else
+localparam realtime INPUT_DELAY = 0.0;
+`endif
+
 //BIST-MUX
-assign ADDR_MUX=(A_BIST_EN==1'b1)?A_BIST_ADDR:A_ADDR;
-assign DIN_MUX=(A_BIST_EN==1'b1)?A_BIST_DIN:A_DIN;
+assign #(INPUT_DELAY) ADDR_MUX=(A_BIST_EN==1'b1)?A_BIST_ADDR:A_ADDR;
+assign #(INPUT_DELAY) DIN_MUX=(A_BIST_EN==1'b1)?A_BIST_DIN:A_DIN;
 assign BM_MUX=(A_BIST_EN==1'b1)?A_BIST_BM:A_BM;
-assign MEN_MUX=(A_BIST_EN==1'b1)?A_BIST_MEN:A_MEN;
-assign WEN_MUX=(A_BIST_EN==1'b1)?A_BIST_WEN:A_WEN;
-assign REN_MUX=(A_BIST_EN==1'b1)?A_BIST_REN:A_REN;
+assign #(INPUT_DELAY) MEN_MUX=(A_BIST_EN==1'b1)?A_BIST_MEN:A_MEN;
+assign #(INPUT_DELAY) WEN_MUX=(A_BIST_EN==1'b1)?A_BIST_WEN:A_WEN;
+assign #(INPUT_DELAY) REN_MUX=(A_BIST_EN==1'b1)?A_BIST_REN:A_REN;
 assign CLK_MUX=(A_BIST_EN==1'b1)?A_BIST_CLK:A_CLK;
 
 always @(posedge CLK_MUX) begin

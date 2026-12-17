@@ -47,7 +47,7 @@ written from the spec by a different author/session than the YAML, cited by spec
 
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
 |---|---|---|---|---|---|---|---|
-| 1 | UART (5-9 bits, parity, 1/1.5/2 stop) | D | T S BC SR F CRC(parity) | 2-4 PP | – | 300 baud to 3 Mbaud | sigrok `uart` |
+| 1 | [UART](docs/uart.md) (5-9 bits, parity, 1/1.5/2 stop) | D | T S BC SR F | 2 PP | – | 300 baud to 3 Mbaud | sigrok `uart` |
 | 2 | Modbus RTU (RS-485, 3.5-char gap, CRC-16) | F | T S SR F CRC, idle timer, DE pin | 3 PP | RS-485 xcvr | 9.6k to 115k | sigrok `modbus` |
 | 3 | LIN 2.x (break, sync, PID, checksum) | F | T S SR F M, auto-baud SEQ+ | 1 PP | LIN xcvr | 19.2k | sigrok `lin` |
 | 4 | DMX512 (break, MAB, 513 slots) | F | T SR F, idle timer | 1-2 PP | RS-485 xcvr | 250k | sigrok `dmx512` |
@@ -61,13 +61,36 @@ written from the spec by a different author/session than the YAML, cited by spec
 | 12 | AVR debugWIRE | F C | T S SR F, auto-baud | 1 OD | – | f/128 | own model |
 | 13 | CRSF / ExpressLRS (CRC-8 DVB-S2) | F | T S SR F CRC | 1-2 PP | – | 420k | own model |
 
+**Family status (2026-12-17).** Each row is `protocols/<name>.yaml`, run by
+`sw/model/run_proto.py` (L1) and `test/test_proto.py` (L2). Frame builders, decoders and target
+models are in `sw/weavec/frames.py`. The sigrok checks (`sw/weavec/sigrok.py`) run `sigrok-cli`
+on the captured pins and compare against pinned annotations.
+
+| # | YAML | L1 | L2 | Oracle checks |
+|---|---|---|---|---|
+| 1 | `uart` | ✓ | ✓ (L3 ✓) | sigrok `uart`, 16 RTL cases |
+| 2 | `modbus_rtu` | ✓ | ✓ | sigrok `uart`+`modbus` 20 annotations (CRC), 3.5-char gaps, DE timing |
+| 3 | `lin` | ✓ | ✓ | sigrok `lin` (break, sync, PID, checksum) |
+| 4 | `dmx512` | ✓ | ✓ | sigrok `dmx512` 526 annotations, break ≥ 88 µs, MAB ≥ 8 µs |
+| 5 | `midi` | ✓ | ✓ | sigrok `midi` 10 messages (running status) |
+| 6 | `irda_sir` (TX only) | ✓ | ✓ | own model: 3/16 pulse width, bit grid |
+| 7 | ISO 7816-3 T=0 | – | – | not started (error signal + retransmit) |
+| 8 | `sbus` | ✓ | ✓ | sigrok `uart` inverted 8E2, own frame model |
+| 9 | `profibus_dp` | ✓ | ✓ | own FDL model (SD1-SD4, FCS), DE timing, sigrok `uart` 38 annotations |
+| 10 | `iolink` | ✓ | ✓ | own model: WURQ 75-85 µs, CK6 checksum |
+| 11 | `updi` | ✓ | ✓ | open-drain target model: 15 commands, 19 replies |
+| 12 | `debugwire` | ✓ | ✓ | open-drain target model: break → 0x55, signature, PC; RX 10/10 |
+| 13 | `crsf` | ✓ | ✓ | own model: CRC-8 DVB-S2, 11-bit channel packing; sigrok `uart` 52 annotations |
+
+Gaps: IrDA RX (decoding pulses back into bits needs a pulse-to-bit timer the kit does not have), row 7.
+
 ## 2. Synchronous clocked serial
 
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
 |---|---|---|---|---|---|---|---|
 | 14 | SPI controller, modes 0-3 | D | T BC SR x1 F | 4 PP | – | up to 15 MHz | sigrok `spi` |
-| 15 | SPI target, modes 0-3 | D | E BC SR F | 4 PP | – | up to clk/4 | sigrok `spi` |
-| 16 | Dual/Quad SPI (1-1-4, 1-4-4 flash read) | D | T BC SR x4 F | 6 | – | 15 MHz | sigrok `spiflash` |
+| 15 | SPI target, modes 0-3 | D | E BC SR F | 4 PP | – | 5 MHz tested in simulation, clk/4 goal | sigrok `spi` |
+| 16 | Dual/Quad SPI (1-1-2 and 1-1-4 flash reads, 1-4-4 goal) | D | T BC SR x4 F | 6 | – | 15 MHz tested in simulation | sigrok `spiflash` |
 | 17 | Microwire (93Cxx EEPROM) | F | T BC SR F | 4 PP | – | 2 MHz | sigrok `microwire` |
 | 18 | SSI absolute encoder | F | T BC SR F | 2 PP | RS-422 xcvr | 1 MHz | own model |
 | 19 | BiSS-C (CRC-6) | F | T E BC SR F CRC | 2 PP | RS-422 xcvr | 10 MHz | own model |

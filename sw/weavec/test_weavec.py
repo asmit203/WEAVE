@@ -53,12 +53,14 @@ def test_uart_image_contents():
 def test_override_and_expressions():
     c = W.compile_protocol(uart(), {"period": 48})
     rx = C.unpack("kit", c.blobs["kit"][1])
-    assert rx["bcn"] == 10 and rx["phase"] == 24 + 5              # start bit sampled
-    s = uart()
-    s["checks"] = []
-    c = W.compile_protocol(s, {"period": 8})
+    assert rx["bcn"] == 10 and rx["phase"] == 24 + 2 + 1          # start bit sampled
+    c = W.compile_protocol(uart(), {"period": 8, "rx_period_offset_pct": -3})
+    tx, rx = (C.unpack("kit", blob) for blob in c.blobs["kit"][:2])
+    assert tx["div"] == 8 * 256 and rx["div"] == 8 * 256 * 97 // 100
+    assert rx["bcn"] == 10 and rx["phase"] == 4 + 2 + 1
+    c = W.compile_protocol(uart(), {"period": 8, "lat": 5})
     rx = C.unpack("kit", c.blobs["kit"][1])
-    assert rx["bcn"] == 9 and rx["phase"] == 5 - 4                # start bit skipped
+    assert rx["bcn"] == 9 and rx["phase"] == 5 + 1 - 4            # start bit skipped
     with pytest.raises(WeavecError, match="check failed: RX needs"):
         W.compile_protocol(uart(), {"period": 6})
     with pytest.raises(WeavecError, match="not a param"):

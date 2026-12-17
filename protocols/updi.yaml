@@ -1,0 +1,44 @@
+# Microchip AVR UPDI programmer side (ATtiny816 datasheet, UPDI chapter): one
+# open-drain pin, 8E2, here 225 kbaud. A break resets the target's UPDI; every
+# instruction starts with SYNCH 0x55. LDCS reads a control/status register after
+# the guard time (target GTVAL = 2 bits here), STCS writes one. TX and RX share
+# the pin: the programmer reads back its own characters, then the reply. The
+# bench target (bench.AsyncTarget + frames.UpdiTarget) drives the same wire.
+name: updi
+title: AVR UPDI
+extends: uart
+family: async
+roles: [programmer (host side)]
+speeds: ["225 kbaud"]
+oracle: own model (frames.decode_updi on the bus) + target model
+params:
+  period: 267                # nearest whole clock count, for the RX phase and checks
+  div: 68267                 # 60 MHz / 225 kbaud * 256
+  parity: 1                  # even
+  stop_half_bits: 4          # two stop bits
+lanes:
+  tx:
+    config: {div: div}
+    pins:
+      UPDI: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+  rx:
+    config: {div: div}
+    pins:
+      UPDI_IN: {dir: in, pin: uio0, to: lane_in0}
+test:
+  timeout_cycles: 2000000
+  drain_cycles: "20 * period"
+  device: {model: async_target, sig: UPDI, target: updi, guard: 2, regs: [0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x82]}
+  frames:
+    kind: updi
+    list:
+      - break
+      - {ldcs: 0x0, value: 0x30}          # STATUSA: UPDI revision 3
+      - {stcs: [0x3, 0x08]}               # CTRLB: UPDIDIS clear, CCDETDIS set
+      - {ldcs: 0x3, value: 0x08}
+      - {stcs: [0x2, 0x06]}               # CTRLA: guard time value
+      - {ldcs: 0x2, value: 0x06}
+      - {ldcs: 0xB, value: 0x82}          # ASI_SYS_STATUS
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: UPDI, check: updi}
+  receive: {lane: rx, codec: uart}

@@ -1,0 +1,35 @@
+# AVR debugWIRE host side: one open-drain wire on the target's /RESET, 8N1 at
+# f_cpu / 128 (62.5 kbaud for an 8 MHz target). A break makes the target answer
+# 0x55; 0xF3 reads the device signature, 0xF0 the program counter. There is no
+# public specification; the behaviour follows the open-source dwire tools.
+# Census row (PROTOCOLS.md C).
+name: debugwire
+title: AVR debugWIRE
+extends: uart
+family: async
+roles: [debugger (host side)]
+speeds: ["f/128: 62.5 kbaud for 8 MHz"]
+oracle: own model (frames.decode_dwire on the bus) + target model
+params:
+  period: 960                # 60 MHz * 128 / 8 MHz
+lanes:
+  tx:
+    pins:
+      DW: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+  rx:
+    pins:
+      DW_IN: {dir: in, pin: uio0, to: lane_in0}
+test:
+  timeout_cycles: 4000000
+  drain_cycles: "20 * period"
+  device: {model: async_target, sig: DW, target: dwire, guard: 1, signature: 0x930B, pc: 0x0123}
+  frames:
+    kind: dwire
+    list:
+      - break
+      - {cmd: 0xF3, reply: [0x93, 0x0B]}   # signature (ATtiny85)
+      - {cmd: 0xF0, reply: [0x01, 0x23]}   # program counter
+      - break
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: DW, check: dwire}
+  receive: {lane: rx, codec: uart}

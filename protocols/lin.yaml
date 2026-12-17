@@ -1,0 +1,46 @@
+# LIN 2.x commander (LIN 2.2A section 2): 19.2 kbaud 8N1 on one wire. A frame is
+# a break (13 dominant bits here) and delimiter, sync 0x55, the protected ID,
+# then data and checksum (enhanced; classic for diagnostic IDs 0x3C/0x3D). The
+# commander publishes the response here; the break is an all-low TX word plus
+# three more low bits.
+name: lin
+title: LIN 2.x
+extends: uart
+family: async
+roles: [commander (header + response), receiver]
+speeds: ["19.2 kbaud"]
+oracle: sigrok lin + own model (frames.decode_lin)
+params:
+  period: 3125               # 60 MHz / 19200
+lanes:
+  tx:
+    pins:
+      LIN_TX: {dir: out, pin: uo0, from: lane_out2}
+  rx:
+    pins:
+      LIN_RX: {dir: in, pin: ui0, to: lane_in0}
+test:
+  loopback: {LIN_TX: LIN_RX}
+  loopback_idle_high: true
+  loopback_jitter: 8
+  loopback_idle: "(data_bits + 6) * period"
+  timeout_cycles: 6000000
+  drain_cycles: "12 * period"
+  frames:
+    kind: lin
+    list:
+      - {id: 0x10, data: [0x11, 0x22]}
+      - {id: 0x23, data: [0xA5, 0x5A, 0x00, 0xFF]}
+      - {id: 0x3C, data: [0x7F, 0x06, 0xB2, 0x00, 0xFF, 0x7F, 0xFF, 0xFF]}   # master request
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: LIN_TX, check: lin}
+  receive: {lane: rx, codec: uart}
+  sigrok:
+    - pins: [LIN_TX]
+      stack: "uart:rx=0:baudrate={baud},lin:version=2"
+      ann: lin
+      expect: ["Break condition", "Sync", "ID: 10 Parity: 1 (ok)", "Data: 0x11", "Data: 0x22", "Checksum: 0x7C",
+               "Break condition", "Sync", "ID: 23 Parity: 2 (ok)", "Data: 0xA5", "Data: 0x5A", "Data: 0x00",
+               "Data: 0xFF", "Checksum: 0x5C",
+               "Break condition", "Sync", "ID: 3C Parity: 0 (ok)", "Data: 0x7F", "Data: 0x06", "Data: 0xB2",
+               "Data: 0x00", "Data: 0xFF", "Data: 0x7F", "Data: 0xFF", "Data: 0xFF", "Checksum: 0x48"]

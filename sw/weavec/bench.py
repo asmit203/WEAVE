@@ -18,46 +18,156 @@ make_device(spec, params, data, evaluate) builds one from a protocol's
 test.device section.
 """
 
+from collections import deque
+from math import ceil
+
+import frames
+import uart
+from frames import BREAK, Idle, Raw
+
+ERR = -2      # uart_frames: a frame with a parity or stop-bit error (non-strict)
+
+
+def idle_cycles(item, params):
+    """Clocks to wait after the TX FIFO drains: the frame in flight + item.bits."""
+    return int((frames.frame_bits(params) + item.bits) * frames.bit_clocks(params)) + 1
+
+
+def tx_fifo_word(spec, params, data, evaluate):
+    if isinstance(data, Raw):
+        return data.word
+    if spec.get("codec") == "uart":
+        return uart.pack_tx(data, params["data_bits"], params["parity"], params["stop_half_bits"])
+    return evaluate(spec["word"], {**params, "d": data}, "test.send.word")
+
+
+def rx_fifo_data(spec, params, word, evaluate):
+    """Convert a FIFO word to a payload, or None if it contains a receive error."""
+    if spec.get("codec") == "uart":
+        received = uart.unpack_rx(word, params["data_bits"], params["parity"])
+        frame = (1 << (params["data_bits"] + (params["parity"] != 0) + 1)) - 1
+        if received.framing_error and not word & frame:
+            return BREAK                      # all-low frame: line break
+        return None if received.parity_error or received.framing_error else received.data
+    names = {**params, "w": word}
+    if "valid" in spec and not evaluate(spec["valid"], names, "test.receive.valid"):
+        return None
+    return evaluate(spec["word"], names, "test.receive.word")
+
 
 # ---- oracles ---------------------------------------------------------------
 
-def uart_decode(samples, period, nbits=8):
-    """8N1 (nbits data, LSB first) frames from per-clock line samples."""
+def uart_frames(samples, period, nbits=8, parity=0, stop_half_bits=2, strict=True):
+    """LSB-first UART frames from per-clock pin samples: [(start clock, value)].
+    An all-low frame (data, parity and stop) is a BREAK; the decoder then waits
+    for the line to return high. strict=False reports other parity or stop
+    errors as ERR instead of failing."""
     out, i, n = [], 1, len(samples)
+    payload_bits = 1 + nbits + bool(parity)
     while i < n:
         if samples[i - 1] == 1 and samples[i] == 0:
-            vals = []
-            for k in range(nbits + 2):
-                t = int(i + (k + 0.5) * period)
-                if t >= n:
-                    return out
-                vals.append(samples[t])
-            assert vals[0] == 0 and vals[-1] == 1, f"frame bits {vals}"
-            out.append(sum(vals[1 + k] << k for k in range(nbits)))
-            i = int(i + (nbits + 1.5) * period)
-        i += 1
+            stop_start = i + ceil(payload_bits * period)
+            end = i + ceil((payload_bits + stop_half_bits / 2) * period)
+            if end > n:
+                break
+            assert samples[i + int(period / 2)] == 0, f"UART: bad start at clock {i}"
+            data = [samples[i + int((k + 0.5) * period)] for k in range(1, nbits + 1)]
+            pbit = samples[i + int((payload_bits - 0.5) * period)] if parity else 0
+            if not any(data) and not pbit and not samples[stop_start]:
+                out.append((i, BREAK))
+                i = stop_start
+                while i < n and not samples[i]:
+                    i += 1
+                continue
+            ok = True
+            if parity:
+                expected = (sum(data) % 2, 1 - sum(data) % 2, 1, 0)[parity - 1]
+                ok = pbit == expected
+                assert ok or not strict, f"UART: bad parity at clock {i}"
+            # A sampled edge or a divided timer can place the first mark one
+            # clock later. It still has to stay high for the full stop interval.
+            if not samples[stop_start]:
+                stop_start += 1
+                end += 1
+                if end > n:
+                    break
+            stop_ok = all(samples[stop_start:end])
+            assert stop_ok or not strict, f"UART: short or low stop at clock {stop_start}"
+            out.append((i, sum(bit << k for k, bit in enumerate(data)) if ok and stop_ok else ERR))
+            i = end if stop_ok else i + ceil(payload_bits * period)
+        else:
+            i += 1
     return out
 
 
-def uart_oracle(cap, params, pin, bits=8, period=None):
-    return uart_decode(cap[pin], params["period"] if period is None else period, bits)
+def uart_decode(samples, period, nbits=8, parity=0, stop_half_bits=2):
+    """Decode LSB-first UART frames from per-clock pin samples (BREAK for a break)."""
+    return [v for _, v in uart_frames(samples, period, nbits, parity, stop_half_bits)]
 
 
-def spi_oracle(cap, params, cs, sck, mosi, bits=8, cpol=0, cpha=0, msb=1):
-    """Bytes on MOSI per CS-low window, sampled on the leading (cpha 0) or trailing SCK edge."""
+def uart_oracle(cap, params, pin, bits=None, period=None, invert=0, check=None, strict=True, **opts):
+    """UART frames on `pin` (inverted line if invert); with check=<kind>, the
+    frames.py decoder of that protocol turns them into messages."""
+    if period is None:
+        period = params["div"] / 256 if "div" in params else params["period"]
+    samples = [1 - v for v in cap[pin]] if invert else cap[pin]
+    capd = {**cap, pin: samples}
+    fr = uart_frames(samples, period, params.get("data_bits", 8) if bits is None else bits,
+                     params.get("parity", 0), params.get("stop_half_bits", 2), strict and not check)
+    if check:
+        return frames.DECODERS[check](fr, capd, params, {"pin": pin, **opts})
+    return [v for _, v in fr]
+
+
+def spi_oracle(cap, params, cs, sck, mosi, bits=8, cpol=0, cpha=0, msb=1, half_period=None,
+               mode=None, frame_words=None, cs_setup=0, cs_hold=0, check_mosi_setup=False):
+    """Decode words and verify clock intervals across each CS-low window."""
     out, cur, n = [], [], len(cap[cs])
+    bits = params[bits] if isinstance(bits, str) else bits
+    msb = params[msb] if isinstance(msb, str) else msb
+    if mode is not None:
+        mode = params[mode] if isinstance(mode, str) else mode
+        cpol, cpha = mode >> 1, mode & 1
+    if isinstance(half_period, str):
+        half_period = params[half_period]
+    edges = []
+    selected = False
+    words = 0
+    start = 0
     for i in range(1, n):
-        if cap[cs][i] == 1 and cap[cs][i - 1] == 0 and cur:
-            raise AssertionError(f"SPI: CS rose after {len(cur)} bits")
-        if cap[cs][i]:
+        if cap[cs][i - 1] and not cap[cs][i]:
+            selected = True
+            edges.clear()
+            words, start = 0, i
+            assert cap[sck][i] == cpol, "SPI: clock was active at CS assertion"
+        if cap[cs][i] and selected:
+            assert not cur, f"SPI: CS rose after {len(cur)} bits"
+            if frame_words is not None:
+                assert words == frame_words, f"SPI: {words} words under CS, expected {frame_words}"
+            if half_period is not None:
+                assert words and len(edges) == 2 * bits * words, f"SPI: {len(edges)} clock edges for {bits * words} bits"
+                assert cap[sck][i] == cpol, "SPI: CS released before the clock returned to idle"
+                assert edges[0] - start >= cs_setup, "SPI: CS setup interval too short"
+                assert i - edges[-1] >= cs_hold, "SPI: CS hold interval too short"
+                for first, second in zip(edges, edges[1:]):
+                    assert second - first == half_period, f"SPI: half period {second - first}, expected {half_period}"
+            selected = False
+        if not selected:
             continue
         a, b = cap[sck][i - 1] ^ cpol, cap[sck][i] ^ cpol          # 0 -> 1: leading edge
+        if half_period is not None and a != b:
+            edges.append(i)
         if (cpha == 0 and a == 0 and b == 1) or (cpha == 1 and a == 1 and b == 0):
+            if check_mosi_setup:
+                assert cap[mosi][i - 1] == cap[mosi][i], "SPI: MOSI changed at sample edge"
             cur.append(cap[mosi][i])
             if len(cur) == bits:
                 v = sum(x << (bits - 1 - k if msb else k) for k, x in enumerate(cur))
                 out.append(v)
+                words += 1
                 cur = []
+    if half_period is not None:
+        assert not selected, "SPI: CS still asserted at end of capture"
     return out
 
 
@@ -88,52 +198,227 @@ def i2c_oracle(cap, params, scl, sda):
     return out
 
 
-ORACLES = {"uart": uart_oracle, "spi": spi_oracle, "i2c": i2c_oracle}
+def irda_oracle(cap, params, pin, pulse_min_us=1.41, pulse_max_frac=0.25):
+    """IrDA SIR (IrPHY 1.4, 5.2): each 0 bit of an 8N1 character is a pulse of
+    3/16 bit time (>= 1.41 us at 115.2 kbaud) at the start of the bit; 1 bits
+    are dark. Returns the characters; checks every pulse width and position."""
+    s, bit = cap[pin], params["div"] * 16 / 256 if "div" in params else params["period"]
+    starts, i = [], 1
+    while i < len(s):
+        if s[i] and not s[i - 1]:
+            j = i
+            while j < len(s) and s[j]:
+                j += 1
+            w = j - i
+            assert w >= pulse_min_us * 60, f"IrDA: pulse {w / 60:.2f} us at clock {i}"
+            assert w <= pulse_max_frac * bit, f"IrDA: pulse {w} clocks > {pulse_max_frac} bit"
+            starts.append(i)
+            i = j
+        else:
+            i += 1
+    out, k = [], 0
+    while k < len(starts):
+        t0 = starts[k]                                  # start bit pulse
+        frame_end = t0 + 9.5 * bit
+        zeros = set()
+        k += 1
+        while k < len(starts) and starts[k] < frame_end:
+            n = round((starts[k] - t0) / bit)
+            assert abs(starts[k] - t0 - n * bit) < bit / 8, f"IrDA: pulse off the bit grid at {starts[k]}"
+            assert 1 <= n <= 8, f"IrDA: pulse in the stop bit at {starts[k]}"
+            zeros.add(n)
+            k += 1
+        out.append(sum(1 << (n - 1) for n in range(1, 9) if n not in zeros))
+    return out
 
 
-def run_oracle(dec, cap, params):
-    """Decode per a protocol's test.decode section; returns (got, expected-or-None)."""
+ORACLES = {"uart": uart_oracle, "spi": spi_oracle, "i2c": i2c_oracle, "irda": irda_oracle}
+
+
+def run_oracle(dec, cap, params, vectors=None):
+    """Decode per a protocol's test.decode section; returns (got, expected-or-None).
+    With test vectors (test_vectors()), a decoder with check= is compared with
+    the messages, any other with the line items."""
     kw = {k: v for k, v in dec.items() if k not in ("oracle", "expect_list")}
-    return ORACLES[dec["oracle"]](cap, params, **kw), dec.get("expect_list")
+    exp = dec.get("expect_list")
+    if exp is None and vectors is not None:
+        exp = vectors.messages if dec.get("check") else vectors.line
+    return ORACLES[dec["oracle"]](cap, params, **kw), exp
+
+
+class Vectors:
+    """Test vectors: tx = host FIFO items, line = receiver items, messages =
+    protocol messages (test.frames), or the plain test.data list for all three."""
+
+    def __init__(self, t, params, evaluate):
+        self.device = None
+        if t.get("frames"):
+            r = frames.build(t["frames"], params)
+            self.tx, self.line, self.messages, self.device = r["tx"], r["line"], r["messages"], r["device"]
+        else:
+            self.tx = [evaluate(value, params, "test.data") for value in (t.get("data") or [])]
+            self.line = self.messages = self.tx
+
+
+def run_sigrok(specs, cap, params, log=print, vectors=None):
+    """Run each test.sigrok entry; returns a list of error strings."""
+    import sigrok
+    errs = []
+    for spec in specs or []:
+        try:
+            msg = sigrok.check(spec, cap, params, vectors)
+            log(msg)
+        except AssertionError as e:
+            errs.append(f"sigrok {spec.get('stack')}: {e}")
+    return errs
+
+
+class SpiMaster:
+    """One external burst, sampling just before the selected SCK edge."""
+
+    def __init__(self, spec, params, replies, evaluate):
+        value = lambda field: evaluate(spec[field], params, f"test.master.{field}")  # noqa: E731
+        self.cs, self.sck, self.mosi, self.miso = (spec[k] for k in ("cs", "sck", "mosi", "miso"))
+        mode = value("mode")
+        self.cpol, self.cpha = mode >> 1, mode & 1
+        self.half, self.bits, self.msb = value("half"), value("bits"), value("msb")
+        self.expected = list(replies)
+        self.words = [evaluate(spec["word"], {**params, "d": d}, "test.master.word") for d in replies]
+        if len(replies) > 2:
+            raise ValueError("test.master can preload at most two target replies per burst")
+        if spec.get("extra"):
+            self.words.append((1 << self.bits) - 1)
+            self.expected.append(0)
+
+    def levels(self, cs, clock, data):
+        return {self.cs: cs, self.sck: self.cpol ^ clock, self.mosi: data}
+
+    def steps(self):
+        """Yield (drives, wait cycles, bit index, 'released', or None)."""
+        # An idle clock and a select pulse with no clocks must leave both TX
+        # words queued and release MISO before the real transaction begins.
+        yield self.levels(1, 1, 1), self.half, "released"
+        yield self.levels(1, 0, 0), self.half, "released"
+        yield self.levels(0, 0, 0), self.half, None
+        yield self.levels(1, 0, 0), self.half, "released"
+        if self.cpha:
+            yield self.levels(0, 0, 0), self.half, None
+        for word in self.words:
+            order = range(self.bits - 1, -1, -1) if self.msb else range(self.bits)
+            for bit in order:
+                data = (word >> bit) & 1
+                yield self.levels(0, self.cpha, data), self.half, bit
+                yield self.levels(0, 1 ^ self.cpha, data), self.half, None
+        yield self.levels(0, 0, 0), self.half, None
+        yield self.levels(1, 0, 0), self.half, "released"
 
 
 # ---- devices ---------------------------------------------------------------
 
 class SpiTarget:
-    """Mode-0 SPI target: MISO = reply MSB first, next bit after each SCK falling
-    edge; MOSI sampled on SCK rising edges; a byte per CS-low window. Pre-config
-    CS low (before CS was ever high) is not a transfer."""
+    """Full-duplex SPI target with configurable launch edge and response delay."""
 
-    def __init__(self, cs, sck, mosi, miso, replies):
+    def __init__(self, cs, sck, mosi, miso, replies, reply_delay=0, mode=0, bits=8, msb=1):
         self.cs, self.sck, self.mosi, self.miso = cs, sck, mosi, miso
         self.replies, self.got = list(replies), []
-        self.n, self.prev_cs, self.prev_sck = 0, 1, 0
-        self.rx, self.nb, self.tx, self.active = 0, 0, 0, False
+        self.cpol, self.cpha = mode >> 1, mode & 1
+        self.bits, self.msb = bits, msb
+        self.prev_cs, self.prev_sck = 1, self.cpol
+        self.rx, self.nb, self.active = 0, 0, False
         self.drv = 1
+        assert reply_delay >= 0, "SPI reply delay must be nonnegative"
+        self.miso_delay = deque([1] * reply_delay)
 
     def initial(self):
         return {self.miso: 1}
+
+    def launch(self):
+        word = self.replies[len(self.got)] if len(self.got) < len(self.replies) else -1
+        index = self.bits - 1 - self.nb if self.msb else self.nb
+        self.drv = (word >> index) & 1
 
     def step(self, out):
         c, k = out[self.cs], out[self.sck]
         if c:
             self.active = True
-        if self.prev_cs and not c and self.active:              # CS falls: first bit out
-            self.tx = self.replies[self.n] if self.n < len(self.replies) else 0xFF
-            self.rx, self.nb = 0, 0
-            self.drv = (self.tx >> 7) & 1
-        elif not c and self.prev_sck and not k:
-            self.tx = (self.tx << 1) & 0xFF                     # SCK falls: next bit
-            self.drv = (self.tx >> 7) & 1
-        if not c and not self.prev_sck and k:                   # SCK rises: sample MOSI
-            self.rx, self.nb = (self.rx << 1) | out[self.mosi], self.nb + 1
-        if not self.prev_cs and c and self.nb:                  # CS rises after a transfer
-            self.got.append(self.rx if self.nb == 8 else (self.rx, self.nb))
-            self.n += 1
-            self.nb = 0
+        if not c and self.active:
+            if self.prev_cs and not self.cpha:
+                self.launch()
+            if k != self.prev_sck:
+                leading = k != self.cpol
+                if leading == bool(self.cpha):
+                    self.launch()
+                else:
+                    index = self.bits - 1 - self.nb if self.msb else self.nb
+                    self.rx |= out[self.mosi] << index
+                    self.nb += 1
+                    if self.nb == self.bits:
+                        self.got.append(self.rx)
+                        self.rx, self.nb = 0, 0
+        if not self.prev_cs and c:
+            if self.nb:
+                self.got.append((self.rx, self.nb))
+                self.rx, self.nb = 0, 0
             self.drv = 1
         self.prev_cs, self.prev_sck = c, k
-        return {self.miso: self.drv}
+        self.miso_delay.append(self.drv)
+        return {self.miso: self.miso_delay.popleft()}
+
+
+class SpiFlashRead:
+    """Dual/quad output flash read. Command and address use IO0."""
+
+    def __init__(self, spec, width, half, replies, reply_delay=0):
+        self.cs, self.sck, self.io0 = (spec[k] for k in ("cs", "sck", "io0"))
+        self.data = spec["data"][:width]
+        self.oe_signals = (self.io0,)
+        self.width, self.half, self.replies = width, half, replies
+        self.command = {2: 0x3B, 4: 0x6B}[width]
+        self.got = []
+        self.seen_idle = self.selected = False
+        self.prev_clock = self.cycles = self.edge_at = self.beats = self.header = 0
+        self.drive = 0
+        self.reply_pipeline = deque([0] * reply_delay)
+
+    def initial(self):
+        return dict.fromkeys(self.data, 0)
+
+    def step(self, out):
+        self.cycles += 1
+        clock = out[self.sck]
+        if out[self.cs]:
+            if self.selected:
+                assert self.beats == 48 and not clock, f"SPI flash: saw {self.beats} clocks under CS"
+                self.got.append(self.header & 0xFFFFFF)
+            self.seen_idle, self.selected = True, False
+        elif self.seen_idle and not self.selected:
+            assert not clock, "SPI flash: CS asserted while SCK was high"
+            self.selected = True
+            self.beats = self.header = self.edge_at = self.drive = 0
+        if self.selected:
+            enabled = out[self.io0 + ".oe"]
+            if clock and not self.prev_clock:
+                if self.beats and self.beats != 32:
+                    assert self.cycles - self.edge_at == self.half, "SPI flash: incorrect SCK low time"
+                if self.beats < 32:
+                    assert enabled, "SPI flash: IO0 not driven during command/address"
+                    self.header = (self.header << 1) | out[self.io0]
+                else:
+                    assert not enabled, "SPI flash: controller still driving IO0 during dummy/data clocks"
+                self.beats += 1
+                self.edge_at = self.cycles
+                if self.beats == 32:
+                    assert self.header >> 24 == self.command, f"SPI flash: wrong opcode in {self.header:#x}"
+            elif self.prev_clock and not clock:
+                assert self.cycles - self.edge_at == self.half, "SPI flash: incorrect SCK high time"
+                self.edge_at = self.cycles
+                if 40 <= self.beats < 48:
+                    shift = (47 - self.beats) * self.width
+                    self.drive = self.replies[len(self.got)] >> shift
+        self.prev_clock = clock
+        self.reply_pipeline.append(self.drive)
+        drive = self.reply_pipeline.popleft()
+        return {sig: (drive >> i) & 1 for i, sig in enumerate(self.data)}
 
 
 class I2cTarget:
@@ -207,13 +492,102 @@ class I2cTarget:
         return {self.scl: b_scl, self.sda: b_sda}
 
 
+class AsyncTarget:
+    """Single-wire UART target on an open-drain signal: decodes the bus (the
+    chip's level AND its own), and answers through a frames.TARGETS model after
+    `guard` bit times. got = what it received from the chip (bytes, BREAK)."""
+
+    def __init__(self, sig, model, period, nbits=8, parity=0, stop_half_bits=2, guard=2):
+        self.sig, self.model, self.p = sig, model, period
+        self.nbits, self.parity, self.stop = nbits, parity, stop_half_bits
+        self.guard = guard
+        self.got = []
+        self.clk = 0
+        self.prev = 1
+        self.rx_start = None          # clock of the start edge being received
+        self.tx_bits = []             # levels to send, one per bit, starting at tx_at
+        self.tx_at = None
+        self.level = 1
+        self.after_break = None       # reply held until the break ends
+
+    def initial(self):
+        return {self.sig: 1}
+
+    def _frame(self, b):
+        data = [(b >> i) & 1 for i in range(self.nbits)]
+        par = [] if not self.parity else [(sum(data) + (self.parity == 2)) % 2]
+        return [0] + data + par + [1] * (self.stop // 2)
+
+    def step(self, out):
+        self.clk += 1
+        if self.tx_at is not None and self.clk >= self.tx_at:
+            k = int((self.clk - self.tx_at) / self.p)
+            if k < len(self.tx_bits):
+                self.level = self.tx_bits[k]
+            else:
+                self.level, self.tx_at, self.tx_bits = 1, None, []
+        bus = out[self.sig] & self.level
+        if self.after_break is not None and bus:
+            # a reply to a break starts `guard` bits after the line is released
+            self._reply(self.after_break, self.clk + int(self.guard * self.p))
+            self.after_break = None
+        if (self.tx_at is None and self.after_break is None and self.rx_start is None
+                and self.prev and not bus):
+            self.rx_start, self.bits = self.clk, []
+        if self.rx_start is not None:
+            nb = 1 + self.nbits + bool(self.parity)          # start + data + parity
+            k = len(self.bits)
+            if self.clk - self.rx_start == int((k + 0.5) * self.p):
+                if k < nb:
+                    self.bits.append(bus)
+                else:
+                    self._frame_done(bus)
+        self.prev = bus
+        return {self.sig: bus}
+
+    def _frame_done(self, stop):
+        bits, self.rx_start = self.bits, None
+        payload = bits[1:1 + self.nbits]
+        if not any(bits) and not stop:
+            item = BREAK
+        else:
+            assert bits[0] == 0 and stop == 1, f"target: bad frame {bits} stop {stop}"
+            if self.parity:
+                assert bits[-1] == (sum(payload) + (self.parity == 2)) % 2, "target: parity error"
+            item = sum(b << i for i, b in enumerate(payload))
+        self.got.append(item)
+        reply = self.model.rx(item)
+        if reply and item == BREAK:
+            self.after_break = reply          # wait for the end of the break
+        elif reply:
+            # from the middle of the first stop bit: rest of the stop bits + guard
+            self._reply(reply, self.clk + int((self.stop / 2 - 0.5 + self.guard) * self.p))
+
+    def _reply(self, reply, at):
+        self.tx_bits = [v for b in reply for v in self._frame(b)]
+        self.tx_at = at
+
+
 def make_device(spec, params, data, evaluate):
     """Device from a protocol's test.device section; evaluate = weavec.evaluate."""
     m = spec["model"]
+    if m == "async_target":
+        period = params["div"] / 256 if "div" in params else params["period"]
+        return AsyncTarget(spec["sig"], frames.TARGETS[spec["target"]](spec), period,
+                           params["data_bits"], params["parity"], params["stop_half_bits"],
+                           spec.get("guard", 2))
     if m == "spi_target":
         replies = [evaluate(spec.get("reply", "0xFF"), {**params, "d": d}, "test.device.reply")
                    for d in data]
-        return SpiTarget(spec["cs"], spec["sck"], spec["mosi"], spec["miso"], replies)
+        opts = {k: evaluate(spec.get(k, v), params, f"test.device.{k}")
+                for k, v in (("reply_delay", 0), ("mode", 0), ("bits", 8), ("msb", 1))}
+        return SpiTarget(spec["cs"], spec["sck"], spec["mosi"], spec["miso"], replies, **opts)
+    if m == "spi_flash_read":
+        replies = [evaluate(spec["reply"], {**params, "d": d}, "test.device.reply") for d in data]
+        width = evaluate(spec["width"], params, "test.device.width")
+        half = evaluate(spec["half"], params, "test.device.half")
+        delay = evaluate(spec.get("reply_delay", 0), params, "test.device.reply_delay")
+        return SpiFlashRead(spec, width, half, replies, delay)
     if m == "i2c_target":
         return I2cTarget(spec["scl"], spec["sda"], spec["addr"], spec.get("reply", ()),
                          spec.get("stretch", 0))

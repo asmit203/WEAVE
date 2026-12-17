@@ -22,3 +22,7 @@ tt/
 test/blocks/sim_build
 test/blocks/__pycache__/
 test/blocks/*.xml
+
+# Handover notes and large media (local only)
+janecomp_handover/
+docs/*.mp4

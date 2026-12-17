@@ -1,0 +1,61 @@
+# MIDI 1.0 (MIDI 1.0 Detailed Specification 4.2): 31.25 kbaud, 8N1, current loop
+# through an opto-isolator on MIDI IN. The UART template carries the bytes; the
+# host applies running status, which the decoder must expand. Real-time bytes
+# may sit between the bytes of a running-status sequence.
+name: midi
+title: MIDI 1.0
+extends: uart
+family: async
+roles: [transmitter, receiver]
+speeds: ["31.25 kbaud"]
+oracle: sigrok midi
+params:
+  period: 1920               # 60 MHz / 31250
+checks:
+  - {expr: "(period == 1920) * (data_bits == 8) * (parity == 0) * (stop_half_bits == 2)", msg: "MIDI is 31.25 kbaud 8N1"}
+lanes:
+  tx:
+    pins:
+      MIDI_OUT: {dir: out, pin: uo0, from: lane_out2}
+  rx:
+    pins:
+      MIDI_IN: {dir: in, pin: ui0, to: lane_in0}
+test:
+  loopback: {MIDI_OUT: MIDI_IN}
+  loopback_idle_high: true
+  loopback_jitter: 8
+  loopback_idle: "(data_bits + 4) * period"
+  timeout_cycles: 4000000
+  drain_cycles: "4 * period"
+  frames:
+    kind: midi
+    running_status: 1
+    list:
+      - [0x90, 60, 100]            # note on C4
+      - [0xF8]                     # timing clock inside running status
+      - [0x90, 62, 64]             # running status
+      - [0x80, 60, 0]
+      - [0xB0, 7, 100]             # channel volume
+      - [0xC0, 5]                  # program change
+      - [0xE0, 0x00, 0x40]         # pitch bend centre
+      - [0xF0, 0x7E, 0x7F, 0x09, 0x01, 0xF7]   # General MIDI on
+      - [0x99, 36, 127]            # channel 10 drum
+      - [0x99, 38, 90]
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: MIDI_OUT, check: midi}
+  receive: {lane: rx, codec: uart}
+  sigrok:
+    - pins: [MIDI_OUT]
+      stack: "uart:rx=0:baudrate={baud},midi"
+      ann: midi
+      expect:
+        - "Channel 1: note on (note = 60 'C4', velocity = 100)"
+        - "System Realtime: timing clock"
+        - "Channel 1: note on (note = 62 'D4', velocity = 64)"
+        - "Channel 1: note off (note = 60 'C4', velocity = 0)"
+        - "Channel 1: control change 'channel volume MSB (formerly main volume)' (param = 0x64)"
+        - "Channel 1: program change to instrument 6 (assuming Electric Piano 2)"
+        - "Channel 1: pitch bend change 0x00 0x40 (8192)"
+        - "system exclusive: for 'Universal Non-Realtime' with payload 0x7f 0x09 0x01"
+        - "Channel 10: note on (note = 36 'assuming Bass Drum 1', velocity = 127)"
+        - "Channel 10: note on (note = 38 'assuming Acoustic Snare', velocity = 90)"

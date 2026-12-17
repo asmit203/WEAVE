@@ -1,88 +1,63 @@
-# SPI controller, mode 0 (CPOL 0, CPHA 0), 8-bit MSB-first full-duplex transfers.
-# SCK = 60 MHz / (2 * half): half 20 -> 1.5 MHz.
-#
-# How: kit 0's TX chain runs through the line-coder pool's pulse codec. Every bit
-# is one pulse symbol "low 1 tick, high 1 tick", so the pool line is SCK, and
-# each symbol start is a take strobe that shifts kit 0's shift register:
-#   MOSI = sout. A take shifts first, so word bit 31 is a dummy and the data sit
-#          in bits 30..23 (host word: d << 23).
-#   MISO = the sampler bit (shift-in sin[0]), sampled on every tick: the tick
-#          that raises SCK samples bit k, the next take shifts it in; after the
-#          8th SCK period the thread stops the timer and shifts in the last bit
-#          (sh_step) in one ACT, then pushes the byte (rx_commit).
-# The thread counts SCK periods (pulse_done) itself: the bit counter is left
-# unarmed (bcn 0), because its bdone would push a partial word at the 8th take.
-# CS is kit 1 in sequencer-pin mode (SETP), handshaking with kit 0's thread
-# through the shared signal flags sig0 (CS low please), sig1 (CS is low) and
-# sig2 (CS high please).
+# SPI controller. SCK = 60 MHz / (2 * half). Mode bits are {CPOL, CPHA}.
+# Queue TX words in data and read the corresponding words from capture.
+# The controller groups queued words while RX space permits. It returns SCK to
+# idle and releases CS at a word boundary when either FIFO prevents continuation.
 name: spi
-title: SPI controller, mode 0
+title: SPI controller
 family: sync
 params:
-  half: 20                   # clock cycles per SCK half period. >= 20: the last SCK
-                             # edge -> timer stop takes up to ~19 cycles (WAIT poll +
-                             # next slot), and a tick before it would re-sample MISO.
+  half: 2
+  mode: 0
+  bits: 8
+  msb: 1
+  sample_delay: 9
+  reply_delay: 1
 checks:
-  - {expr: "half >= 16", msg: "SCK half period >= 16 cycles: the thread must stop the timer before the tick after the last SCK edge (default 20 keeps margin)"}
+  - {expr: "half >= 2", msg: "SCK half period must be at least two core clocks"}
+  - {expr: "(mode >= 0) & (mode < 4)", msg: "SPI mode must be 0-3"}
+  - {expr: "(bits >= 4) & (bits <= 32)", msg: "SPI word width must be 4-32"}
+  - {expr: "(msb == 0) | (msb == 1)", msg: "SPI bit order must be 0 or 1"}
 lanes:
   data:
     config:
-      div: half * 256        # one tick per SCK half period
-      msb: 1
-      len: 8                 # RX word = last 8 bits shifted in
+      div: half * 256
+      bcn: bits
+      msb: msb
+      sync_mode: 1
+      sync_peer: capture
+      sync_phase: mode & 1
+      sync_polarity: mode >> 1
     misc: [tmr_on, oe_all]
     mux:
-      lane_out1: sout        # MOSI
-      lane_out3: pool_line   # SCK = pulse codec line
-      sampler_in: lane_in2   # MISO
+      lane_out1: sout
+      lane_out3: tick
     pins:
+      CS:   {dir: out, pin: uio0, from: lane_out0}
       MOSI: {dir: out, pin: uio1, from: lane_out1}
       SCK:  {dir: out, pin: uio3, from: lane_out3}
-      MISO: {dir: in,  pin: uio2, to: lane_in2}
     program: |2
-          act tmr_stop, rx_flush
-          act pulse_stop
       next:
-          wait !tx_empty              ; a byte to send
-          sig 0                       ; CS low
-          wait sig1
-          act sh_load_tx, bc_clear    ; bit counter unarmed: bdone (after 64) must never fire
-          ldi r0, 7
-          clrf pulse_done
-          act pulse_start             ; take 1: SCK low until the first tick
+          wait !tx_empty
+          clrf bdone
           act tmr_restart
-      bits:
-          wait pulse_done             ; SCK period k over, take k + 1 follows
-          djnz r0, bits
-          act pulse_stop              ; in the 8th period: no 9th take
-          wait pulse_done             ; 8th SCK period over
-          act tmr_stop, sh_step       ; no more MISO samples; shift in the last bit
-          act rx_commit
-          sig 2                       ; CS high
+          wait bdone
           jmp next
-  cs:
-    misc: [seq_pins]
+  capture:
+    config:
+      bcn: bits
+      len: bits
+      msb: msb
+      sync_mode: 2
+      sync_peer: data
+      sync_delay: sample_delay
+    mux:
+      sampler_in: lane_in2
     pins:
-      CS: {dir: out, pin: uio0, from: lane_out0}
-    program: |2
-          setp 1, 1, 1                ; CS high, driven
-      loop:
-          wait sig0
-          setp 1, 1, 0                ; CS low
-          sig 1
-          wait sig2
-          setp 1, 1, 1                ; CS high
-          jmp loop
-pool:
-  pc:
-    lane: data
-    # symbols 0 and 1 (symw 0): {last, level, duration 1 tick}: low, then high + last
-    seg: [0x001, 0x301, 0, 0, 0x001, 0x301, 0, 0]
-    misc: {symw: 0, idle: 0}   # SCK idles low
-
+      MISO: {dir: in, pin: uio2, to: lane_in2}
 test:
-  device: {model: spi_target, cs: CS, sck: SCK, mosi: MOSI, miso: MISO, reply: "d ^ 0xA5"}
-  data: [0x55, 0xA3, 0x00, 0xFF, 0x0F, 0x80, 0x01, 0x3C]
-  send: {lane: data, word: "d << 23"}
-  decode: {oracle: spi, cs: CS, sck: SCK, mosi: MOSI}
-  receive: {lane: data, word: "w & 0xFF", expect: "d ^ 0xA5"}
+  device: {model: spi_target, cs: CS, sck: SCK, mosi: MOSI, miso: MISO, reply: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)", reply_delay: reply_delay, mode: mode, bits: bits, msb: msb}
+  data: ["0x55 & ((1 << bits) - 1)", "0xA3 & ((1 << bits) - 1)", 0,
+         "(1 << bits) - 1", 0x0F, "1 << (bits - 1)", 1, "0x3C & ((1 << bits) - 1)"]
+  send: {lane: data, word: "(d & ((1 << bits) - 1)) << (32 - bits if msb else 0)"}
+  decode: {oracle: spi, cs: CS, sck: SCK, mosi: MOSI, half_period: half, mode: mode, bits: bits, msb: msb, cs_setup: 1, cs_hold: 1, check_mosi_setup: true}
+  receive: {lane: capture, word: "w & ((1 << bits) - 1)", expect: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)"}

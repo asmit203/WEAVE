@@ -15,9 +15,9 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install iverilog
+      - name: Install simulators and sigrok
         shell: bash
-        run: sudo apt-get update && sudo apt-get install -y iverilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog verilator sigrok-cli
 
       # Set Python up and install cocotb
       - name: Setup python
@@ -56,6 +56,15 @@ jobs:
         run: |
           cd test
           for p in ../protocols/*.yaml; do make proto P=$(basename $p .yaml) || exit 1; done
+
+      - name: UART framing, clock mismatch, and 300 baud
+        run: cd test && UART_SIGROK=sigrok-cli make uart-check uart-slow-check
+
+      - name: SPI controller modes and concurrent protocols
+        run: cd test && make spi-check
+
+      - name: SPI target phases and dual/quad flash reads
+        run: cd test && make spi-family-check
 
       - name: Block unit tests
         run: python test/blocks/run_blocks.py

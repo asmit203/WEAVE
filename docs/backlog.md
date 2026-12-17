@@ -20,6 +20,17 @@ pick what the requirements call for. Each entry: what, why, cost, risk, when.
 - **When:** just before the hardware freeze, with B2.
 
 ### B2. Max-slew / max-cap cleanup (and the pool -> kit timing path)
+- The hardened SPI family uses post-global-route design
+  repair with 25% slew and capacitance margins. The selected route has 34 slew
+  and 25 capacitance violations, down from 191 and 74 in the 15 MHz controller
+  build. The fourth detailed-route antenna pass cleared the last violating
+  net. The config allows up to five passes.
+- A sequencer trial decoded the ALU in the instruction capture stage and
+  shared the add and subtract hardware. The version with a separate host
+  bridge synthesis boundary had +2.410 ns setup slack, compared with +1.855 ns
+  in the SPI family build. It also had 136 slew and 81 capacitance violations.
+  The routed gate tests failed on SPI alongside I2C and on CAN receive. The
+  selected hardware baseline is the SPI family build.
 - **What:** fix the max-slew / max-cap warnings (stage 2: 86 / 34; 37ce3e2: 109 / 60,
   slow corner 198 slew pins, worst 4.3 ns vs 2.5 ns limit).
 - **Cause (37ce3e2 harden):** size-1 cells (61 of them `buf_1`, plus a221oi_1 / nand4_1)
@@ -29,9 +40,10 @@ pick what the requirements call for. Each entry: what, why, cost, risk, when.
   (was +6.1 ns on that path at 60c53c7; placement variance, edge_frame is not on it).
   Decision 2026-12-16: left as is (+2.39 ns meets 60 MHz; precheck, gate-level pass).
 - **Options when we do it:**
-  1. Config: `RUN_POST_GRT_DESIGN_REPAIR` + `RUN_POST_GRT_RESIZER_TIMING` (LibreLane
-     3.1.0rc1, both off by default, marked experimental): repair with routed wire loads.
-     No RTL change; one harden (~35 min) to try.
+  1. Tune the repair using the remaining extracted violations. In the SPI
+     family build the worst slew is on a kit control net, and the largest
+     capacitance is on a kit configuration write-data net. Check B1 for the
+     configuration path and retest the kit control path after placement.
   2. RTL: register the pool outputs (pool_line etc.) before the 4-kit fan-out: about
      halves the path, but +1 cycle pool -> kit (models, lockstep, protocol timing).
 - **Why:** sign-off quality; precheck may flag them; timing margin.
@@ -63,55 +75,94 @@ pick what the requirements call for. Each entry: what, why, cost, risk, when.
 
 ## Kit (found by weavec protocols, 2026-12-16)
 
-### B6. Option to stop bdone from pushing the RX FIFO
-- **What:** a kit misc bit that gates `push <= bdone` (kit.v `rx_push`), so the bit
-  counter can pace or count without writing the RX FIFO.
-- **Why:** bdone always pushes the aligned shift register. SPI (`protocols/spi.yaml`)
-  and I2C (`protocols/i2c.yaml`) push their own words (rx_commit / MOV rx_push), so
-  they must keep the counter from ever reaching N: SPI counts SCK periods in the
-  thread, I2C clears the counter on every timer restart. Both lost words to a stray
-  bdone push before that was found.
-- **Cost:** 1 config bit, 1 AND gate per kit; weavec + map entry. Misc bit 7 is being taken by
-  `edge_frame` (hardware start-edge timer restart, in progress in another session), so this needs
-  a new bit (kit config bits 61-80 are unused).
-- **When:** before the RTL freeze, if more protocols hit it.
+### B6. Decouple counter completion from RX commit
 
-### B7. Fast SPI / sync serial: sample strobe at the end of a pulse symbol
-- **What:** a pool "symbol end" strobe the kit can shift on (or a sampler strobe on
-  the rising SCK segment), so MISO is shifted in by hardware for every bit.
-- **Why:** SPI today shifts the last MISO bit with a thread `sh_step` after the last
-  SCK edge, so the timer must not tick again before the thread reacts: SCK half
-  period >= 16 cycles (measured; 12 fails), i.e. <= ~1.9 MHz. The catalogue target
-  is 15 MHz.
-- **Cost:** small (one more take source in the pool, one kit mux candidate).
-- **When:** before the freeze if SPI / QSPI / JTAG speed counts in the write-up.
+`manual_rx_commit` leaves the receive shifter intact on `bdone` and lets the
+sequencer decide when to push the word to the RX FIFO. The flash reader uses it
+to keep just the returned data after the command and dummy clocks.
 
-### B8. UART test assumptions to undo (edge_frame fix)
-The edge_frame fix (D22) is real hardware, but two test shortcuts came with it. Each one
-weakens what "UART passes" proves until it is undone.
-- **B8a. DONE 2026-12-16 (7ec2db6): loopback delay is redrawn only after `loopback_idle`
-  cycles at one level; uart.yaml is back to jitter 8, idle 10 * period; periods 8 / 12 / 20
-  pass on seeds 1-3, 521 passes.** Original note: loopback jitter was off (`loopback_jitter: 1`).
-  - Why it was turned off: `test/test_proto.py` redraws the random delay whenever the
-    last 32 samples are equal. At short periods that happens inside a frame, which
-    stretches or shrinks a data bit by up to 7 cycles. Real lines don't do that.
-  - Cost of leaving it off: there is no check that frames at random arrival phases
-    decode. Period 8 (7.5 Mbaud) is proven only with no timing variation.
-  - Fix: redraw the delay only between frames (for example, after the stop bit has been
-    high for half a period and before the next falling edge, or driven by the oracle's
-    frame boundaries). Then set `loopback_jitter: 8` again and re-run periods 8, 16, 20
-    and 521 with several seeds. Owner: whoever owns `test/test_proto.py`.
-- **B8b. One invalid startup frame allowed (`receive: max_invalid: 1`).**
-  - The armed receiver reads the low loopback line before outputs are enabled as one
-    frame with stop bit 0. A real UART flags that as a framing error, and the test
-    checks it.
-  - Fix options: have the bench hold the line high until gctl, or allow invalid words
-    only before the first send. Then set `max_invalid: 0`.
-- **B8c. No baud mismatch test.** TX and RX share the same `period`. Real devices are off
-  by up to about 2-3 %, which matters most at period 8 (1 cycle = 12.5 %).
-  - Fix: a bench option to run the TX lane at period +-N % (separate tx/rx timer div),
-    then find the real floor with a mismatch.
-- **When:** B8c before UART counts at speeds below period 20 in the write-up. B8b any time.
+### B7. Fast SPI and the synchronous serial family
+
+The SPI controller uses two kits and one sequencer thread. The TX kit generates
+SCK, launches MOSI and drives CS. It passes an internal sample strobe to the RX
+kit, which delays it to align with synchronized MISO. `protocols/spi.yaml`
+selects modes 0-3, either bit order, 4-32 bits per word, and a 15 MHz SCK at
+60 MHz core (`half=2`). Use `half=4` for 7.5 MHz. The existing slot table can
+schedule other threads while either kit is shifting.
+
+Queue words in the TX kit and read results from the paired RX FIFO. Queued
+words can share one CS assertion and run without an SCK gap when receive space
+is reserved. An empty TX queue or insufficient RX space ends the burst at a
+word boundary. Free RX space to resume a pending transfer under a new CS
+assertion. The sequencer can also stop a burst, which discards pending samples
+from its partial word. The RX sample delay is configurable for the device's
+valid-data window. The default of nine core clocks is counted from the
+internal sample edge and includes the I/O pipeline.
+
+Run `make spi-check` from `test/` for modes 0-3 with concurrent UART and I2C,
+two uninterrupted 32-bit words per CS, FIFO backpressure, abort, and reset
+during a burst. The RTL matrix checks an edge on the companion bus during SPI
+CS. The model passes all four modes with zero through three added core clocks
+of target response delay. The delay sweep uses modeled pin timing.
+`make proto P=spi D="mode=3 half=4"` tests the lower speed.
+
+`spi_target.yaml` supports modes 0-3, both bit orders and 4-32 bits per word at
+5 MHz on the 60 MHz core. It uses a single kit without a sequencer thread.
+The shared shifter captures synchronized input on the sample edge, and the
+sampler holds the transmit bit until the next launch edge. Queue TX replies before
+asserting CS. A select pulse with no clocks does not consume a word. When TX
+runs empty, the target returns zero. Drain RX before both entries fill because
+the external controller can keep clocking. The bench checks both extremes of
+the external-clock phase, with one tested half-period for CS setup and bus
+release. It also checks replies and MISO output enable. A short-word model
+sweep passed at 6 MHz and failed the MISO drive checks at 7.5 MHz and 15 MHz.
+The 5 MHz preset leaves an extra core cycle per half-period. A 15 MHz target
+requires a shorter path or a separately constrained SCK-clocked datapath.
+
+`spi_flash_read.yaml` supports mode-0 1-1-2 and 1-1-4 output reads at 15 MHz.
+The controller sends the opcode and 24-bit address on IO0 and releases IO0
+before eight dummy clocks. The paired RX kit then captures eight dual/quad
+symbols. CS stays asserted across the two phases. Queue one request at a time.
+The sequencer's `WAIT bdone` clears the completion flag for the next burst.
+Removing the separate clears reduced the verified read from 344 to 320 core
+clocks under CS at 60 MHz. The gap from the command's last rising edge to
+the first dummy rising edge fell from 84 to 68 core clocks.
+Real quad peripherals need QE configured in advance. See the Fast Read Dual
+Output and Fast Read Quad Output figures in the [W25Q128JV datasheet](https://www.winbond-electronics.com/pdf-7d/w25q128jvsjq.pdf#page=31).
+
+`make spi-family-check` from `test/` exercises target modes and input phases,
+both flash widths, and quad flash with UART in a shared slot schedule.
+Gate-level tests model the existing SRAM input delay cells with one simulation
+tick so the SRAM sees the pre-edge address and data. Extracted STA checks the
+actual SRAM setup and hold times.
+
+1. **Remaining flash path.** 1-4-4 needs parallel address output before the
+   direction changes to parallel receive.
+2. **Remaining design-set users.** Exercise the shared timing with JTAG scans,
+   SWD turnaround and parity, and continuous I2S with independently checked
+   word-select timing. Use these cases to close the shared hardware before
+   relying on it for factory-phase YAMLs.
+
+Require pin-oracle and RX word checks in the model and RTL, then run final
+netlist simulation and check the 60 MHz implementation after shared RTL
+changes. Measure the external I/O and peripheral timing on hardware before
+claiming a board rate. Measure shared-pool reuse if a composition needs more
+than the two remaining kits. The current full-duplex UART uses both of them.
+
+### B8. UART loopback verification
+
+- **B8a. Per-frame delay.** Since `7ec2db6`, the bench redraws the 0–7 cycle loopback
+  delay only after a long constant level. The threshold is `data_bits + 4` nominal bit
+  periods, which keeps the delay constant within every supported frame.
+- **B8b. Startup framing.** The model and RTL benches hold RX idle high during setup
+  and connect the loopback after TX reaches idle high. The test requires zero invalid
+  RX words.
+- **B8c. Clock mismatch.** `rx_period_offset_pct` sets the RX bit period independently
+  of TX. The RX phase accounts for the two clocks from edge detection through timer
+  restart relative to the sampler input, with one clock of margin to rearm before
+  a back-to-back start bit. `make uart-check` in `test/` checks ±3% RX bit-period offsets
+  at 8 and 20 TX clocks per bit, corresponding to nominal TX rates of 7.5 and 3 Mbaud
+  at 60 MHz. It also drives back-to-back frames directly into RX at 7.5 Mbaud.
 
 ### B9. Async family RTL fixes (2026-12-17, not yet hardened)
 

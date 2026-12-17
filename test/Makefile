@@ -71,3 +71,38 @@ proto-trace:
 	rm -f results_trace.xml
 	$(MAKE) -B COCOTB_TEST_MODULES=test_proto_trace COCOTB_RESULTS_FILE=results_trace.xml PROTO=$(P) PROTO_D="$(D)"
 	python3 -m cocotb_tools.check_results results_trace.xml
+
+# UART formats, independent pin timing, receive errors, and clock mismatch.
+.PHONY: uart-check uart-slow-check
+uart-check:
+	$(MAKE) COCOTB_TEST_MODULES=test_uart COCOTB_RESULTS_FILE=results_uart.xml
+	python3 -m cocotb_tools.check_results results_uart.xml
+
+# The 300-baud case spans roughly two million 60 MHz core cycles.
+uart-slow-check:
+	$(MAKE) SIM=verilator SIM_BUILD=sim_build/uart_slow EXTRA_ARGS="--timing -Wno-fatal" \
+		COCOTB_TEST_MODULES=test_uart_slow COCOTB_RESULTS_FILE=results_uart_slow.xml
+	python3 -m cocotb_tools.check_results results_uart_slow.xml
+
+# Full-duplex mode matrix with concurrent UART/I2C and FIFO backpressure.
+.PHONY: spi-check
+spi-check:
+	$(MAKE) COCOTB_TEST_MODULES=test_spi COCOTB_RESULTS_FILE=results_spi.xml
+	python3 -m cocotb_tools.check_results results_spi.xml
+
+# External SCK at opposite core phases, plus both flash turnaround widths.
+.PHONY: spi-family-check
+spi-family-check:
+	set -e; for mode in 0 1 2 3; do for phase in 1 16665; do \
+		result=results_spi_target_$${mode}_$${phase}.xml; \
+		$(MAKE) COCOTB_TEST_MODULES=test_proto COCOTB_RESULTS_FILE=$$result PROTO=spi_target \
+			PROTO_D="mode=$$mode bits=32 msb=$$((mode % 2)) phase_ps=$$phase"; \
+		python3 -m cocotb_tools.check_results $$result; \
+	done; done
+	set -e; for width in 2 4; do \
+		result=results_spi_flash_$$width.xml; \
+		$(MAKE) COCOTB_TEST_MODULES=test_proto COCOTB_RESULTS_FILE=$$result PROTO=spi_flash_read PROTO_D="width=$$width"; \
+		python3 -m cocotb_tools.check_results $$result; \
+	done
+	$(MAKE) COCOTB_TEST_MODULES=test_sync_family COCOTB_RESULTS_FILE=results_sync_family.xml
+	python3 -m cocotb_tools.check_results results_sync_family.xml

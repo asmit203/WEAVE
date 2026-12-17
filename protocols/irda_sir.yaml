@@ -1,0 +1,54 @@
+# IrDA SIR transmitter (IrPHY 1.4 section 5.2): 8N1 at 115.2 kbaud where every 0
+# bit is an infrared pulse of 3/16 of the bit time and 1 bits are dark. The kit
+# shifts the UART frame into the pool's pulse codec, which plays symbol 0 as 3
+# ticks high + 13 low and symbol 1 as 16 ticks low; the kit timer ticks at 16x
+# the bit rate (1.63 us pulses). The receive direction is not covered: decoding
+# pulses back into bits needs a pulse-to-bit timer the kit does not have.
+name: irda_sir
+title: IrDA SIR (transmitter)
+extends: uart
+family: async
+roles: [transmitter]
+speeds: ["115.2 kbaud"]
+oracle: "own model (bench.irda_oracle: pulse width and bit grid)"
+params:
+  period: 521                # bit time in clocks (checks)
+  div: 8333                  # timer: 60 MHz / (16 * 115200) * 256
+lanes:
+  tx:
+    config: {div: div, phase: 0, timer_scale4: 0, bcn: 10}
+    misc: [tmr_on]
+    mux:
+      lane_out2: pool_line   # LED drive from the pulse codec
+    pins:
+      IR_TX: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop
+          li r0, 0xFFFF
+          li r1, 0xFFFF
+          mov sh_load, r0             ; idle: dark
+      next:
+          wait !tx_empty
+          act sh_load_tx, bc_clear
+          act tmr_restart
+          act pulse_start
+          clrf bdone
+          wait bdone                  ; 10 symbols taken (start, 8 data, stop)
+          clrf pulse_done
+          wait pulse_done             ; the stop symbol has finished
+          act pulse_stop
+          act tmr_stop
+          jmp next
+  rx: null
+pool:
+  pc:
+    lane: tx
+    misc: 0                  # one-bit symbols, idle level 0 (dark)
+    # symbol 0: 3 ticks high (last 0), 13 ticks low (last 1); symbol 1: 16 low.
+    seg: [3 | 256, 13 | 512, 0, 0,   16 | 512, 0, 0, 0,   0, 0, 0, 0,   0, 0, 0, 0]
+test:
+  timeout_cycles: 2000000
+  drain_cycles: "36 * period"   # FIFO holds 3 frames past the last push
+  data: [0x00, 0xFF, 0x55, 0xAA, 0xC0, 0x7E, 0x01, 0x80]
+  send: {lane: tx, codec: uart}
+  decode: {oracle: irda, pin: IR_TX}

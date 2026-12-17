@@ -30,7 +30,7 @@ KIT_TXSTAGE = C.REGS["kit"][("tx_stage", "w")][0]
 KIT_RXWORD = C.REGS["kit"][("rx_word", "r")][0]
 KIT_RXPOP = C.REGS["kit"][("rx_pop", "w")][0]
 SB = C.REG_BITS["kit_status"]
-TXF_FULL, RXF_EMPTY = 1 << SB["txf_full"], 1 << SB["rxf_empty"]
+TXF_FULL, RXF_EMPTY, TXF_EMPTY = 1 << SB["txf_full"], 1 << SB["rxf_empty"], 1 << SB["txf_empty"]
 
 
 class Bench:
@@ -131,12 +131,19 @@ class Bench:
 def run_device(b, sigs, dev):
     """Clock a bench.py device: chip output levels in, pin drives out, every clock."""
     outs = [s for s, p in sigs.items() if p["dir"] == "out"]
+    observe_oe = getattr(dev, "oe_signals", ())
     for s, v in dev.initial().items():
         b.drive_sig(sigs[s], v)
+    pending = {}
     while True:
         yield
-        for s, v in dev.step({s: b.chip_level(sigs[s]) for s in outs}).items():
+        # Match cocotb: a reply driven after the observed clock edge is
+        # visible to the chip at the following edge.
+        for s, v in pending.items():
             b.drive_sig(sigs[s], v)
+        levels = {s: b.chip_level(sigs[s]) for s in outs}
+        levels.update({f"{s}.oe": (b.chip.uio_oe >> (sigs[s]["index"] - 6)) & 1 for s in observe_oe})
+        pending = dev.step(levels)
 
 
 def run(name, overrides=None, seed=1, log=print):
@@ -152,10 +159,13 @@ def run(name, overrides=None, seed=1, log=print):
     idle = int(ev(t.get("loopback_idle", 32), params, "test.loopback_idle"))
     assert idle >= jit, "test.loopback_idle must be >= loopback_jitter"
     rng = random.Random(seed)
+    loopbacks = [(sigs[o], sigs[i], o) for o, i in (t.get("loopback") or {}).items()]
+    idle_high = t.get("loopback_idle_high", False) or "loopback_idle_level" in t
+    idle_level = int(t.get("loopback_idle_level", 1))   # wire level at idle (0: inverted line)
 
     def wire(po, pi):
-        hist = collections.deque([1] * jit, maxlen=jit)
-        d, run = 0, idle
+        hist = collections.deque([idle_level] * jit, maxlen=jit)
+        d, run = rng.randrange(jit) if idle_high else 0, idle
         while True:
             yield
             v = b.pin(po)
@@ -173,11 +183,22 @@ def run(name, overrides=None, seed=1, log=print):
             for sig, buf in samples.items():
                 buf.append(b.pin(sigs[sig]))
 
-    data = t.get("data") or []
+    vec = bench.Vectors(t, params, ev)
+    data = vec.tx
     dev = t.get("device")
     device = bench.make_device(dev, params, data, ev) if dev else None
+    master = bench.SpiMaster(t["master"], params, data, ev) if t.get("master") else None
     snd, rcv = t.get("send"), t.get("receive")
+
+    def rx_expect():
+        if rcv.get("expect_list"):
+            return rcv["expect_list"]
+        if "expect" in rcv:
+            return [ev(rcv["expect"], {**params, "d": d}, "test.receive.expect") for d in vec.line]
+        return list(vec.line)
     got_rx, n_inv = [], [0]
+    master_bits = []
+    errs = []
 
     def pop_rx(lane):
         page = C.KIT_PAGES[lanes[lane]["kit"]]
@@ -185,18 +206,25 @@ def run(name, overrides=None, seed=1, log=print):
             r = yield from b.rd(page + KIT_RXWORD, 4)
             w = r[0] | r[1] << 8 | r[2] << 16 | r[3] << 24
             yield from b.wr(page + KIT_RXPOP, 0)
-            if "valid" in rcv and not ev(rcv["valid"], {**params, "w": w}, "test.receive.valid"):
+            value = bench.rx_fifo_data(rcv, params, w, ev)
+            if value is None:
                 n_inv[0] += 1                       # e.g. framing error: counted, not compared
                 log(f"receive {rcv['lane']}: invalid word {w:#x}")
                 continue
-            got_rx.append(ev(rcv["word"], {**params, "w": w}, "test.receive.word"))
+            got_rx.append(value)
 
     def main():
+        if master:
+            for name, level in master.levels(1, 0, 0).items():
+                b.drive_sig(sigs[name], level)
         yield from b.cycles(10)                     # test/test.py start(): 10 clocks of reset, 10 out
         b.rst_n = 1
         yield from b.cycles(10)
-        for o, i in (t.get("loopback") or {}).items():
-            b.start(wire(sigs[o], sigs[i]))
+        for po, pi, _ in loopbacks:
+            if idle_high:
+                b.drive(pi, idle_level)
+            else:
+                b.start(wire(po, pi))
         if device:
             b.start(run_device(b, sigs, device))
         for s in comp.image:
@@ -209,33 +237,75 @@ def run(name, overrides=None, seed=1, log=print):
                 yield from b.wr(s["addr"], s["data"])
         b.start(cap())
         yield from b.cycles(100)
+        if idle_high:
+            for po, pi, o in loopbacks:
+                assert b.pin(po) == idle_level, f"loopback output {o} did not reach its idle level"
+                b.start(wire(po, pi))
         if snd:
             page = C.KIT_PAGES[lanes[snd["lane"]]["kit"]]
-            for d in data:
-                w = ev(snd["word"], {**params, "d": d}, "test.send.word")
+            for index, d in enumerate(data):
+                if isinstance(d, bench.Idle):             # silent interval: drain, then wait
+                    while not (yield from b.rd(page + KIT_STATUS))[0] & TXF_EMPTY:
+                        if rcv:
+                            yield from pop_rx(rcv["lane"])
+                    # Keep popping RX during the gap: replies arrive in it, and the
+                    # RX FIFO is only two words deep.
+                    end = b.chip.cycles + bench.idle_cycles(d, params)
+                    while (left := end - b.chip.cycles) > 0:
+                        yield from b.cycles(min(left, 500))
+                        if rcv:
+                            yield from pop_rx(rcv["lane"])
+                    continue
+                w = bench.tx_fifo_word(snd, params, d, ev)
                 while (yield from b.rd(page + KIT_STATUS))[0] & TXF_FULL:
                     if rcv:
                         yield from pop_rx(rcv["lane"])
                 yield from b.wr(page + KIT_TXSTAGE, [(w >> 8) & 0xFF, (w >> 16) & 0xFF, (w >> 24) & 0xFF, w & 0xFF])
                 if rcv:
                     yield from pop_rx(rcv["lane"])
+                if snd.get("wait_rx"):
+                    for _ in range(200):
+                        if len(got_rx) > index:
+                            break
+                        yield from b.cycles(20)
+                        yield from pop_rx(rcv["lane"])
+                    else:
+                        raise AssertionError("timed out waiting for the reply before queuing another word")
+        if master:
+            miso = sigs[master.miso]
+            oe = 1 << (miso["index"] - 6)
+            for drives, clocks, capture in master.steps():
+                for name, level in drives.items():
+                    b.drive_sig(sigs[name], level)
+                yield from b.cycles(clocks)
+                if capture == "released":
+                    if b.chip.uio_oe & oe:
+                        errs.append("SPI target drove MISO while deselected")
+                elif capture is not None:
+                    master_bits.append(b.pin(miso) << capture)
+                    if not b.chip.uio_oe & oe:
+                        errs.append("SPI target disabled MISO at a sample edge")
+            replies = [sum(master_bits[i:i + master.bits]) for i in range(0, len(master_bits), master.bits)]
+            if replies != master.expected:
+                errs.append(f"SPI target sent {replies}, expected {master.expected}")
+            else:
+                log(f"SPI target sent {len(replies)} words, all match")
         if rcv:                                     # wait for every expected RX word
-            n_exp = len(rcv.get("expect_list") or data)
-            left = int(t.get("timeout_cycles", 2_000_000))
+            n_exp = len(rx_expect())
+            left = ev(t.get("timeout_cycles", 2_000_000), params, "test.timeout_cycles")
             while len(got_rx) < n_exp and left > 0:
                 yield from b.cycles(500)
                 left -= 500
                 yield from pop_rx(rcv["lane"])
-        yield from b.cycles(int(t.get("drain_cycles", 2000)))
+        yield from b.cycles(ev(t.get("drain_cycles", 2000), params, "test.drain_cycles"))
         if rcv:
             yield from pop_rx(rcv["lane"])
 
     b.run(main())
-    errs = []
     dec = t.get("decode")
     if dec:
         try:
-            got, exp = bench.run_oracle(dec, samples, params)
+            got, exp = bench.run_oracle(dec, samples, params, vec)
             exp = data if exp is None else exp
         except AssertionError as e:
             got, exp = f"error: {e}", data
@@ -243,15 +313,15 @@ def run(name, overrides=None, seed=1, log=print):
             errs.append(f"decode ({dec['oracle']} oracle): {got}, expected {exp}")
         else:
             log(f"decode ({dec['oracle']} oracle): {len(got)} values match")
+    errs += bench.run_sigrok(t.get("sigrok"), samples, params, log, vec)
     if dev:
-        exp = t.get("device_expect", data)
+        exp = t.get("device_expect", vec.device if vec.device is not None else data)
         if device.got != exp:
             errs.append(f"device {dev['model']} received {device.got}, expected {exp}")
         else:
             log(f"device {dev['model']}: received {len(device.got)} values, all match")
     if rcv:
-        exp = rcv.get("expect_list") or \
-            [ev(rcv.get("expect", "d"), {**params, "d": d}, "test.receive.expect") for d in data]
+        exp = rx_expect()
         max_inv = int(rcv.get("max_invalid", 0))
         if got_rx != exp:
             errs.append(f"receive {rcv['lane']}: {[hex(x) for x in got_rx]}, expected {[hex(x) for x in exp]}")

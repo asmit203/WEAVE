@@ -36,8 +36,8 @@ global:
 kit:
   bits: 208
   fields:
-    - {name: div,     lsb: 0,   width: 24, doc: "Timer period in 1/256 clock cycles (>= 512)"}
-    - {name: phase,   lsb: 24,  width: 16, doc: "Timer phase loaded on restart, whole cycles: first tick (div/256 - phase) cycles later"}
+    - {name: div,     lsb: 0,   width: 24, doc: "Timer period in 1/256 timer units"}
+    - {name: phase,   lsb: 24,  width: 16, doc: "Timer phase on restart in whole timer units; first tick after div/256 - phase units"}
     - {name: emode0,  lsb: 40,  width: 2,  doc: "Edge detector 0: 1 rising, 2 falling, 3 both"}
     - {name: emode1,  lsb: 42,  width: 2,  doc: "Edge detector 1"}
     - {name: maj,     lsb: 44,  width: 1,  doc: "Sampler: majority of 3 clock samples"}
@@ -46,6 +46,15 @@ kit:
     - {name: msb,     lsb: 53,  width: 1,  doc: "Shift MSB first"}
     - {name: len,     lsb: 54,  width: 6,  doc: "RX word length for the right-align barrel"}
     - {name: rxdir,   lsb: 60,  width: 1,  doc: "Shift register is RX (shifts on sampled / pool RX bits)"}
+    - {name: clocked_shift, lsb: 61, width: 1, doc: "Timer generates a clock on the tick source; shift and count on its return to idle"}
+    - {name: sync_mode, lsb: 62, width: 2, doc: "Synchronous transfer: 0 off, 1 controller clock/TX/CS, 2 delayed RX, 3 target"}
+    - {name: sync_peer, lsb: 64, width: 2, doc: "Paired kit for the synchronous transfer link"}
+    - {name: sync_phase, lsb: 66, width: 1, doc: "Sample on the trailing edge instead of the leading edge"}
+    - {name: sync_polarity, lsb: 67, width: 1, doc: "Invert the clock output in synchronous controller mode"}
+    - {name: sync_delay, lsb: 68, width: 4, doc: "RX sample delay after the internal edge, in core clocks (1-12)"}
+    - {name: manual_rx_commit, lsb: 72, width: 1, doc: "Keep counter-done events and the RX shifter without automatically writing RX"}
+    - {name: sync_seq_oe, lsb: 73, width: 1, doc: "Use SETP output enables with synchronous controller data and clock outputs"}
+    - {name: timer_scale4, lsb: 74, width: 1, doc: "One timer unit is four core clocks rather than one"}
     - {name: route_a, lsb: 81,  width: 48, array: [16, 3], doc: "Source mux selects, bank A: smx[m] = cand[(3m + sel) % 16]"}
     - {name: misc,    lsb: 129, width: 8,  doc: "Misc enables",
        bits: {tmr_on: 0, smx15_restart: 1, bc_smx14: 2, tx_shift_tick: 3, oe_all: 4, rx_irq: 5, seq_pins: 6,
@@ -76,7 +85,7 @@ kit:
     - {name: lane_in1,   rtl: "lane_in[1]"}
     - {name: lane_in2,   rtl: "lane_in[2]"}
     - {name: lane_in3,   rtl: "lane_in[3]"}
-    - {name: tick,       rtl: "tick0"}
+    - {name: tick,       rtl: "timer_out"}
     - {name: pool_line_b, rtl: "p_line"}
     - {name: x4,         rtl: "x_in[4]"}
     - {name: x5,         rtl: "x_in[5]"}

@@ -1,0 +1,45 @@
+# DMX512-A (ANSI E1.11): 250 kbaud 8N2 over RS-485. A packet is BREAK (>= 88 us),
+# MARK AFTER BREAK (>= 8 us), the start code and up to 512 slots. The host sends
+# the break as all-low TX words (3 x 44 us) and the MAB as one all-high word.
+# The receiver reports the break as an all-low frame (data 0, framing error).
+name: dmx512
+title: DMX512-A
+extends: uart
+family: async
+roles: [controller, receiver]
+speeds: ["250 kbaud"]
+oracle: sigrok dmx512 + own model (frames.decode_dmx)
+params:
+  period: 240                # 60 MHz / 250000
+  stop_half_bits: 4          # two stop bits
+lanes:
+  tx:
+    pins:
+      DMX_TX: {dir: out, pin: uo0, from: lane_out2}
+  rx:
+    pins:
+      DMX_RX: {dir: in, pin: ui0, to: lane_in0}
+test:
+  loopback: {DMX_TX: DMX_RX}
+  loopback_idle_high: true
+  loopback_jitter: 8
+  loopback_idle: "(data_bits + 6) * period"
+  timeout_cycles: 4000000
+  drain_cycles: "8 * period"
+  frames:
+    kind: dmx
+    list:
+      # A full universe first: the sigrok decoder finds the next break only after
+      # slot 512 (a shorter packet followed by a break reads as one more slot).
+      - {start: 0, count: 512, mul: 37, add: 5}
+      - {start: 0, slots: [0, 255, 128, 1, 2, 3, 64, 200, 17, 99, 0, 254], break_words: 4}
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: DMX_TX, check: dmx}
+  receive: {lane: rx, codec: uart}
+  sigrok:
+    # The decoder needs a whole number of samples per microsecond: 10 MHz.
+    - pins: [DMX_TX]
+      resample: 6
+      stack: "dmx512"
+      match: "^(\\d+) / 0x"
+      expect: messages

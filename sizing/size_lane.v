@@ -107,9 +107,9 @@ module size_lane #(
       smx[m] <= cand[(m * 3 + route[m*3 +: 3]) % 16];
 
   blk_baud u_b0 (.clk(clk), .rst_n(rst_n), .en(route[72]), .restart(acts[0] | (smx[22] & route[73])),
-                 .cfg_div(div0), .cfg_phase(phase0), .tick(tick0));
+                 .cfg_scale4(1'b0), .cfg_div(div0), .cfg_phase(phase0), .tick(tick0));
   blk_baud u_b1 (.clk(clk), .rst_n(rst_n), .en(route[74]), .restart(acts[1]),
-                 .cfg_div(div1), .cfg_phase(24'd0), .tick(tick1));
+                 .cfg_scale4(1'b0), .cfg_div(div1), .cfg_phase(24'd0), .tick(tick1));
   blk_edge u_e0 (.clk(clk), .rst_n(rst_n), .din(smx[0]), .cfg_mode(emode0), .edge_o(edg0));
   blk_edge u_e1 (.clk(clk), .rst_n(rst_n), .din(smx[1]), .cfg_mode(emode1), .edge_o(edg1));
   blk_sampler u_s (.clk(clk), .rst_n(rst_n), .din(smx[2]), .tick(tick0), .cfg_maj(maj),

@@ -127,6 +127,12 @@
   "//": "Metal4 obstruction show up as illegal overlaps (there is no metal there in the GDS).",
   "ERROR_ON_ILLEGAL_OVERLAPS": 0,
 
+  "//": "Repair signal loads after global routing and allow extra detailed-route antenna passes.",
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
+  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 25,
+  "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 25,
+  "DRT_ANTENNA_REPAIR_ITERS": 5,
+
   "//": "Repair setup again with global-route parasitics (kit readback -> sequencer register file path).",
   "RUN_POST_GRT_RESIZER_TIMING": true,
 

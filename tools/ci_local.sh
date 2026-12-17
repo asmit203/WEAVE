@@ -69,6 +69,9 @@ if [ "$MODE" != noharden ]; then
   step "lockstep"       lockstep.log c "cd $P/test && SEED=$SEED ROUNDS=40 COCOTB_RESULTS_FILE=results_lockstep.xml make COCOTB_TEST_MODULES=test_lockstep && python3 -m cocotb_tools.check_results results_lockstep.xml"
   step "block tests"    blocks.log   c "cd $P && python3 test/blocks/run_blocks.py"
   step "protocols"      proto.log    c "cd $P/test && for p in ../protocols/*.yaml; do make proto P=\$(basename \$p .yaml) || exit 1; done"
+  step "UART framing and baud rates" uart.log c "cd $P/test && make uart-check uart-slow-check"
+  step "SPI modes and slots" spi.log c "cd $P/test && make spi-check"
+  step "SPI target and flash" spi_family.log c "cd $P/test && make spi-family-check"
 fi
 [ "$MODE" = fast ] && { echo "== $([ $FAIL = 0 ] && echo ALL PASS || echo FAILED)"; exit $FAIL; }
 
@@ -84,8 +87,9 @@ g = lambda k: m.get(k, "n/a")
 print(f"util {g('design__instance__utilization')}  setup ws {g('timing__setup__ws')}  hold ws {g('timing__hold__ws')}")
 print(f"setup vio {g('timing__setup_vio__count')}  hold vio {g('timing__hold_vio__count')}  DRC {g('route__drc_errors')}  "
       f"LVS {g('design__lvs_error__count')}  antenna {g('antenna__violating__nets')}")
+print(f"max slew {g('design__max_slew_violation__count')}  max capacitance {g('design__max_cap_violation__count')}")
 fails = [k for k in ("timing__setup_vio__count", "timing__hold_vio__count", "route__drc_errors",
-                     "design__lvs_error__count") if m.get(k, 1) != 0]
+                     "design__lvs_error__count", "antenna__violating__nets") if m.get(k, 1) != 0]
 sys.exit(1 if fails else 0)
 EOF
 }
@@ -112,6 +116,10 @@ step "gate-level test"  gl.log       c "cd $P/test && cp ../tt_submission/*.v ga
 step "gate-level protocols" gl_proto.log c "cd $P/test && for p in ../protocols/*.yaml; do q=\$(basename \$p .yaml); \
   GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make -B COCOTB_TEST_MODULES=test_proto COCOTB_RESULTS_FILE=results_gl_\$q.xml PROTO=\$q \
   && python3 -m cocotb_tools.check_results results_gl_\$q.xml || exit 1; done"
+
+step "gate-level SPI modes" gl_spi.log c "cd $P/test && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make spi-check"
+step "gate-level UART" gl_uart.log c "cd $P/test && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make uart-check"
+step "gate-level SPI family" gl_spi_family.log c "cd $P/test && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make spi-family-check"
 
 echo "== metrics:"; sed 's/^/   /' "$LOG/metrics.log"
 echo "== $([ $FAIL = 0 ] && echo 'ALL PASS: ready for a milestone push (git tag milestone-<name> && git push --tags)' || echo FAILED)"

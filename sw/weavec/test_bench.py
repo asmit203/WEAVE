@@ -3,6 +3,8 @@
 import pathlib
 import sys
 
+import pytest
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bench  # noqa: E402
 
@@ -57,6 +59,18 @@ def test_spi_target_and_oracle():
     assert bench.spi_oracle(cap, {}, cs="CS", sck="SCK", mosi="MOSI") == sends
     assert dev.got == sends
     assert got == [s ^ 0xA5 for s in sends]
+
+
+def test_spi_oracle_checks_trailing_edges_and_period():
+    cap, _, _ = spi_controller([0xA5])
+    spi = {"cs": "CS", "sck": "SCK", "mosi": "MOSI", "half_period": "half"}
+    assert bench.spi_oracle(cap, {"half": 4}, **spi) == [0xA5]
+    with pytest.raises(AssertionError, match="half period"):
+        bench.spi_oracle(cap, {"half": 5}, **spi)
+    last_high = max(i for i, level in enumerate(cap["SCK"]) if level)
+    cap["SCK"][last_high + 1:] = [1] * (len(cap["SCK"]) - last_high - 1)
+    with pytest.raises(AssertionError, match="15 clock edges"):
+        bench.spi_oracle(cap, {"half": 4}, **spi)
 
 
 def test_i2c_target_and_oracle():

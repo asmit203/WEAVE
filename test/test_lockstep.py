@@ -37,10 +37,13 @@ SEQ_FLAGS = list(range(24, 32))  # sequencer-side flags (kit flags need the kit 
 KIT_OUTS = ("flags", "mov_a", "mov_b", "mov_c", "lane_out", "lane_oe", "to_pool", "to_x", "rx_push",
             "irq", "rdata")
 KIT_STATE = {"acts": "acts", "mw": "mw", "mp": "mp", "stopped": "stopped", "bank": "bank",
+             "shift_clock": "shift_clock",
              "sp_out": "sp_out", "sp_oe": "sp_oe", "smx": "smx", "cfg": "cfg", "tx_stage": "tx_stage",
              "acc": "u_b0.acc", "tick0": "tick0", "edg0": "edg0", "edg1": "edg1", "prev0": "u_e0.prev",
              "prev1": "u_e1.prev", "hist": "u_s.hist", "sbit": "sbit", "sval": "sval", "bcount": "bcount",
-             "bdone": "bdone", "sh": "u_sh.sh", "sticky": "sticky", "md": "md", "mport": "mport"}
+             "bdone": "count_done", "sh": "u_sh.sh", "sticky": "sticky", "md": "md", "mport": "mport",
+             "sync_state": "sync_state", "sync_drain": "sync_drain", "sync_selected": "sync_selected",
+             "sync_reload": "sync_reload", "sync_samples": "sync_samples"}
 
 STATE = ("halt", "sig", "db", "tbl", "cnt", "v1", "v2", "v3", "t1", "t2", "t3", "p1", "p2", "p3",
          "ir", "kb3", "cf3", "db3", "irqc", "tsl", "tsc", "dsel", "commit", "tbl_sh", "h_pend")
@@ -369,7 +372,7 @@ class Lockstep:
 
 
     def check_kit(self, k, h, km):
-        ins = {n: to_int(getattr(h, n).value)[0] for n in ("lane_in", "pool_in", "x_in")}
+        ins = {n: to_int(getattr(h, n).value)[0] for n in ("lane_in", "pool_in", "x_in", "sync_in")}
         for n, v in km.outputs(ins).items():
             self.cmp(f"kit{k}.{n}", getattr(h, n), v)
         for n, path in KIT_STATE.items():

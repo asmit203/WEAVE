@@ -65,8 +65,8 @@ def uo_bit(dut, bit):
     return int(dut.uo_out.value[bit])  # one bit: MISO may be X between transfers
 
 
-async def start(dut):
-    cocotb.start_soon(Clock(dut.clk, 16, unit="ns").start())
+async def start(dut, period_ps=16_000):
+    cocotb.start_soon(Clock(dut.clk, period_ps, unit="ps").start())
     dut.ena.value = 1
     pins = Pins(dut)
     dut.rst_n.value = 0

@@ -290,6 +290,7 @@ module weave_seq #(
   wire [1:0] cf_n = {arith & as[16], ar == 16'd0};
 
   wire [7:0] fp = (redirect && te == tf) ? npc : fpc[tf*8 +: 8];
+  wire       do_cfg = v3 && op == OP_CFG;
 
   always @(posedge clk) begin
     if (!rst_n) begin
@@ -357,13 +358,15 @@ module weave_seq #(
 
       // ---------------- S3 execute
       act <= 32'd0; mov_we <= 1'b0; mov_pop <= 1'b0; pin_we <= 1'b0; bank_we <= 1'b0;
-      cfg_wr <= 1'b0; irq <= 1'b0;
+      cfg_wr <= do_cfg; irq <= 1'b0;
       flag_clr <= clr && cidx < 5'd16;
       flag_idx <= cidx[3:0];
       act_kit  <= kb;
       mov_port <= port;
       mov_data <= MOV_WIDE_MASK[port] ? rpair : {16'd0, ra};
-      cfg_tgt  <= f2; cfg_waddr <= imm; cfg_wdata <= ra[7:0];
+      // The inactive sequencer shares a config mux with the host. Keep its
+      // payload defined even while the SRAM or register outputs are unknown.
+      {cfg_tgt, cfg_waddr, cfg_wdata} <= do_cfg ? {f2, imm, ra[7:0]} : 18'd0;
       pin_val  <= ir[11:0];
       bank_val <= imm[0];
       if (wr && waddr == CF_SEQ_R_DB_W) db <= db | wdata[T-1:0];
@@ -376,7 +379,6 @@ module weave_seq #(
         case (op)
           OP_ACT:  act <= {22'd0, ir[`ISA_F_AMASK]} << (ir[`ISA_F_AGRP] * 10);
           OP_MOV:  begin mov_we <= ir[`ISA_F_MDIR]; mov_pop <= mov_rd && port == MR_RX_POP; end
-          OP_CFG:  cfg_wr <= 1'b1;
           OP_SETP: pin_we <= 1'b1;
           OP_RSVD_F: halt[te] <= 1'b1;
           OP_SYS: case (sub)

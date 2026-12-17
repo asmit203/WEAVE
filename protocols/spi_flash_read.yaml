@@ -1,0 +1,95 @@
+# Winbond W25Q128JV Fast Read Dual/Quad Output (3Bh/6Bh), mode 0.
+# Send one request at a time: TX word = opcode followed by the 24-bit address.
+# Read eight data symbols after eight dummy clocks. On a real flash, configure
+# QE before using quad mode and provide the required pull-ups on unused pins.
+# Each successful WAIT for bdone clears the event for the next burst.
+name: spi_flash_read
+title: SPI flash dual/quad output read
+family: sync
+params:
+  width: 4
+  half: 2
+  sample_delay: 8
+  reply_delay: 1            # bench clocks before the flash data reaches input pads
+checks:
+  - {expr: "(width == 2) | (width == 4)", msg: "flash data width must be 2 or 4"}
+  - {expr: "half >= 2", msg: "SCK half period must be at least two core clocks"}
+  - {expr: "reply_delay >= 0", msg: "bench reply delay must be nonnegative"}
+lanes:
+  clock:
+    config:
+      div: half * 256
+      bcn: 32
+      msb: 1
+      sync_mode: 1
+      sync_peer: data
+      sync_seq_oe: 1
+    misc: [tmr_on]
+    mux:
+      lane_out1: sout
+      lane_out3: tick
+    pins:
+      IO0: {dir: out, pin: uio0, from: lane_out1}
+      SCK: {dir: out, pin: uio5, from: lane_out3}
+    program: |2
+          ldi r0, 0
+          ldi r1, 0
+          ldi r2, 0x24                      ; bcn 32, MSB first
+          ldi r3, 0x22                      ; bcn 16, MSB first
+          setp 10, 8, 0                     ; drive SCK, release IO0
+      next:
+          wait !tx_empty
+          cfg KIT[6], r2
+          setp 2, 2, 0                      ; drive IO0 for command/address
+          sig 0                             ; request CS and command setup
+          wait sig1
+          act tmr_restart
+          wait bdone
+          setp 2, 0, 0                      ; release IO0 before any dummy clocks
+          wait sig2                         ; receive side is ready for data
+          cfg KIT[6], r3
+          mov tx_push, r0                    ; clocks only: eight dummy, eight data
+          act tmr_restart
+          wait bdone
+          sig 3                             ; data and RX pipeline have drained
+          jmp next
+  data:
+    config:
+      bcn: 32
+      bps: width / 2
+      msb: 1
+      len: width * 8
+      sync_mode: 2
+      sync_peer: clock
+      sync_delay: sample_delay
+      manual_rx_commit: 1
+    misc: [seq_pins]
+    pins:
+      CS:  {dir: out, pin: uio4, from: lane_out0}
+      DQ0: {dir: in, pin: uio0, to: lane_in0}
+      DQ1: {dir: in, pin: uio1, to: lane_in1}
+      DQ2: {dir: in, pin: uio2, to: lane_in2}
+      DQ3: {dir: in, pin: uio3, to: lane_in3}
+    program: |2
+          ldi r0, 0x24 | (width << 2)
+          ldi r1, 0x22 | (width << 2)
+          setp 1, 1, 1
+      next:
+          wait sig0
+          wait !rx_full
+          cfg KIT[6], r0
+          setp 1, 1, 0
+          sig 1
+          wait bdone                       ; command/address, discard RX bits
+          cfg KIT[6], r1
+          sig 2
+          wait bdone                       ; last RX bits contain flash data
+          act rx_commit
+          wait sig3
+          setp 1, 1, 1
+          jmp next
+test:
+  data: [0x123456, 0xD900A5]
+  send: {lane: clock, word: "((0x3B if width == 2 else 0x6B) << 24) | d", wait_rx: true}
+  device: {model: spi_flash_read, cs: CS, sck: SCK, io0: IO0, data: [DQ0, DQ1, DQ2, DQ3], width: width, half: half, reply_delay: reply_delay, reply: "(d * 0x01020304 ^ 0xE19B4C27) & ((1 << (8 * width)) - 1)"}
+  receive: {lane: data, word: "w & ((1 << (8 * width)) - 1)", expect: "(d * 0x01020304 ^ 0xE19B4C27) & ((1 << (8 * width)) - 1)"}

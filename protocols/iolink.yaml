@@ -1,0 +1,42 @@
+# IO-Link (IO-Link Interface and System Specification v1.1.3), master port in
+# SDCI mode at COM2: 38.4 kbaud 8E1. The wake-up request drives C/Q for 75-85 us
+# (here three bit times, 78 us). M-sequences carry MC and CKT (M-sequence type
+# and a six-bit checksum per Annex A.1.6), then the octets of the type.
+# 38.4 kbaud is 1562.5 clocks per bit: the fractional timer divides by 400000/256.
+name: iolink
+title: IO-Link (master, COM2)
+extends: uart
+family: async
+roles: [master (wake-up, M-sequences), receive path]
+speeds: ["COM2 38.4 kbaud"]
+oracle: own model (frames.decode_iolink)
+params:
+  period: 1563               # nearest whole clock count, for the RX phase and checks
+  div: 400000                # 60 MHz / 38400 * 256
+  parity: 1                  # even
+lanes:
+  tx:
+    config: {div: div}
+    pins:
+      CQ_OUT: {dir: out, pin: uo0, from: lane_out2}
+  rx:
+    config: {div: div}
+    pins:
+      CQ_IN: {dir: in, pin: ui0, to: lane_in0}
+test:
+  loopback: {CQ_OUT: CQ_IN}
+  loopback_idle_high: true
+  loopback_jitter: 8
+  loopback_idle: "(data_bits + 4) * period"
+  timeout_cycles: 4000000
+  drain_cycles: "12 * period"
+  frames:
+    kind: iolink
+    list:
+      - wurq
+      - {type: 0, mc: 0xA2}                         # read direct parameter page 1, MinCycleTime
+      - {type: 0, mc: 0xA3}
+      - {type: 1, mc: 0x20, od: [0x12, 0x34]}       # TYPE_1_2 write (2 octets)
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: CQ_OUT, check: iolink}
+  receive: {lane: rx, codec: uart, max_invalid: 1}  # the wake-up pulse reads as one bad frame

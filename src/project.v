@@ -113,11 +113,13 @@ module tt_um_asmit203_weave (
   wire [4*K-1:0] lane_out, lane_oe, lane_in;
   wire [32*K-1:0] to_pool, pool_ret;
   wire [8*K-1:0]  to_x, x_ret;
+  wire [4*K-1:0]  sync_links;
   wire [7:0]     krd [0:K-1];
   wire [K-1:0]   kirq, kpush;
 
   genvar g;
   generate for (g = 0; g < K; g = g + 1) begin : g_kit
+    wire [1:0] sync_peer;
     weave_kit #(.ID(g), .FAW(FAW)) u_kit (
         .clk(clk), .rst_n(r_kit[g]), .wr(kwr && ka[15:8] == CF_PAGE_KIT + g), .waddr(ka[4:0]), .wdata(kwd),
         .raddr(a[4:0]), .rdata(krd[g]),
@@ -126,6 +128,7 @@ module tt_um_asmit203_weave (
         .flag_clr(fclr), .flag_idx(fidx), .flags(kfl[g*24 +: 24]), .mov_a(kma[g*32 +: 32]),
         .mov_b(kmb[g*32 +: 32]), .mov_c(kmc[g*32 +: 32]),
         .lane_in(lane_in[g*4 +: 4]), .pool_in(pool_ret[g*32 +: 32]), .x_in(x_ret[g*8 +: 8]),
+        .sync_in(sync_links[(sync_peer % K)*4 +: 4]), .sync_peer(sync_peer), .sync_out(sync_links[g*4 +: 4]),
         .lane_out(lane_out[g*4 +: 4]), .lane_oe(lane_oe[g*4 +: 4]),
         .to_pool(to_pool[g*32 +: 32]), .to_x(to_x[g*8 +: 8]), .rx_push(kpush[g]), .irq(kirq[g]));
   end endgenerate

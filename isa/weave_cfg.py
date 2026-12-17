@@ -15,6 +15,15 @@ BLOCKS = {
         'msb': (53, 1, None),
         'len': (54, 6, None),
         'rxdir': (60, 1, None),
+        'clocked_shift': (61, 1, None),
+        'sync_mode': (62, 2, None),
+        'sync_peer': (64, 2, None),
+        'sync_phase': (66, 1, None),
+        'sync_polarity': (67, 1, None),
+        'sync_delay': (68, 4, None),
+        'manual_rx_commit': (72, 1, None),
+        'sync_seq_oe': (73, 1, None),
+        'timer_scale4': (74, 1, None),
         'route_a': (81, 48, (16, 3)),
         'misc': (129, 8, None),
         'route_b': (160, 48, (16, 3)),
@@ -165,7 +174,7 @@ REGS = {
 REG_BITS = {'kit_status': {'sval': 0, 'bdone': 1, 'rxf_full': 2, 'rxf_empty': 3, 'txf_full': 4, 'txf_empty': 5}}
 GCTL = {'out_en': 0, 'seq_irq': 1, 'kit_irq0': 2, 'kit_irq1': 3, 'kit_irq2': 4, 'kit_irq3': 5}
 KIT_CAND = ['pool_line', 'sout', 'sbit', 'rx_bit', 'sout_b', 'pool_rxv', 'lane_in0', 'lane_in1', 'lane_in2', 'lane_in3', 'tick', 'pool_line_b', 'x4', 'x5', 'x6', 'x7']
-KIT_CAND_RTL = ['p_line', 'sout[0]', 'sbit', 'rxb', 'sout[0]', 'p_rxv', 'lane_in[0]', 'lane_in[1]', 'lane_in[2]', 'lane_in[3]', 'tick0', 'p_line', 'x_in[4]', 'x_in[5]', 'x_in[6]', 'x_in[7]']
+KIT_CAND_RTL = ['p_line', 'sout[0]', 'sbit', 'rxb', 'sout[0]', 'p_rxv', 'lane_in[0]', 'lane_in[1]', 'lane_in[2]', 'lane_in[3]', 'timer_out', 'p_line', 'x_in[4]', 'x_in[5]', 'x_in[6]', 'x_in[7]']
 KIT_MUX_ROLES = ['edge0_in', 'edge1_in', 'sampler_in', 'sin7', 'sin6', 'sin5', 'sin4', 'sin3', 'sin2', 'sin1', 'lane_out0', 'lane_out1', 'lane_out2', 'lane_out3', 'bc_inc', 'tmr_restart']
 THREADS, KITS, IMEM_WORDS, WINDOW_WORDS = 6, 4, 1024, 256
 

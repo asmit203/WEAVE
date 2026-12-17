@@ -234,7 +234,8 @@ def compile_protocol(spec, overrides=None):
             if fn not in C.BLOCKS["kit"]["fields"]:
                 raise WeavecError(f"lanes.{ln}.config.{fn}: not a kit field "
                                   f"({sorted(C.BLOCKS['kit']['fields'])})")
-            f[fn] = evaluate_any(v, names, f"lanes.{ln}.config.{fn}")
+            f[fn] = lane_kit[v] if fn == "sync_peer" and isinstance(v, str) and v in lane_kit else \
+                    evaluate_any(v, names, f"lanes.{ln}.config.{fn}")
         misc = {}
         for b in l.get("misc") or []:
             if b not in misc_bits:
@@ -266,18 +267,48 @@ def compile_protocol(spec, overrides=None):
         if misc.get("seq_pins"):
             for j in range(4):
                 out_srcs[4 * k + j] = ln
+        if f.get("sync_mode") == 1:
+            if misc.get("seq_pins") or not misc.get("tmr_on"):
+                raise WeavecError(f"lanes.{ln}: synchronous controller requires tmr_on and the pin mux")
+            out_srcs[4 * k] = ln   # the frame controller owns lane_out0
+        if f.get("sync_mode") == 3:
+            if f.get("bps", 0) or not 4 <= f.get("bcn", 0) <= 32 or f.get("len") != f.get("bcn"):
+                raise WeavecError(f"lanes.{ln}: synchronous target needs single-bit symbols and matching bcn/len (4-32)")
+            out_srcs[4 * k + 1] = ln   # the target owns lane_out1 and its OE
+            out.report.append(f"lane {ln}: kit {k}, externally clocked synchronous target")
         # timer
         if misc.get("tmr_on"):
             div = f.get("div", 0)
-            if div < 512:
-                raise WeavecError(f"lanes.{ln}: timer div {div} < 512 (2 clock cycles); "
-                                  f"div is in 1/256 clock cycles")
+            scale = 4 if f.get("timer_scale4") else 1
+            if div * scale < 512:
+                raise WeavecError(f"lanes.{ln}: scaled timer div {div * scale} < 512 (2 clock cycles)")
             if f.get("phase", 0) * 256 >= div:
-                raise WeavecError(f"lanes.{ln}: timer phase {f['phase']} >= period {div / 256:g} cycles "
-                                  f"(first tick comes period - phase cycles after a restart)")
-            out.report.append(f"lane {ln}: kit {k}, timer {div / 256:g} clk/tick = "
-                              f"{CLK_HZ * 256 / div / 1e6:.4g} MHz at {CLK_HZ / 1e6:g} MHz")
+                raise WeavecError(f"lanes.{ln}: timer phase {f['phase']} >= period {div / 256:g} timer units")
+            if f.get("sync_mode") == 1:
+                clocks = div * scale / 128
+                out.report.append(f"lane {ln}: kit {k}, SCK {clocks:g} clk/period = "
+                                  f"{CLK_HZ / clocks / 1e6:.4g} MHz at {CLK_HZ / 1e6:g} MHz")
+            else:
+                clocks = div * scale / 256
+                out.report.append(f"lane {ln}: kit {k}, timer {clocks:g} clk/tick = "
+                                  f"{CLK_HZ / clocks / 1e6:.4g} MHz at {CLK_HZ / 1e6:g} MHz")
         out.lanes[ln] = {"kit": k, "thread": lane_thread.get(ln), "config": f}
+
+    for ln, lane in out.lanes.items():
+        cfg = lane["config"]
+        mode = cfg.get("sync_mode", 0)
+        if mode in (0, 3):
+            continue
+        peer = out.lanes.get(kits_used.get(cfg.get("sync_peer")), {}).get("config", {})
+        if mode not in (1, 2) or peer.get("sync_mode") != 3 - mode or peer.get("sync_peer") != lane["kit"]:
+            raise WeavecError(f"lanes.{ln}: synchronous TX and RX must select one another")
+        beats = cfg.get("bcn", 0)
+        if not 4 <= beats <= 32 or peer.get("bcn") != beats:
+            raise WeavecError(f"lanes.{ln}: synchronous kits must use the same word length (4-32 beats)")
+        if mode == 2 and not 1 <= cfg.get("sync_delay", 0) <= 12:
+            raise WeavecError(f"lanes.{ln}: sync_delay must be 1-12 core cycles")
+        if mode == 2 and cfg.get("bps", 0) > 2:
+            raise WeavecError(f"lanes.{ln}: linked parallel RX has at most four input lanes")
 
     # ---- router + pins
     osel, omode = [0] * 14, [0] * 14
@@ -303,6 +334,8 @@ def compile_protocol(spec, overrides=None):
                 mode = p.get("mode", "push_pull")
                 if mode not in OMODES:
                     raise WeavecError(f"{where}.mode: one of {sorted(OMODES)}")
+                if out.lanes[ln]["config"].get("sync_mode") == 3 and (i < 6 or src != "lane_out1" or mode != "push_pull"):
+                    raise WeavecError(f"{where}: synchronous target output needs lane_out1 on a push-pull uio pin")
                 if mode == "open_drain" and i < 6:
                     raise WeavecError(f"{where}: open drain needs a uio pin (uo pins are output-only)")
                 if g not in out_srcs:
@@ -324,6 +357,14 @@ def compile_protocol(spec, overrides=None):
                 out.pins[sig] = {"lane": ln, "dir": "in", "pin": p["pin"], "index": i}
             else:
                 raise WeavecError(f"{where}.dir: 'in' or 'out'")
+    for ln, lane in out.lanes.items():
+        cfg = lane["config"]
+        if cfg.get("sync_mode") == 3 and any(4 * lane["kit"] + j not in lin_owner for j in range(3)):
+            raise WeavecError(f"lanes.{ln}: synchronous target needs SCK, select, and input data on lane_in0-2")
+        if cfg.get("sync_mode") == 2 and cfg.get("bps", 0):
+            width = 1 << cfg["bps"]
+            if any(4 * lane["kit"] + j not in lin_owner for j in range(width)):
+                raise WeavecError(f"lanes.{ln}: linked parallel RX needs {width} inputs starting at lane_in0")
     in_pins = {isel[g] for g in lin_owner}
     for i in pin_owner:
         if i >= 6 and (i - 1) in in_pins and omode[i] != OMODES["open_drain"]:

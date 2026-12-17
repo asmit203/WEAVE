@@ -1,0 +1,42 @@
+# Futaba SBUS: inverted 100 kbaud 8E2. A frame is 25 bytes: 0x0F, 16 channels of
+# 11 bits packed LSB first into 22 bytes, a flags byte (bit 0 channel 17, bit 1
+# channel 18, bit 2 frame lost, bit 3 failsafe) and 0x00. The pin router inverts
+# both directions, so the UART template is unchanged. Census row (PROTOCOLS.md C).
+name: sbus
+title: Futaba SBUS
+extends: uart
+family: async
+roles: [transmitter, receiver]
+speeds: ["100 kbaud"]
+oracle: own model (frames.decode_sbus) + sigrok uart (inverted)
+params:
+  period: 600                # 60 MHz / 100000
+  parity: 1                  # even
+  stop_half_bits: 4          # two stop bits
+lanes:
+  tx:
+    pins:
+      SBUS_OUT: {dir: out, pin: uo0, from: lane_out2, mode: push_pull_inv}
+  rx:
+    pins:
+      SBUS_IN: {dir: in, pin: ui0, to: lane_in0, invert: true}
+test:
+  loopback: {SBUS_OUT: SBUS_IN}
+  loopback_idle_level: 0     # inverted line: idle low
+  loopback_jitter: 8
+  loopback_idle: "(data_bits + 6) * period"
+  timeout_cycles: 4000000
+  drain_cycles: "4 * period"
+  frames:
+    kind: sbus
+    list:
+      - {ch: [172, 992, 1811, 992, 172, 1811, 992, 992, 0, 2047, 1024, 1, 1000, 1500, 500, 992], flags: 0}
+      - {ch: [992, 992, 992, 992, 992, 992, 992, 992, 992, 992, 992, 992, 992, 992, 992, 992], flags: 0x0C}
+  send: {lane: tx, codec: uart}
+  decode: {oracle: uart, pin: SBUS_OUT, invert: 1, check: sbus}
+  receive: {lane: rx, codec: uart}
+  sigrok:
+    - pins: [SBUS_OUT]
+      stack: "uart:rx=0:baudrate={baud}:parity=even:stop_bits=2.0:invert_rx=yes"
+      ann: "uart=rx-data"
+      expect: line

@@ -273,12 +273,13 @@ class SeqModel:
         db3 = ((self.db >> t2m) & 1) & int(not (clr and cidx == FL_HOST and te == t2m))
 
         act = 0
-        mov_we = mov_pop = pin_we = bank_we = cfg_wr = irq = 0
+        mov_we = mov_pop = pin_we = bank_we = irq = 0
         flag_clr = int(bool(clr and cidx < 16))
         flag_idx = cidx & 0xF
         act_kit, mov_port = kb, port
         mov_data = rpair if (MOV_WIDE_MASK >> port) & 1 else ra
-        cfg_tgt, cfg_waddr, cfg_wdata = f2, imm, ra & M8
+        cfg_wr = int(bool(self.v3 and op == OP["CFG"]))
+        cfg_tgt, cfg_waddr, cfg_wdata = (f2, imm, ra & M8) if cfg_wr else (0, 0, 0)
         pin_val, bank_val = ir & 0xFFF, imm & 1
         db = self.db
         if wr and waddr == 0x0E:
@@ -299,8 +300,6 @@ class SeqModel:
                 act = (field(ir, "amask") << (field(ir, "agrp") * 10)) & 0xFFFFFFFF
             elif op == OP["MOV"]:
                 mov_we, mov_pop = field(ir, "mdir"), int(mov_rd and port == MR["rx_pop"])
-            elif op == OP["CFG"]:
-                cfg_wr = 1
             elif op == OP["SETP"]:
                 pin_we = 1
             elif op == OP["RSVD_F"]:

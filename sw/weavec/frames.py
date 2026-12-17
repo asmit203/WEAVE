@@ -1,0 +1,660 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Async NRZ family: host frame builders and independent frame decoders.
+
+A protocol's `test.frames` section lists messages in protocol terms (MIDI
+messages, SBUS channel values, LIN frames, ...). build() turns them into
+  tx:       host TX FIFO items: a byte (int), or Raw(word) for a raw 32-symbol
+            word (BREAK fill, MARK fill, wake-up pulse)
+  line:     what a UART receiver must report, in order: bytes, and BREAK for
+            each contiguous all-low stretch that fills a frame
+  messages: the messages again, normalised, for the decoder to match.
+DECODERS[kind](frames, cap, params, opts) does the reverse from the captured
+pin: it takes the UART frames found on the line (uart_frames in bench.py:
+(start clock, value or BREAK)) and returns the messages, raising
+AssertionError on any rule of the protocol that the line breaks (checksum,
+CRC, timing gaps, framing bytes). The decoders are written from the specs
+cited at each function and share no code with the builders except the
+checksum primitives, which have their own known-answer tests
+(sw/weavec/test_frames.py).
+"""
+
+from typing import NamedTuple
+
+
+class Raw(NamedTuple):
+    word: int
+
+
+class Idle(NamedTuple):
+    """Host pause: wait for the TX FIFO to drain, then `bits` more bit times
+    after the frame in flight (silent intervals, RS-485 driver release)."""
+    bits: float
+
+
+BREAK = -1
+MARK = Raw(0xFFFFFFFF)          # one frame time of idle (mark) on the line
+SPACE = Raw(0x00000000)         # one frame time of break (space)
+
+
+def frame_bits(params):
+    """Bit times in one UART frame of this protocol (start + data + parity + stop)."""
+    return 1 + params["data_bits"] + (params["parity"] != 0) + params["stop_half_bits"] / 2
+
+
+def bit_clocks(params):
+    return params["div"] / 256 if "div" in params else params["period"]
+
+
+# ---------------------------------------------------------------- checksums
+def crc16_modbus(data):
+    """CRC-16/MODBUS: poly 0x8005 reflected (0xA001), init 0xFFFF (Modbus over
+    serial line V1.02, section 6.2.2)."""
+    crc = 0xFFFF
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    return crc
+
+
+def crc8_dvb_s2(data):
+    """CRC-8/DVB-S2: poly 0xD5, init 0, MSB first (CRSF frame CRC)."""
+    crc = 0
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0xD5) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
+    return crc
+
+
+def lin_pid(frame_id):
+    """Protected identifier (LIN 2.2A section 2.3.1.3): P0 = ID0^ID1^ID2^ID4,
+    P1 = !(ID1^ID3^ID4^ID5)."""
+    b = [(frame_id >> i) & 1 for i in range(6)]
+    p0 = b[0] ^ b[1] ^ b[2] ^ b[4]
+    p1 = 1 - (b[1] ^ b[3] ^ b[4] ^ b[5])
+    return frame_id | p0 << 6 | p1 << 7
+
+
+def lin_checksum(data, pid=None):
+    """Inverted eight-bit sum with carry (LIN 2.2A section 2.3.1.5). Pass the PID
+    for the enhanced checksum, None for the classic one."""
+    s = 0
+    for b in ([pid] if pid is not None else []) + list(data):
+        s += b
+        if s > 255:
+            s -= 255
+    return ~s & 0xFF
+
+
+def iolink_ck6(octets):
+    """IO-Link checksum (IO-Link Interface Spec v1.1.3, Annex A.1.6): XOR of the
+    seed 0x52 and every octet (checksum bits zero), compressed to six bits."""
+    x = 0x52
+    for o in octets:
+        x ^= o
+    d = [(x >> i) & 1 for i in range(8)]
+    return (d[7] ^ d[5] ^ d[3] ^ d[1]) << 5 | (d[6] ^ d[4] ^ d[2] ^ d[0]) << 4 | \
+        (d[7] ^ d[6]) << 3 | (d[5] ^ d[4]) << 2 | (d[3] ^ d[2]) << 1 | (d[1] ^ d[0])
+
+
+def sum8(data):
+    return sum(data) & 0xFF
+
+
+def pack11(channels):
+    """16 x 11-bit channels, LSB first, into 22 bytes (SBUS and CRSF RC channels)."""
+    v = 0
+    for i, c in enumerate(channels):
+        assert 0 <= c < 2048, "channel value must fit in 11 bits"
+        v |= c << (11 * i)
+    return list(v.to_bytes(22, "little"))
+
+
+def unpack11(data):
+    v = int.from_bytes(bytes(data), "little")
+    return [(v >> (11 * i)) & 0x7FF for i in range(16)]
+
+
+# ---------------------------------------------------------------- helpers
+def _gap(fr, i, params):
+    """Idle bit times between the end of frame i-1 and the start of frame i."""
+    return (fr[i][0] - fr[i - 1][0]) / bit_clocks(params) - frame_bits(params)
+
+
+def _split(fr, params, min_gap):
+    """Split UART frames into groups separated by >= min_gap idle bit times."""
+    groups = []
+    for i, f in enumerate(fr):
+        if not groups or _gap(fr, i, params) >= min_gap:
+            groups.append([])
+        groups[-1].append(f)
+    return groups
+
+
+def _values(group):
+    return [v for _, v in group]
+
+
+def _raw_lines(tx):
+    """Expected receiver items for a TX item list: bytes as is, one BREAK per run
+    of all-low words, nothing for mark words."""
+    line, low = [], False
+    for item in tx:
+        if isinstance(item, Idle):
+            continue
+        if isinstance(item, Raw):
+            if item.word == 0:
+                if not low:
+                    line.append(BREAK)
+                low = True
+            else:
+                low = False
+            continue
+        low = False
+        line.append(item)
+    return line
+
+
+# ---------------------------------------------------------------- MIDI 1.0
+def _midi_len(status):
+    """Data bytes after a status byte (MIDI 1.0 Detailed Specification 4.2, table I)."""
+    hi = status & 0xF0
+    if hi in (0xC0, 0xD0):
+        return 1
+    if hi < 0xF0:
+        return 2
+    return {0xF1: 1, 0xF2: 2, 0xF3: 1}.get(status, 0)
+
+
+def build_midi(spec, params):
+    tx, running = [], None
+    for m in spec["list"]:
+        st = m[0]
+        if st >= 0xF8:                         # real time: no effect on running status
+            tx.append(st)
+            continue
+        if spec.get("running_status", 1) and st < 0xF0 and st == running:
+            tx += m[1:]
+        else:
+            tx += m
+        running = st if st < 0xF0 else None
+    return tx, [[*m] for m in spec["list"]]
+
+
+def decode_midi(fr, cap, params, opts):
+    out, running, cur, sysex = [], None, None, None
+    for _, b in fr:
+        assert b != BREAK, "MIDI: break on the line"
+        if b >= 0xF8:
+            out.append([b])
+            continue
+        if sysex is not None:
+            sysex.append(b)
+            if b == 0xF7:
+                out.append(sysex)
+                sysex = None
+            continue
+        if b == 0xF0:
+            sysex = [b]
+            continue
+        if b & 0x80:
+            running = b if b < 0xF0 else None
+            cur = [b]
+        else:
+            assert running is not None or cur, f"MIDI: data byte {b:#x} without status"
+            if cur is None:
+                cur = [running]
+            cur.append(b)
+        if len(cur) == 1 + _midi_len(cur[0]):
+            out.append(cur)
+            cur = None
+    assert cur is None and sysex is None, "MIDI: incomplete message at the end"
+    return out
+
+
+# ---------------------------------------------------------------- SBUS
+def build_sbus(spec, params):
+    tx, msgs = [], []
+    for f in spec["list"]:
+        ch, flags = list(f["ch"]), f.get("flags", 0)
+        tx += [MARK] * spec.get("gap_words", 2)
+        tx += [0x0F] + pack11(ch) + [flags, 0x00]
+        msgs.append(ch + [flags])
+    return tx, msgs
+
+
+def decode_sbus(fr, cap, params, opts):
+    """25-byte frames: 0x0F, 22 bytes of 16 x 11-bit channels, flags, 0x00 (inverted
+    100 kbaud 8E2). Frames are separated by idle time."""
+    out = []
+    for g in _split(fr, params, opts.get("min_gap", 3)):
+        v = _values(g)
+        assert len(v) == 25, f"SBUS: frame of {len(v)} bytes"
+        assert v[0] == 0x0F and v[24] == 0x00, f"SBUS: header {v[0]:#x} footer {v[24]:#x}"
+        assert not v[23] & 0xF0, "SBUS: reserved flag bits set"
+        out.append(unpack11(v[1:23]) + [v[23]])
+    return out
+
+
+# ---------------------------------------------------------------- CRSF
+def build_crsf(spec, params):
+    tx, msgs = [], []
+    for f in spec["list"]:
+        if "rc" in f:
+            typ, payload = 0x16, pack11(f["rc"])
+        else:
+            typ, payload = f["type"], list(f["payload"])
+        body = [typ] + payload
+        tx += [MARK] + [f.get("addr", 0xC8), len(body) + 1] + body + [crc8_dvb_s2(body)]
+        msgs.append([f.get("addr", 0xC8), typ] + (unpack11(payload) if typ == 0x16 else payload))
+    return tx, msgs
+
+
+def decode_crsf(fr, cap, params, opts):
+    """[address][length][type][payload][CRC-8/DVB-S2 over type + payload], length =
+    type + payload + CRC; at most 64 bytes per frame."""
+    v, out, i = _values(fr), [], 0
+    while i < len(v):
+        addr, ln = v[i], v[i + 1]
+        assert 2 <= ln <= 62, f"CRSF: length {ln}"
+        body = v[i + 2:i + 1 + ln]
+        crc = v[i + 1 + ln]
+        assert crc == crc8_dvb_s2(body), f"CRSF: CRC {crc:#x}, expected {crc8_dvb_s2(body):#x}"
+        typ, payload = body[0], body[1:]
+        if typ == 0x16:
+            assert len(payload) == 22, "CRSF: RC channels payload is 22 bytes"
+            payload = unpack11(payload)
+        out.append([addr, typ] + payload)
+        i += 2 + ln
+    return out
+
+
+# ---------------------------------------------------------------- DMX512
+def build_dmx(spec, params):
+    tx, msgs = [], []
+    for p in spec["list"]:
+        tx += [SPACE] * p.get("break_words", 3) + [MARK] * p.get("mab_words", 1)
+        slots = list(p["slots"]) if "slots" in p else \
+            [(p["mul"] * i + p.get("add", 0)) & 0xFF for i in range(p["count"])]   # generated universe
+        assert len(slots) <= 512, "DMX: at most 512 slots"
+        tx += [p.get("start", 0)] + slots
+        msgs.append([p.get("start", 0)] + slots)
+    return tx, msgs
+
+
+def decode_dmx(fr, cap, params, opts):
+    """ANSI E1.11: BREAK >= 88 us, MARK after break >= 8 us, start code, slots
+    (250 kbaud 8N2). The break and MAB are measured on the pin."""
+    pin, out, cur = cap[opts["pin"]], [], None
+    us = 60  # clocks per microsecond at the nominal 60 MHz core
+    for start, v in fr:
+        if v == BREAK:
+            if cur is not None:
+                out.append(cur)
+            low = start
+            while low < len(pin) and not pin[low]:
+                low += 1
+            high = low
+            while high < len(pin) and pin[high]:
+                high += 1
+            assert low - start >= 88 * us, f"DMX: break {(low - start) / us:.1f} us < 88 us"
+            assert high - low >= 8 * us, f"DMX: mark after break {(high - low) / us:.1f} us < 8 us"
+            cur = []
+        else:
+            assert cur is not None, "DMX: slot before the first break"
+            cur.append(v)
+    if cur is not None:
+        out.append(cur)
+    return out
+
+
+# ---------------------------------------------------------------- LIN 2.x
+def build_lin(spec, params):
+    tx, msgs = [], []
+    for f in spec["list"]:
+        pid = lin_pid(f["id"])
+        data = list(f.get("data", []))
+        # Break: one all-low frame (10 bits) plus the low bits of a second word
+        # make break_bits dominant bits, then the delimiter (recessive).
+        extra = f.get("break_bits", 13) - 10
+        tx += [MARK, SPACE, Raw(0xFFFFFFFF << extra & 0xFFFFFFFF), 0x55, pid]
+        if data:
+            cs = lin_checksum(data, None if f["id"] >= 60 else pid)   # diagnostic IDs use the classic sum
+            tx += data + [cs]
+        msgs.append([f["id"]] + data)
+    return tx, msgs
+
+
+def decode_lin(fr, cap, params, opts):
+    """Break (>= 13 dominant bits), sync 0x55, protected ID with parity, data,
+    checksum (enhanced over PID + data, classic for IDs 60-61). LIN 2.2A 2.3."""
+    pin, period, out, i = cap[opts["pin"]], bit_clocks(params), [], 0
+    while i < len(fr):
+        start, v = fr[i]
+        assert v == BREAK, f"LIN: frame does not start with a break (got {v})"
+        low = start
+        while low < len(pin) and not pin[low]:
+            low += 1
+        assert (low - start) / period >= 13 - 0.5, f"LIN: break {(low - start) / period:.1f} bits"
+        sync, pid = fr[i + 1][1], fr[i + 2][1]
+        assert sync == 0x55, f"LIN: sync {sync:#x}"
+        fid = pid & 0x3F
+        assert lin_pid(fid) == pid, f"LIN: PID parity {pid:#x}"
+        j = i + 3
+        data = []
+        while j < len(fr) and fr[j][1] != BREAK:
+            data.append(fr[j][1])
+            j += 1
+        if data:
+            *data, cs = data
+            exp = lin_checksum(data, None if fid >= 60 else pid)
+            assert cs == exp, f"LIN: checksum {cs:#x}, expected {exp:#x}"
+        out.append([fid] + data)
+        i = j
+    return out
+
+
+# ---------------------------------------------------------------- Modbus RTU
+def build_modbus(spec, params):
+    tx, msgs = [], []
+    for m in spec["list"]:
+        adu = [m["addr"], m["fn"]] + list(m.get("data", []))
+        crc = crc16_modbus(adu)
+        tx += [Idle(spec.get("gap_chars", 4) * frame_bits(params))] + adu + [crc & 0xFF, crc >> 8]
+        msgs.append(adu)
+    tx += [Idle(frame_bits(params))]
+    return tx, msgs
+
+
+def decode_modbus(fr, cap, params, opts):
+    """RTU framing (Modbus over serial line V1.02, 2.5.1.1): frames separated by
+    >= 3.5 character times of silence, at most 1.5 character times between the
+    characters of a frame, CRC-16 low byte first."""
+    char = frame_bits(params)
+    out = []
+    for g in _split(fr, params, 3.5 * char):
+        for i in range(1, len(g)):
+            assert _gap(g, i, params) <= 1.5 * char, "Modbus: gap > 1.5 characters inside a frame"
+        v = _values(g)
+        assert len(v) >= 4, f"Modbus: frame of {len(v)} bytes"
+        crc = v[-2] | v[-1] << 8
+        assert crc == crc16_modbus(v[:-2]), f"Modbus: CRC {crc:#06x}"
+        out.append(v[:-2])
+    if opts.get("de"):
+        _check_de(fr, cap, params, opts)
+    return out
+
+
+def _check_de(fr, cap, params, opts):
+    """RS-485 driver enable: high through every character, low again between frames."""
+    de, period = cap[opts["de"]], bit_clocks(params)
+    for start, _ in fr:
+        end = int(start + frame_bits(params) * period)
+        assert all(de[max(0, start - 1):end]), f"DE low during the character at clock {start}"
+    gaps = [i for i in range(1, len(fr)) if _gap(fr, i, params) >= 3.5 * frame_bits(params)]
+    for i in gaps:
+        a = int(fr[i - 1][0] + frame_bits(params) * period)
+        assert not all(de[a:fr[i][0]]), f"DE never released between frames (clock {a})"
+
+
+# ---------------------------------------------------------------- PROFIBUS DP FDL
+def build_profibus(spec, params):
+    tx, msgs = [], []
+    for t in spec["list"]:
+        sd = t["sd"]
+        tx += [Idle(spec.get("syn_bits", 36))]            # >= 33 bit times idle (SYN)
+        if sd == "sc":
+            tx += [0xE5]
+            msgs.append(["sc"])
+            continue
+        da, sa = t["da"], t["sa"]
+        if sd == 4:
+            tx += [0xDC, da, sa]
+            msgs.append([4, da, sa])
+            continue
+        fc, data = t["fc"], list(t.get("data", []))
+        body = [da, sa, fc] + data
+        if sd == 1:
+            tx += [0x10] + body + [sum8(body), 0x16]
+        elif sd == 3:
+            assert len(data) == 8, "SD3 telegrams carry 8 data bytes"
+            tx += [0xA2] + body + [sum8(body), 0x16]
+        else:
+            le = len(body)
+            tx += [0x68, le, le, 0x68] + body + [sum8(body), 0x16]
+        msgs.append([sd, da, sa, fc] + data)
+    tx += [Idle(11)]
+    return tx, msgs
+
+
+def decode_profibus(fr, cap, params, opts):
+    """FDL telegrams (IEC 61158-4-3 / EN 50170): SD1 0x10, SD2 0x68 LE LEr 0x68,
+    SD3 0xA2, SD4 0xDC, SC 0xE5; FCS = sum of DA..DU mod 256; ED 0x16; every
+    request telegram follows >= 33 bit times of idle (SYN)."""
+    out = []
+    groups = _split(fr, params, 33)
+    for gi, g in enumerate(groups):
+        v = _values(g)
+        sd = v[0]
+        if sd == 0xE5:
+            assert len(v) == 1, "PROFIBUS: SC followed by more characters"
+            out.append(["sc"])
+            continue
+        if sd == 0xDC:
+            assert len(v) == 3, "PROFIBUS: SD4 is three characters"
+            out.append([4, v[1], v[2]])
+            continue
+        if sd == 0x10:
+            body, rest, kind = v[1:4], v[4:], 1
+        elif sd == 0xA2:
+            body, rest, kind = v[1:12], v[12:], 3
+        elif sd == 0x68:
+            le = v[1]
+            assert v[2] == le and v[3] == 0x68, "PROFIBUS: SD2 header"
+            assert 4 <= le <= 249, f"PROFIBUS: LE {le}"
+            body, rest, kind = v[4:4 + le], v[4 + le:], 2
+        else:
+            raise AssertionError(f"PROFIBUS: start delimiter {sd:#x}")
+        assert rest == [sum8(body), 0x16], f"PROFIBUS: FCS/ED {rest}, expected [{sum8(body)}, 22]"
+        out.append([kind] + body)
+    if opts.get("de"):
+        _check_de(fr, cap, params, {**opts})
+    return out
+
+
+# ---------------------------------------------------------------- IO-Link
+def build_iolink(spec, params):
+    """Master side of the M-sequences: wake-up request, then TYPE_0 (MC + CKT)
+    or TYPE_1_2 messages (MC + CKT + 2 octets on writes)."""
+    tx, msgs = [], []
+    for m in spec["list"]:
+        if m == "wurq":
+            # 80 us low at COM2: about three bit times; the rest of the word idles.
+            tx += [MARK, Raw(0xFFFFFFF8), MARK, MARK, MARK, MARK]
+            msgs.append(["wurq"])
+            continue
+        mtype, mc, od = m.get("type", 0), m["mc"], list(m.get("od", []))
+        ckt = mtype << 6
+        ckt |= iolink_ck6([mc, ckt] + od)
+        tx += [mc, ckt] + od + [MARK, MARK]
+        msgs.append([mtype, mc] + od)
+    return tx, msgs
+
+
+def decode_iolink(fr, cap, params, opts):
+    """Wake-up request: the master drives the line for 75-85 us (IO-Link v1.1.3
+    5.3.3.3, T_WU). M-sequence: MC, CKT = {M-sequence type[7:6], checksum[5:0]},
+    then the octets of the type; checksum per Annex A.1.6."""
+    pin, out, i = cap[opts["pin"]], [], 0
+    us = 60
+    while i < len(fr):
+        start, v = fr[i]
+        low = start
+        while low < len(pin) and not pin[low]:
+            low += 1
+        width = (low - start) / us
+        if 70 <= width <= 90:                          # a wake-up pulse, not a character
+            assert 75 <= width <= 85, f"IO-Link: wake-up pulse {width:.1f} us"
+            out.append(["wurq"])
+            i += 1
+            continue
+        g = [fr[i]]
+        while i + len(g) < len(fr) and _gap(fr, i + len(g), params) < 4:
+            g.append(fr[i + len(g)])
+        v = _values(g)
+        mc, ckt, od = v[0], v[1], v[2:]
+        ck = iolink_ck6([mc, ckt & 0xC0] + od)
+        assert ckt & 0x3F == ck, f"IO-Link: CKT checksum {ckt & 0x3F:#x}, expected {ck:#x}"
+        out.append([ckt >> 6, mc] + od)
+        i += len(g)
+    return out
+
+
+# ---------------------------------------------------------------- single-wire targets
+# UPDI (Microchip AVR UPDI, e.g. ATtiny816 datasheet section 33): 8E2 half duplex
+# on one open-drain pin. Every instruction starts with SYNCH 0x55. LDCS 0x80|a
+# returns control/status register a after the guard time; STCS 0xC0|a takes one
+# data byte. A break (>= 12 low bits) resets the UPDI. The programmer reads back
+# its own characters (echo) and the target's reply.
+def build_updi(spec, params):
+    guard = spec.get("guard_bits", 2)
+    tx, line, dev, msgs = [], [], [], []
+    for op in spec["list"]:
+        if op == "break":
+            tx += [SPACE, MARK]
+            line.append(BREAK)
+            dev.append(BREAK)
+            msgs.append(["break"])
+        elif "ldcs" in op:
+            a = op["ldcs"]
+            tx += [0x55, 0x80 | a, Idle(guard + frame_bits(params) + 2)]
+            line += [0x55, 0x80 | a, op["value"]]
+            dev += [0x55, 0x80 | a]
+            msgs.append(["ldcs", a, op["value"]])
+        else:
+            a, v = op["stcs"]
+            tx += [0x55, 0xC0 | a, v]
+            line += [0x55, 0xC0 | a, v]
+            dev += [0x55, 0xC0 | a, v]
+            msgs.append(["stcs", a, v])
+    tx += [Idle(4)]
+    return {"tx": tx, "line": line, "messages": msgs, "device": dev}
+
+
+def decode_updi(fr, cap, params, opts):
+    """Bus view (both directions): break, SYNCH 0x55, LDCS + reply or STCS + data."""
+    v, out, i = _values(fr), [], 0
+    while i < len(v):
+        if v[i] == BREAK:
+            out.append(["break"])
+            i += 1
+            continue
+        assert v[i] == 0x55, f"UPDI: expected SYNCH, got {v[i]:#x}"
+        op = v[i + 1]
+        if op & 0xF0 == 0x80:
+            out.append(["ldcs", op & 0x0F, v[i + 2]])
+        elif op & 0xF0 == 0xC0:
+            out.append(["stcs", op & 0x0F, v[i + 2]])
+        else:
+            raise AssertionError(f"UPDI: unsupported opcode {op:#x}")
+        i += 3
+    return out
+
+
+class UpdiTarget:
+    """Control/status space of a UPDI target: LDCS reads, STCS writes."""
+
+    def __init__(self, regs):
+        self.cs = dict(enumerate(regs))
+        self.pending = None
+
+    def rx(self, b):
+        if b == BREAK:
+            self.pending = None
+            return []
+        if self.pending is not None:
+            self.cs[self.pending] = b
+            self.pending = None
+            return []
+        if b == 0x55:
+            return []
+        if b & 0xF0 == 0x80:
+            return [self.cs.get(b & 0x0F, 0)]
+        if b & 0xF0 == 0xC0:
+            self.pending = b & 0x0F
+        return []
+
+
+# debugWIRE (AVR on-chip debug over /RESET; no public specification, behaviour as
+# documented by the open-source dwire tools): 8N1 at f_cpu/128, open drain. A
+# break makes the target answer 0x55; 0xF3 returns the device signature (two
+# bytes), 0xF0 the program counter (two bytes).
+def build_dwire(spec, params):
+    tx, line, dev, msgs = [], [], [], []
+    wait = Idle(spec.get("guard_bits", 1) + 3 * frame_bits(params))
+    for op in spec["list"]:
+        if op == "break":
+            tx += [SPACE, SPACE, MARK, wait]
+            line += [BREAK, 0x55]
+            dev.append(BREAK)
+            msgs.append(["break", 0x55])
+        else:
+            c, reply = op["cmd"], list(op.get("reply", []))
+            tx += [c, wait] if reply else [c]
+            line += [c] + reply
+            dev.append(c)
+            msgs.append([c] + reply)
+    tx += [Idle(4)]
+    return {"tx": tx, "line": line, "messages": msgs, "device": dev}
+
+
+def decode_dwire(fr, cap, params, opts):
+    lengths = {0xF3: 2, 0xF0: 2}
+    v, out, i = _values(fr), [], 0
+    while i < len(v):
+        if v[i] == BREAK:
+            assert i + 1 < len(v) and v[i + 1] == 0x55, "debugWIRE: no 0x55 after break"
+            out.append(["break", 0x55])
+            i += 2
+            continue
+        n = lengths.get(v[i], 0)
+        out.append(v[i:i + 1 + n])
+        i += 1 + n
+    return out
+
+
+class DwireTarget:
+    def __init__(self, signature, pc=0):
+        self.sig, self.pc = signature, pc
+
+    def rx(self, b):
+        if b == BREAK:
+            return [0x55]
+        if b == 0xF3:
+            return [self.sig >> 8, self.sig & 0xFF]
+        if b == 0xF0:
+            return [self.pc >> 8, self.pc & 0xFF]
+        return []
+
+
+TARGETS = {"updi": lambda spec: UpdiTarget(spec.get("regs", [])),
+           "dwire": lambda spec: DwireTarget(spec["signature"], spec.get("pc", 0))}
+
+
+BUILDERS = {"midi": build_midi, "sbus": build_sbus, "crsf": build_crsf, "dmx": build_dmx,
+            "lin": build_lin, "modbus": build_modbus, "profibus": build_profibus,
+            "iolink": build_iolink, "updi": build_updi, "dwire": build_dwire}
+DECODERS = {"midi": decode_midi, "sbus": decode_sbus, "crsf": decode_crsf, "dmx": decode_dmx,
+            "lin": decode_lin, "modbus": decode_modbus, "profibus": decode_profibus,
+            "iolink": decode_iolink, "updi": decode_updi, "dwire": decode_dwire}
+
+
+def build(spec, params):
+    """{tx, line, messages, device} for a test.frames section; device = what a
+    bench target must receive (None: no device)."""
+    r = BUILDERS[spec["kind"]](spec, params)
+    if isinstance(r, dict):
+        return r
+    tx, msgs = r
+    return {"tx": tx, "line": _raw_lines(tx), "messages": msgs, "device": None}

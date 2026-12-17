@@ -51,9 +51,13 @@ class ChipModel:
         pre = [km.outputs({"lane_in": lane_in[g], "pool_in": 0, "x_in": 0}) for g, km in enumerate(self.kits)]
         p_ret = self.pool.outputs(pack([o["to_pool"] for o in pre], 32))["to_kits"]
         x_ret = self.xpool.outputs(pack([o["to_x"] for o in pre], 8))["to_kits"]
+        peers = [km.f("sync_peer") for km in self.kits]
+        room = [(km.rxf.empty << 3) | (km.rxf.full << 2) for km in self.kits]
+        links = [km.sync_link(room[peer]) for km, peer in zip(self.kits, peers)]
+        sync_in = [links[peer] for peer in peers]
         ko = [km.outputs({"lane_in": lane_in[g], "pool_in": (p_ret >> (32 * g)) & 0xFFFFFFFF,
-                          "x_in": (x_ret >> (8 * g)) & 0xFF}) for g, km in enumerate(self.kits)]
-        return ko, lane_in, p_ret, x_ret
+                          "x_in": (x_ret >> (8 * g)) & 0xFF, "sync_in": sync_in[g]}) for g, km in enumerate(self.kits)]
+        return ko, lane_in, p_ret, x_ret, sync_in
 
     def _top_in(self, ko=None, ui_in=0, rst_n=1):
         if ko is None:
@@ -65,7 +69,7 @@ class ChipModel:
 
     def step(self, ui_in, uio_in, rst_n=1):
         s, tm, hb = self.seq, self.top, self.top.hb
-        ko, lane_in, p_ret, x_ret = self._kit_out()
+        ko, lane_in, p_ret, x_ret, sync_in = self._kit_out()
         rb = tm.r_top                                   # r_seq = r_pool = r_x = r_kit = r_top
         a, wd, wr = hb.bus_addr, hb.bus_wdata, hb.bus_wr
         so = {o: getattr(s, o) for o in SeqModel.OUTS}  # seq flop outputs before the edge
@@ -88,7 +92,8 @@ class ChipModel:
                     mov_we=so["mov_we"], mov_pop=so["mov_pop"], mov_port=so["mov_port"],
                     pin_we=so["pin_we"], pin_val=so["pin_val"], bank_we=so["bank_we"],
                     bank_val=so["bank_val"], flag_clr=so["flag_clr"], flag_idx=so["flag_idx"],
-                    lane_in=lane_in[g], pool_in=(p_ret >> (32 * g)) & 0xFFFFFFFF, x_in=(x_ret >> (8 * g)) & 0xFF)
+                    lane_in=lane_in[g], pool_in=(p_ret >> (32 * g)) & 0xFFFFFFFF,
+                    x_in=(x_ret >> (8 * g)) & 0xFF, sync_in=sync_in[g])
         self.pool.step(rst_n=rb, wr=int(kwr and kpage == PG["pool"]), waddr=ka & 0x7F, wdata=kwd,
                        raddr=a & 0x7F, from_kits=pack([o["to_pool"] for o in ko], 32))
         self.xpool.step(rst_n=rb, wr=int(kwr and kpage == PG["xpool"]), waddr=ka & 0x1F, wdata=kwd,
