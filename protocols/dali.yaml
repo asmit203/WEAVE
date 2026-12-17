@@ -1,0 +1,104 @@
+# Digital DALI controller at the transceiver interface. TX is a start bit
+# and a 16-bit MSB-first forward word. RX yields an eight-bit backward word.
+name: dali
+title: DALI lighting controller
+family: line_coded_framed
+roles: [forward transmitter, backward receiver]
+speeds: ["1200 bps nominal", "390 and 440 us half-cell sweep"]
+oracle: "sigrok dali on the forward and backward captures"
+faults: []
+params:
+  half: 25020
+  sim_scale: 60
+checks:
+  - {expr: "(sim_scale == 1) | (sim_scale == 60)", msg: "select physical or 60x simulation speed"}
+  - {expr: "(half == 23400) | (half == 25020) | (half == 26400)", msg: "select a verified DALI half-cell duration"}
+slots: [2, 3, 2, 3, 2, 3, 6, 3]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "half * 256 / sim_scale", bcn: 17, len: 32, msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all]
+    mux: {lane_out2: pool_line}
+    pins:
+      FWD: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop
+          act coder_reset
+      next:
+          wait !tx_empty
+          clrf bdone
+          act tmr_restart, bc_clear, sh_load_tx
+          wait bdone
+          clrf tick
+          wait tick
+          wait tick
+          act tmr_stop
+          act coder_reset
+          jmp next
+  rx:
+    thread: 3
+    config: {div: "half * 256 / sim_scale", phase: "half / (2 * sim_scale)", emode0: 2, manual_rx_commit: 1}
+    misc: [tmr_on]
+    mux: {edge0_in: lane_in0}
+    pins:
+      BWD: {dir: in, pin: ui0, to: lane_in0}
+    program: |2
+      idle:
+          ldi r1, 0
+          act tmr_stop
+          clrf edge0
+          wait edge0
+          clrf tick
+          act tmr_restart
+          wait tick
+          jf pin0, idle
+          wait tick
+          jnf pin0, idle
+          ldi r0, 0
+          ldi r2, 8
+      bit:
+          shl r0, r0, 1
+          wait tick
+          jf pin0, zero
+          wait tick
+          jnf pin0, idle
+          ori r0, 1
+          jmp advance
+      zero:
+          wait tick
+          jf pin0, idle
+      advance:
+          djnz r2, bit
+          ldi r2, 4
+      stop:
+          wait tick
+          jnf pin0, idle
+          djnz r2, stop
+          wait !rx_full
+          mov rx_push, r0
+          jmp idle
+pool:
+  bp: {lane: tx, mode: 0, pol: 1, idle: 1}
+test:
+  data: [0x0790]
+  send: {lane: tx, word: "(0x10000 | d) << 15"}
+  receive: {lane: rx, word: w, expect_list: [0xFF]}
+  device: {model: factory_dali, tx: FWD, rx: BWD}
+  observe: [BWD]
+  timeout_cycles: "80 * half / sim_scale"
+  drain_cycles: 500
+  decode:
+    oracle: factory_dali
+    expect_list: []
+    analyzers:
+    - pin: FWD
+      stack: dali
+      resample: 60
+      ann: "dali=raw"
+      expect: ["Startbit: 1", "Raw data: 07", "Raw data: 90"]
+    - pin: BWD
+      stack: dali
+      resample: 60
+      ann: "dali=raw"
+      expect: ["Startbit: 1", "Reply: FF"]

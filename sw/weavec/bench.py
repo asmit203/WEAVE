@@ -2391,3 +2391,70 @@ def factory_smpte_ltc_oracle(cap, params, pin, check):
 
 ORACLES["factory_smpte_ltc"] = factory_smpte_ltc_oracle
 # END factory hooks: smpte_ltc
+
+
+# BEGIN factory hooks: dali
+class DaliGear:
+    """Control gear replying YES to a short-address Query Status fixture."""
+
+    def __init__(self, tx, rx, half):
+        self.tx, self.rx = tx, rx
+        self.half = half
+        self.got = []
+        self.clock = 0
+        self.start_clock = None
+        self.armed = False
+        self.cells = []
+        self.reply = [level for _ in range(9) for level in (0, 1)]
+        self.level = 1
+
+    def initial(self):
+        return {self.rx: self.level}
+
+    def step(self, out):
+        self.clock += 1
+        bus = out[self.tx]
+        if self.start_clock is None:
+            if self.armed and not bus:
+                self.start_clock = self.clock
+            return {}
+        cell, phase = divmod(self.clock - self.start_clock, self.half)
+        if phase == self.half // 2 and cell < 38:
+            self.cells.append(bus)
+            if cell == 37:
+                assert self.cells[-4:] == [1] * 4, "DALI forward stop cells"
+                pairs = list(zip(self.cells[:34:2], self.cells[1:34:2]))
+                assert pairs[0] == (0, 1), "DALI forward start bit"
+                assert all(a != b for a, b in pairs), "DALI forward Manchester"
+                value = int("".join(str(b) for _, b in pairs[1:]), 2)
+                self.got.append(value)
+        # Start the backward frame 12 TE after the end of the forward frame.
+        index = cell - 50
+        level = self.reply[index] if 0 <= index < len(self.reply) and self.got == [0x0790] else 1
+        if level != self.level:
+            self.level = level
+            return {self.rx: level}
+        return {}
+
+    def start(self):
+        self.armed = True
+
+
+def factory_dali_device(spec, params, data, evaluate):
+    return DaliGear(spec["tx"], spec["rx"], params["half"] // params["sim_scale"])
+
+
+DEVICES["factory_dali"] = factory_dali_device
+
+
+def factory_dali_oracle(cap, params, analyzers):
+    import sigrok
+
+    for analyzer in analyzers:
+        pin = analyzer["pin"]
+        sigrok.check(analyzer, {pin: TimeScaledCapture(cap[pin], params["sim_scale"])}, params)
+    return []
+
+
+ORACLES["factory_dali"] = factory_dali_oracle
+# END factory hooks: dali

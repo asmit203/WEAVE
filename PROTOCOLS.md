@@ -217,6 +217,7 @@ Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.co
 | 59 | `usb_ls` | 1.5 Mbit/s, phases 30 and 32 | 1.5 Mbit/s, phases 30 and 32 | Phase 32 | Address-zero EP0 IN-to-NAK, LS idle, SYNC, NRZI, receive stuffing, PID and CRC5, keep-alive, EOP and response timing. Includes bad-CRC and wrong-address token rejection. Upstream sigrok `usb_signalling`/`usb_packet` plus the [USB 1.1 timing and packet model](https://doksi.net/en/get.php?lid=1971). |
 | 61 | `tenbase_t` | 10 Mbit/s | 10 Mbit/s | 10 Mbit/s | Fixed 64-byte MAC frame from IMEM, Manchester, preamble, SFD and hardware CRC-32. Digital TX pair checked against [IEEE 802.3 clauses 3 and 14](https://www.my-wire.de/schnittstellenbeschreibung/ethernet.pdf#page=382). Packet SRAM TX, zero differential idle, NLP and RX remain open. |
 | 65 | `smpte_ltc` | 24, 25 and 30 fps | 24, 25 and 30 fps | 30 fps | One 80-bit word at 20x simulation speed. ST 12-1 model checks the BCD address, user nibbles, sync and polarity correction. |
+| 66 | `dali` | Pass | Pass | Nominal | Forward 16-bit query and backward 8-bit reply. Upstream sigrok `dali` checked both at 390, 417 and 440 us nominal half cells in 60x simulation. |
 
 These design-set rows still need L3. The HDLC oracle was written from RFC 1662
 in the implementation session, so the separate-author/session requirement

@@ -454,3 +454,7 @@ wire values, peer transactions and host RX values for profiles that receive.
   Use `sim_scale=1` for the physical divider. RX sync recovery, video alignment,
   drop-frame scheduling and sustained FIFO streaming remain open.
   [SMPTE ST 12-1, section 9](https://pub.smpte.org/pub/st12-1/st0012-1-2014.pdf#page=15)
+- **DALI.** The controller emits one host-paced forward frame and reads one
+  backward reply. The fixture waits 12 half cells after the forward stop cells.
+  Use `sim_scale=1` for the physical divider. Command pacing, contention, timeout
+  reporting and the DALI transceiver remain open.
