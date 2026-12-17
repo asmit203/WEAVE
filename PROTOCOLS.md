@@ -128,6 +128,7 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 | 19 | `biss_c` | pass | pass | 5 and 10 MHz single-encoder frames, fixed ACK latency, CDS and CDM low, BP3 status and CRC-6, BiSS C rev D2 pin model |
 | 20 | `endat_22` | pass | pass | Mode 7 position and F1/F2 with CRC-5, bidirectional handoff and long recovery, nominal 937.5 kHz and 1.875 MHz, TI TIDUAL5 and ADI AN-2634 model |
 | 25 | `xy2_100` | pass | pass | Nominal 1 and 2 MHz burst controller, two independent 16-bit axes with SYNC and even parity, pin model while upstream decoder is unavailable in the test installation |
+| 28 | `mdio` | pass | pass | Clause 22 write/read and Clause 45 address/write/read at nominal 1 and 2 MHz, sigrok `mdio` and open-drain PHY turnaround model |
 
 ## 3. Open-drain / multi-drop
 

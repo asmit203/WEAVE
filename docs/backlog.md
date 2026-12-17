@@ -461,3 +461,10 @@ wire values, peer transactions and host RX values for profiles that receive.
   lacks `xy2-100`. The scoreboard requires that upstream oracle to count #25.
   [XY2-100 protocol description, p. 2](https://lasia.org/LIA202001/xy2_100_specification.pdf#page=2)
   [Upstream decoder list](https://sigrok.org/wiki/Protocol_decoders)
+- **MDIO.** The station controller always sends 32 preamble bits and uses
+  an open-drain data pin. At the nominal 2.5 MHz divider, sequencer jitter
+  produced periods below the 400 ns minimum. The checked profiles use nominal
+  1 and 2 MHz MDC. Preamble suppression, absent PHY and Clause 45 post-read
+  increment need coverage.
+  [IEEE 802.3 Section Two, §22.2.2.11](https://d2cpnw0u24fjm4.cloudfront.net/wp-content/uploads/802.3-2005_section2.pdf#page=21)
+  [Altera Clause 45 frame format](https://docs.altera.com/r/docs/683130/25.3/embedded-peripherals-ip-user-guide/mdio-frame-format-clause-45)

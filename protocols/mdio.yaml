@@ -1,0 +1,138 @@
+# IEEE 802.3 clauses 22.2.4.5 and 45.3. FIFO word contains a 14-bit
+# header in its high half and 16 write data bits in its low half.
+# Both halves are packed in chronological order, first bit in bit 0.
+name: mdio
+title: MDIO (Clause 22 + 45)
+family: sync
+roles: [station management controller (Clause 22 read/write and Clause 45 address/read/write)]
+speeds: [1 MHz, 2 MHz]
+oracle: sigrok mdio and IEEE 802.3 PHY turnaround model
+faults: []
+params: {half: 15}
+checks:
+  - {expr: "(half == 15) | (half == 30)", msg: "MDC half period must be 15 or 30 core clocks"}
+slots: [2, 2, 2, 2, 2, 2, 2, 2]
+lanes:
+  sta:
+    thread: 2
+    config: {div: "half * 256", msb: 1, manual_rx_commit: 1}
+    misc: [seq_pins, tmr_on]
+    pins:
+      MDC: {dir: out, pin: uio3, from: lane_out3}
+      MDIO: {dir: out, pin: uio0, from: lane_out0, mode: open_drain}
+      BUS: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+      .define IO 1
+      .define CLK 8
+      .define PINS 9
+          setp PINS, PINS, IO
+          act tmr_stop
+      next:
+          wait !tx_empty
+          wait !rx_full
+          act sh_load_tx
+          nop
+          ldi r3, 32
+          mov r0, sh_lo
+          mov r1, sh_hi
+          mov r2, r1
+          andi r2, 15
+          clrf tick
+          act tmr_restart
+      preamble:
+          wait tick
+          setp PINS, PINS, IO
+          wait tick
+          setp CLK, CLK, CLK
+          djnz r3, preamble
+          ldi r3, 14
+      header:
+          jtab r1, 2, header_bit
+      header_bit:
+          jmp hdr_zero
+          jmp hdr_one
+      hdr_zero:
+          wait tick
+          setp PINS, PINS, 0
+          jmp hdr_rise
+      hdr_one:
+          wait tick
+          setp PINS, PINS, IO
+      hdr_rise:
+          wait tick
+          setp CLK, CLK, CLK
+          shr r1, r1, 1
+          djnz r3, header
+          ; Both turnarounds start with a released 1. Reads release
+          ; MDIO throughout the second TA bit and all data bits.
+          wait tick
+          setp PINS, PINS, IO
+          wait tick
+          setp CLK, CLK, CLK
+          cmpi r2, 6
+          jf eq, read
+          cmpi r2, 12
+          jf eq, read
+          cmpi r2, 4
+          jf eq, read
+          wait tick
+          setp PINS, PINS, 0
+          wait tick
+          setp CLK, CLK, CLK
+          ldi r3, 16
+      write_bit:
+          jtab r0, 2, write_value
+      write_value:
+          jmp write_zero
+          jmp write_one
+      write_zero:
+          wait tick
+          setp PINS, PINS, 0
+          jmp write_rise
+      write_one:
+          wait tick
+          setp PINS, PINS, IO
+      write_rise:
+          wait tick
+          setp CLK, CLK, CLK
+          shr r0, r0, 1
+          djnz r3, write_bit
+          jmp finish
+      read:
+          wait tick
+          setp PINS, PINS, IO
+          wait tick
+          setp CLK, CLK, CLK
+          ldi r2, 0
+          ldi r3, 16
+      read_bit:
+          wait tick
+          setp CLK, CLK, 0
+          wait tick
+          setp CLK, CLK, CLK
+          shl r2, r2, 1
+          jnf pin0, sampled
+          ori r2, 1
+      sampled:
+          djnz r3, read_bit
+          mov rx_push, r2
+      finish:
+          wait tick
+          setp PINS, PINS, IO
+          act tmr_stop
+          jmp next
+test:
+  frames: {kind: mdio}
+  observe: [BUS]
+  send: {lane: sta, word: d}
+  receive: {lane: sta, word: "w & 0xffff"}
+  timeout_cycles: 20000
+  device: {model: factory_mdio}
+  decode: {oracle: factory_mdio, check: true}
+  sigrok:
+    - pins: [MDC, BUS]
+      stack: "mdio:mdc=0:mdio=1"
+      ann: mdio=frame:frame-error
+      match: "^DATA: [0-9A-F]{4}$"
+      expect: ["DATA: 1A53", "DATA: 1A53", "DATA: 6234", "DATA: 857D", "DATA: 857D"]
+  drain_cycles: "200 * half"

@@ -2437,3 +2437,98 @@ def factory_xy2_100_oracle(cap, params, **opts):
 
 ORACLES["factory_xy2_100"] = factory_xy2_100_oracle
 # END factory hooks: xy2_100
+
+
+# BEGIN factory hooks: mdio
+def mdio_value(bits):
+    return int("".join(str(bit) for bit in bits), 2)
+
+
+class MdioPhy:
+    """IEEE 802.3 clauses 22.2.4.5 and 45.3 read turnaround and addressing."""
+
+    oe_signals = ("MDIO",)
+
+    def __init__(self):
+        self.clock = 0
+        self.bits = []
+        self.reply = []
+        self.clause22 = {}
+        self.address = {}
+        self.clause45 = {}
+        self.got = []
+
+    def initial(self):
+        return {"BUS": 1}
+
+    def step(self, out):
+        clock = out["MDC"]
+        n = len(self.bits)
+        # The first turnaround bit is pulled up. The PHY drives its
+        # zero and data on falling edges, before the STA samples on rise.
+        if not clock and self.clock and n >= 47 and self.reply:
+            assert not out["MDIO.oe"], "STA did not release MDIO before PHY reply"
+        own = self.reply[n - 47] if self.reply and 47 <= n <= 63 else 1
+        bus = own & out["MDIO"]
+        if clock and not self.clock:
+            self.bits.append(bus)
+            if self.reply and n >= 46:
+                assert not out["MDIO.oe"], "STA drove a PHY-owned MDIO bit"
+            if n == 45:
+                start, op = (mdio_value(self.bits[a:b]) for a, b in ((32, 34), (34, 36)))
+                port, dev = (mdio_value(self.bits[a:b]) for a, b in ((36, 41), (41, 46)))
+                key = (port, dev)
+                value = None
+                if start == 1 and op == 2:
+                    value = self.clause22[key]
+                elif start == 0 and op in (2, 3):
+                    value = self.clause45[(*key, self.address[key])]
+                if value is not None:
+                    self.reply = [0] + [int(bit) for bit in f"{value:016b}"]
+            if n == 63:
+                data = mdio_value(self.bits[48:64])
+                start, op, port, dev = (mdio_value(self.bits[a:b]) for a, b in
+                                        ((32, 34), (34, 36), (36, 41), (41, 46)))
+                key = (port, dev)
+                if not self.reply:
+                    if self.bits[32:36] == [0, 1, 0, 1]:
+                        self.clause22[key] = data
+                    elif self.bits[32:36] == [0, 0, 0, 0]:
+                        self.address[key] = data
+                    elif self.bits[32:36] == [0, 0, 0, 1]:
+                        self.clause45[(*key, self.address[key])] = data
+                self.got.append([start, op, port, dev, data])
+                self.bits.clear()
+                self.reply.clear()
+        self.clock = clock
+        return {"BUS": bus}
+
+
+def factory_mdio_device(spec, params, data, evaluate):
+    return MdioPhy()
+
+
+DEVICES["factory_mdio"] = factory_mdio_device
+
+
+def factory_mdio_oracle(cap, params, **opts):
+    """Check full management header, address fields and turnaround bits."""
+    clk, bus = cap["MDC"], cap["BUS"]
+    rises = [i for i in range(1, len(clk)) if clk[i] and not clk[i - 1]]
+    assert len(rises) % 64 == 0, "MDIO incomplete preamble/frame"
+    messages = []
+    for first in range(0, len(rises), 64):
+        packet = rises[first:first + 64]
+        half = params["half"]
+        assert all(abs(b - a - 2 * half) <= 2 and b - a >= 24 for a, b in zip(packet, packet[1:])), (
+            "MDC period")
+        bits = [bus[i] for i in packet]
+        assert all(bits[:32]), "MDIO preamble"
+        assert bits[46:48] == [1, 0], "MDIO turnaround"
+        messages.append([mdio_value(bits[a:b]) for a, b in
+                         ((32, 34), (34, 36), (36, 41), (41, 46), (48, 64))])
+    return messages
+
+
+ORACLES["factory_mdio"] = factory_mdio_oracle
+# END factory hooks: mdio

@@ -1284,3 +1284,23 @@ def build_xy2_100(spec, params):
 
 
 BUILDERS["xy2_100"] = build_xy2_100
+
+
+
+def build_mdio(spec, params):
+    """IEEE 802.3 Clause 22 and Clause 45 management frames."""
+    messages = [
+        [1, 1, 3, 5, 0x1A53],   # Clause 22 write and readback
+        [1, 2, 3, 5, 0x1A53],
+        [0, 0, 3, 2, 0x6234],   # Clause 45 address, write and readback
+        [0, 1, 3, 2, 0x857D],
+        [0, 3, 3, 2, 0x857D],
+    ]
+    tx = []
+    for start, op, port, reg, data in messages:
+        header = f"{start:02b}{op:02b}{port:05b}{reg:05b}"
+        tx.append(int(header[::-1], 2) << 16 | int(f"{data:016b}"[::-1], 2))
+    return {"tx": tx, "line": [0x1A53, 0x857D], "messages": messages, "device": messages}
+
+
+BUILDERS["mdio"] = build_mdio
