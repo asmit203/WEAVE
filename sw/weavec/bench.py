@@ -2223,3 +2223,31 @@ def factory_tenbase_t_oracle(cap, params, **opts):
 
 ORACLES["factory_tenbase_t"] = factory_tenbase_t_oracle
 # END factory hooks: tenbase_t
+
+
+# BEGIN factory hooks: rc5
+class TimeScaledCapture:
+    """Read accelerated captures at the decoder's nominal resample points."""
+
+    def __init__(self, samples, scale):
+        self.samples = samples
+        self.scale = scale
+
+    def __getitem__(self, key):
+        assert key.start is None and key.stop is None and key.step % self.scale == 0
+        return self.samples[::key.step // self.scale]
+
+
+def factory_rc5_oracle(cap, params, analyzer):
+    import sigrok
+
+    pin = analyzer["pin"]
+    assert analyzer["resample"] == 60
+    config = {**analyzer, "expect": ["Startbit1: 1", "Startbit2: 1",
+                                    f'Togglebit: {params["toggle"]}', "Address: 0", "Command: 21"]}
+    sigrok.check(config, {pin: TimeScaledCapture(cap[pin], params["sim_scale"])}, params)
+    return [0x3015 | (params["toggle"] << 11)]
+
+
+ORACLES["factory_rc5"] = factory_rc5_oracle
+# END factory hooks: rc5

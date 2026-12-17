@@ -432,3 +432,9 @@ wire values, peer transactions and host RX values for profiles that receive.
   The USB and Ethernet programs park spare slots on a halted, unbound thread.
 - All three design-set rows still need L3. The reference models were written
   from the cited specifications in the implementation session.
+
+### B-next: factory batch 3 limits
+
+- **RC-5.** The host sets the toggle bit and paces FIFO words. Use `sim_scale=1`
+  for the physical divider. The 36 kHz carrier fixture, repeat cadence and RX
+  remain open.
