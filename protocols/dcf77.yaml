@@ -73,6 +73,17 @@ test:
   device: {model: factory_dcf77, pin: DATA}
   observe: [DATA]
   device_expect: []
-  decode: {oracle: factory_dcf77, pin: DATA, expect_list: []}
+  decode:
+    oracle: factory_dcf77
+    expect_list: []
+    analyzer:
+      pin: DATA
+      resample: 600000
+      stack: dcf77
+      ann: "dcf77=fields:warnings"
+      match: '^(Start of minute|Minutes: \d+|Hours: \d+|Day: \d+|Day of week: \d+|Month: \d+|Year: \d+|(?:Minute|Hour|Date) parity: OK)'
+      expect: ["Start of minute", "Minutes: 34", "Minute parity: OK",
+               "Hours: 12", "Hour parity: OK", "Day: 17", "Day of week: 4",
+               "Month: 12", "Year: 26", "Date parity: OK"]
   timeout_cycles: "64 * 250 * tick_clocks"
   drain_cycles: 500

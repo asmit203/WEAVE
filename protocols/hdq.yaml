@@ -89,6 +89,8 @@ pool:
           42, "10 | 768", 0, 0,
           0, 0, 0, 0]
 test:
+  spec_oracle: hdq
+  oracle_author: spec_oracles (W17, independent session)
   timeout_cycles: "11000 * core_mhz"
   drain_cycles: "84 * core_mhz"
   data: [0xA5A1, 0x21, 0x7F]

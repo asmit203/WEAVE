@@ -1215,3 +1215,190 @@ def commodore_iec(cap, params):
 
 
 ORACLES["commodore_iec"] = commodore_iec
+
+
+def _hdq_octet(pulses, mhz, gauge):
+    assert len(pulses) == 8, f"HDQ incomplete {'gauge' if gauge else 'host'} octet"
+    one_min, zero_min = (32, 80) if gauge else (0.5, 86)
+    for (start, _), (next_start, _) in zip(pulses, pulses[1:]):
+        period = (next_start - start) / mhz
+        assert period >= 190 and (not gauge or period <= 250), (
+            f"HDQ {'gauge' if gauge else 'host'} bit period {period:.2f} us"
+        )
+    octet = 0
+    for bit, (start, end) in enumerate(pulses):
+        width = (end - start) / mhz
+        assert one_min <= width <= 50 or zero_min <= width <= 145, (
+            f"HDQ {'gauge' if gauge else 'host'} bit {bit} low {width:.2f} us"
+        )
+        octet |= int(width <= 50) << bit
+    return octet
+
+
+def hdq(cap, params):
+    """TI bq27000 SLUS556D pp. 4-5 and HDQ interface, pp. 25-26.
+
+    https://www.ti.com/lit/ds/symlink/bq27000.pdf
+    TI SLUA408A Fig. 1 and Table 1 clarify the response edge and timing limits.
+    https://www.ti.com/lit/an/slua408a/slua408a.pdf
+    """
+    mhz = int(params["core_mhz"])
+    pulses = [(start, end) for start, end, value in _runs(cap["HDQ"]) if not value]
+    assert pulses and pulses[0][0] > 0 and pulses[-1][1] < len(cap["HDQ"]), (
+        "HDQ capture must start and finish high"
+    )
+    resets = [i for i, (start, end) in enumerate(pulses) if end - start >= 190 * mhz]
+    assert resets and resets[0] == 0, "HDQ missing initial break"
+    transactions = []
+    for start, end in zip(resets, resets[1:] + [len(pulses)]):
+        data = pulses[start + 1:end]
+        assert len(data) in (8, 16), f"HDQ transaction has {len(data)} bits"
+        recovery = (data[0][0] - pulses[start][1]) / mhz
+        assert recovery >= 40, f"HDQ break recovery {recovery:.2f} us"
+        command = _hdq_octet(data[:8], mhz, gauge=False)
+        decoded = [command]
+        write = bool(command & 0x80)
+        assert not write or len(data) == 16, "HDQ write missing data"
+        if len(data) == 16:
+            delay = (data[8][0] - data[7][0]) / mhz
+            if write:
+                assert delay >= 190, f"HDQ host write data started after {delay:.2f} us"
+            else:
+                assert 190 <= delay <= 320, f"HDQ read response after {delay:.2f} us"
+            decoded.append(_hdq_octet(data[8:], mhz, gauge=not write))
+        transactions.append(decoded)
+    return transactions
+
+
+ORACLES["hdq"] = hdq
+
+
+def _joybus_octets(pulses, start, count):
+    octets = []
+    for offset in range(start, start + 8 * count, 8):
+        octet = 0
+        for bit in range(offset, offset + 8):
+            fall, rise = pulses[bit]
+            low, period = (rise - fall) / 60, (pulses[bit + 1][0] - fall) / 60
+            assert 3.5 <= period <= 4.5, f"Joybus bit cell {period:.2f} us"
+            assert abs(low - 1) <= 0.5 or abs(low - 3) <= 0.5, f"Joybus data low {low:.2f} us"
+            octet = (octet << 1) | int(low < 2)
+        octets.append(octet)
+    return octets
+
+
+def joybus(cap, params):
+    """250 kbit/s identify/reset and unsupported-command transactions.
+
+    Console Protocols, Electrical Details and N64 Experiment #3, describes
+    the asymmetric stop symbols and MSB-first octets.
+    https://sites.google.com/site/consoleprotocols/home/nintendo-joy-bus-documentation
+    Joypad OS, GameCube Joybus, Timing Requirements, gives the data-cell margin.
+    https://docs.joypad.ai/protocols/GAMECUBE_JOYBUS/
+    YAGCD section 9.1 lists the two controller identifiers and status octet.
+    https://hitmen.c02.at/files/yagcd/yagcd/chap9.html
+    """
+    signal = cap["JOY"]
+    pulses = [(start, end) for start, end, value in _runs(signal) if not value]
+    assert pulses and pulses[0][0] > 0 and pulses[-1][1] < len(signal), (
+        "Joybus capture must start and finish high"
+    )
+    commands = []
+    offset = 0
+    while offset < len(pulses):
+        assert len(pulses) - offset >= 9, "Joybus incomplete request"
+        command, = _joybus_octets(pulses, offset, 1)
+        stop_fall, stop_rise = pulses[offset + 8]
+        low = (stop_rise - stop_fall) / 60
+        assert abs(low - 1) <= 0.5, f"Joybus console stop low {low:.2f} us"
+        commands.append(command)
+        offset += 9
+        if command in (0x00, 0xFF):
+            assert len(pulses) - offset >= 25, "Joybus incomplete identify reply"
+            turnaround = (pulses[offset][0] - stop_rise) / 60
+            assert 1.5 <= turnaround <= 50, f"Joybus reply after {turnaround:.2f} us"
+            hi, lo, _ = _joybus_octets(pulses, offset, 3)
+            identity = (hi << 8) | lo
+            assert identity == (0x0500 if params["console"] == 64 else 0x0900), (
+                f"Joybus controller identifier {identity:#06x}"
+            )
+            stop_fall, stop_rise = pulses[offset + 24]
+            low = (stop_rise - stop_fall) / 60
+            assert abs(low - 2) <= 0.5, f"Joybus controller stop low {low:.2f} us"
+            offset += 25
+        next_fall = pulses[offset][0] if offset < len(pulses) else len(signal)
+        assert next_fall - stop_rise >= 1.5 * 60, "Joybus incomplete stop high interval"
+    return commands
+
+
+ORACLES["joybus"] = joybus
+
+
+def _irig_bcd(symbols, start, widths):
+    value = 0
+    for position, width in enumerate(widths):
+        digit = sum(symbols[start + bit] << bit for bit in range(width))
+        assert digit < 10, f"IRIG-B invalid BCD digit at index {start}"
+        value += digit * 10 ** position
+        start += 5
+    return value
+
+
+def irig_b(cap, params):
+    """RCC IRIG 200-16 section 5.3, Fig. 5-2 and Tables 5-4 to 5-6.
+
+    Decode DC level shift B006, with BCD time of year and year.
+    Appendix C Table C-1 gives the generator's pulse-to-pulse jitter.
+    https://www.trmc.osd.mil/wiki/download/attachments/113019842/200-16_IRIG_Serial_Time_Code_Formats.pdf?api=v2
+    """
+    khz = int(params["core_khz"])
+    signal = cap["IRIG"]
+    pulses = [(start, end) for start, end, value in _runs(signal) if value]
+    assert pulses and pulses[0][0] > 0 and pulses[-1][1] < len(signal), (
+        "IRIG-B capture must start and finish low"
+    )
+    assert len(pulses) >= 100 and len(pulses) % 100 in (0, 1), (
+        f"IRIG-B incomplete frame ({len(pulses)} pulses)"
+    )
+    frame_end = len(pulses) // 100 * 100
+    if frame_end < len(pulses):
+        start, end = pulses[-1]
+        width = end - start
+        assert abs(width - 8 * khz) <= 1, f"IRIG-B next-frame reference is {width / khz:.6f} ms"
+    # At most one capture clock of quantization plus the 200 ns jitter.
+    tolerance = 1 + khz / 5000
+    for (start, _), (next_start, _) in zip(pulses, pulses[1:]):
+        period = next_start - start
+        assert abs(period - 10 * khz) <= tolerance, f"IRIG-B cell {period / khz:.6f} ms"
+    fields = ((1, (4, 3)), (10, (4, 3)), (20, (4, 2)), (30, (4, 4, 2)), (50, (4, 4)))
+    data_indices = {
+        start + 5 * digit + bit
+        for start, widths in fields
+        for digit, width in enumerate(widths)
+        for bit in range(width)
+    }
+    markers = {0, *range(9, 100, 10)}
+    reserved = set(range(100)) - data_indices - markers
+    frames = []
+    for frame in range(0, frame_end, 100):
+        symbols = []
+        for index, (start, end) in enumerate(pulses[frame:frame + 100]):
+            width = end - start
+            if index in markers:
+                assert abs(width - 8 * khz) <= 1, f"IRIG-B marker {index} is {width / khz:.6f} ms"
+            else:
+                assert abs(width - 2 * khz) <= 1 or abs(width - 5 * khz) <= 1, (
+                    f"IRIG-B data pulse {index} is {width / khz:.6f} ms"
+                )
+            symbols.append(int(width > 3.5 * khz))
+        second, minute, hour, day, year = [_irig_bcd(symbols, start, widths) for start, widths in fields]
+        assert second <= 60 and minute < 60 and hour < 24 and 1 <= day <= 365 + (year % 4 == 0), (
+            f"IRIG-B invalid time {[second, minute, hour, day, year]}"
+        )
+        nonzero = sorted(i for i in reserved if symbols[i])
+        assert not nonzero, f"IRIG-B nonzero index marker(s) {nonzero}"
+        frames.append([second, minute, hour, day, year])
+    return frames
+
+
+ORACLES["irig_b"] = irig_b

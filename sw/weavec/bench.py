@@ -3630,18 +3630,11 @@ class Dcf77Capture:
         return self.samples[::self.clocks_per_second // 100]
 
 
-def factory_dcf77_oracle(cap, params, pin):
+def factory_dcf77_oracle(cap, params, analyzer):
     import sigrok
 
-    sigrok.check({
-        "pin": pin, "resample": 600000, "stack": "dcf77",
-        "ann": "dcf77=fields:warnings",
-        "match": r"^(Start of minute|Minutes: \d+|Hours: \d+|Day: \d+|Day of week: \d+|"
-                 r"Month: \d+|Year: \d+|(?:Minute|Hour|Date) parity: OK)",
-        "expect": ["Start of minute", "Minutes: 34", "Minute parity: OK",
-                   "Hours: 12", "Hour parity: OK", "Day: 17", "Day of week: 4",
-                   "Month: 12", "Year: 26", "Date parity: OK"],
-    }, {pin: Dcf77Capture(cap[pin], 250 * params["tick_clocks"])}, params)
+    pin = analyzer["pin"]
+    sigrok.check(analyzer, {pin: Dcf77Capture(cap[pin], 250 * params["tick_clocks"])}, params)
     return []
 
 
@@ -4122,11 +4115,13 @@ class AppleAdbPeripheral:
             assert width <= 850 * 60, "ADB attention too long"
             self.state = "sync"
         elif self.state == "sync" and not host:
-            assert 65 * 60 <= width <= 75 * 60, "ADB sync duration"
+            # Apple Table 8-14 gives 63.05 to 66.95 us at 60 clocks per us.
+            assert 3783 <= width <= 4017, "ADB sync duration"
             self.bits.clear()
             self.state = "command"
         elif self.state == "command" and host:
-            assert 30 * 60 <= width <= 72 * 60, "ADB command low duration"
+            # The 97 to 103 us host cells allow 30% to 70% low duty.
+            assert 291 * 6 <= width <= 721 * 6, "ADB command low duration"
             self.bits.append(int(width < 50 * 60))
             if len(self.bits) == 9:
                 assert self.bits[-1] == 0, "ADB command stop must be zero"
@@ -4149,7 +4144,7 @@ class AppleAdbPeripheral:
             self.bits.clear()
             self.state = "listen"
         elif self.state == "listen" and host:
-            assert 30 * 60 <= width <= 72 * 60, "ADB Listen bit width"
+            assert 291 * 6 <= width <= 721 * 6, "ADB Listen bit width"
             self.bits.append(int(width < 50 * 60))
             if len(self.bits) == 18:
                 assert self.bits[0] == 1 and self.bits[-1] == 0, "ADB Listen start or stop"

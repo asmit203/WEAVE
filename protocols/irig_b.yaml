@@ -51,6 +51,9 @@ pool:
           "40 | 256", "10 | 512", 0, 0,
           0, 0, 0, 0]
 test:
+  # Enable the W17 oracle after B006 year placement and pulse timing are corrected.
+  # spec_oracle: irig_b
+  # oracle_author: spec_oracles (W17, independent session)
   drain_cycles: "225 * core_khz"
   frames:
     kind: irig_b

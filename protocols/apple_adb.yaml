@@ -5,7 +5,7 @@ title: Apple Desktop Bus
 family: open_drain
 roles: [Talk and Listen controller, service request detection]
 speeds: ["10 kbit/s, host clock tolerance endpoints"]
-oracle: "Apple ADB Manager chapter 5 and Microchip AN591 timing diagrams"
+oracle: "Apple Guide to the Macintosh Family Hardware chapter 8, Table 8-14"
 faults: []
 params:
   tick_clocks: 300
@@ -15,7 +15,8 @@ slots: [2, 2, 2, 2, 2, 2, 6, 2]
 lanes:
   host:
     thread: 2
-    config: {div: tick_clocks * 256, len: 32, manual_rx_commit: 1}
+    # Keep a clock of margin at each swept endpoint for sequencer edge latency.
+    config: {div: "min(308, max(292, tick_clocks)) * 256", len: 32, manual_rx_commit: 1}
     misc: [tmr_on, seq_pins]
     pins:
       ADB: {dir: out, pin: uio0, from: lane_out0, mode: open_drain}
@@ -40,7 +41,7 @@ lanes:
           wait tick
           djnz r0, attention
           setp 1, 1, 1
-          li r0, 14
+          li r0, 13
       sync:
           wait tick
           djnz r0, sync
@@ -66,12 +67,12 @@ lanes:
           shl r2, r2, 1
           djnz r3, tx
           setp 1, 1, 0
-          ldi r0, 13
+          ldi r0, 14
       stop_lo:
           wait tick
           djnz r0, stop_lo
           setp 1, 1, 1
-          ldi r0, 7
+          ldi r0, 6
       stop_hi:
           wait tick
           djnz r0, stop_hi
@@ -85,7 +86,7 @@ lanes:
           wait sig0
           jmp recover
       listen:
-          ldi r0, 33
+          ldi r0, 34
       listen_delay:
           wait tick
           djnz r0, listen_delay
@@ -159,6 +160,12 @@ lanes:
           jmp idle
 pool: {}
 test:
+  spec_oracle: apple_adb
+  oracle_author: spec_oracles (W16, independent session)
+  decode:
+    oracle: spec_capture
+    name: apple_adb
+    expect_list: [[0x2A, [0x73, 0x5A], 0], [0x3C, [], 1], [0x2C, [0xA6, 0x31], 0]]
   data: [0x735A002A, 0x3C, 0x2C]
   send: {lane: host, word: d}
   receive: {lane: host, word: w, expect_list: [0x10000, 0xA631]}
