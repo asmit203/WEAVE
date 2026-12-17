@@ -511,3 +511,38 @@ def dshot(cap, params):
 
 
 ORACLES["dshot"] = dshot
+
+
+def rc_ppm(cap, params):
+    """Paparazzi Radio Control, PPM parameters, and RC wiki, PPM timing.
+
+    Eight-channel CPPM trainer profile. Marker-to-marker intervals encode
+    channel values in microseconds, with a longer interval for frame sync.
+    """
+    markers = [(a, b) for a, b, level in _runs(cap["PPM"]) if level and a]
+    assert markers, "no CPPM markers"
+    nominal = markers[0][1] - markers[0][0]
+    assert 12_000 <= nominal <= 30_000, "CPPM separator pulse width"
+    assert all(abs(b - a - nominal) <= 2 for a, b in markers), "nonuniform CPPM markers"
+    durations = [(right[0] - left[0]) / 60 for left, right in zip(markers, markers[1:])]
+    channels = []
+    frame = []
+    for duration in durations:
+        interval = round(duration)
+        assert abs(duration - interval) <= 2 / 60, "CPPM channel off the microsecond grid"
+        if len(frame) == 8:
+            assert abs(interval + sum(frame) - params["frame_us"]) <= 1, "CPPM frame period"
+            assert interval > 2500, "CPPM missing synchronization interval"
+            channels.extend(frame)
+            frame.clear()
+        else:
+            assert 800 <= interval <= 2200, "CPPM channel outside trainer range"
+            frame.append(interval)
+    if frame:
+        assert len(frame) == 8, "incomplete CPPM frame"
+        # A single-shot transmitter need not emit the next frame's first marker.
+        channels.extend(frame)
+    return channels
+
+
+ORACLES["rc_ppm"] = rc_ppm

@@ -209,3 +209,17 @@ def test_dshot_documented_frame():
     assert dshot(capture(0x82C6), {"rate": 600}) == [0x82C6]
     with pytest.raises(AssertionError, match="checksum"):
         dshot(capture(0x82C7), {"rate": 600})
+
+
+def test_rc_ppm_eight_channel_trainer_frame():
+    from spec_oracles import rc_ppm
+
+    channels = [1000, 1500, 2000, 1500, 1500, 1500, 1500, 1500]
+    sync = 22500 - sum(channels)
+    marker = [1] * (300 * 60)
+    line = [0]
+    for duration in [*channels, sync]:
+        line.extend(marker + [0] * ((duration - 300) * 60))
+    assert rc_ppm({"PPM": line + marker}, {"frame_us": 22500}) == channels
+    with pytest.raises(AssertionError, match="frame period"):
+        rc_ppm({"PPM": line + [0] * 120 + marker}, {"frame_us": 22500})
