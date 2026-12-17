@@ -369,6 +369,7 @@ def main(argv=None):
     parser.add_argument("--results-dir", type=Path, help="read evidence from this test directory")
     parser.add_argument("--run", action="store_true", help="run weavec, L1 and L2 before scoring")
     parser.add_argument("--commit", help="commit verified by --run, for a copy without Git metadata")
+    parser.add_argument("--only", help="comma-separated protocols for --run (parallel shards)")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--check", action="store_true", help="check the baseline without writing docs")
     modes.add_argument("--update-baseline", action="store_true", help="regenerate docs and raise the baseline")
@@ -383,7 +384,8 @@ def main(argv=None):
         source = results.parent
         if results.name != "test" or not (source / "protocols").is_dir():
             parser.error("--run expects the test directory of a simulation copy")
-        run_protocols(source, args.commit or os.environ.get("GITHUB_SHA") or git_commit(source))
+        run_protocols(source, args.commit or os.environ.get("GITHUB_SHA") or git_commit(source),
+                      args.only.split(",") if args.only else None)
     board = scoreboard(source, results)
     total = board["counted_total"]
     old = json.loads(baseline.read_text(encoding="utf-8"))["counted_total"] if baseline.exists() else 0
