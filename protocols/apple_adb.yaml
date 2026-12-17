@@ -1,0 +1,168 @@
+# Digital ADB host. FIFO bits 7:0 hold the command byte and bits 31:16
+# supply the two-byte Listen payload. The receive FIFO reports a 16-bit reply or 0x10000 if a peripheral stretches stop.
+name: apple_adb
+title: Apple Desktop Bus
+family: open_drain
+roles: [Talk and Listen controller, service request detection]
+speeds: ["10 kbit/s, host clock tolerance endpoints"]
+oracle: "Apple ADB Manager chapter 5 and Microchip AN591 timing diagrams"
+faults: []
+params:
+  tick_clocks: 300
+checks:
+  - {expr: "(tick_clocks == 291) | (tick_clocks == 300) | (tick_clocks == 309)", msg: "use a verified ADB 5 us tick"}
+slots: [2, 2, 2, 2, 2, 2, 6, 2]
+lanes:
+  host:
+    thread: 2
+    config: {div: tick_clocks * 256, len: 32, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      ADB: {dir: out, pin: uio0, from: lane_out0, mode: open_drain}
+      BUS: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          setp 1, 1, 1
+      idle:
+          act tmr_stop
+          wait !tx_empty
+          wait pin0
+          act sh_load_tx
+          nop
+          nop
+          mov r2, sh_lo
+          shl r2, r2, 8
+          clrf tick
+          act tmr_restart
+          wait tick
+          setp 1, 1, 0
+          li r0, 160
+      attention:
+          wait tick
+          djnz r0, attention
+          setp 1, 1, 1
+          li r0, 14
+      sync:
+          wait tick
+          djnz r0, sync
+          ldi r3, 8
+      tx:
+          setp 1, 1, 0
+          mov r0, r2
+          shr r0, r0, 15
+          jf eq, zero
+          ldi r0, 7
+          ldi r1, 13
+          jmp low
+      zero:
+          ldi r0, 13
+          ldi r1, 7
+      low:
+          wait tick
+          djnz r0, low
+          setp 1, 1, 1
+      high:
+          wait tick
+          djnz r1, high
+          shl r2, r2, 1
+          djnz r3, tx
+          setp 1, 1, 0
+          ldi r0, 13
+      stop_lo:
+          wait tick
+          djnz r0, stop_lo
+          setp 1, 1, 1
+          ldi r0, 7
+      stop_hi:
+          wait tick
+          djnz r0, stop_hi
+          jf sig0, listen_finish
+          jnf pin0, srq
+          mov r0, sh_lo
+          andi r0, 4
+          jf eq, listen
+          jmp reply
+      listen_finish:
+          wait sig0
+          jmp recover
+      listen:
+          ldi r0, 33
+      listen_delay:
+          wait tick
+          djnz r0, listen_delay
+          setp 1, 1, 0
+          ldi r0, 7
+      start_low:
+          wait tick
+          djnz r0, start_low
+          setp 1, 1, 1
+          ldi r0, 13
+      start_high:
+          wait tick
+          djnz r0, start_high
+          mov r2, sh_hi
+          ldi r3, 16
+          sig 0
+          jmp tx
+      reply:
+          wait !pin0
+          clrf tick
+          act tmr_restart
+          ldi r2, 10
+      start_sample:
+          wait tick
+          djnz r2, start_sample
+          jf pin0, start_ok
+          jmp idle
+      start_ok:
+          ldi r0, 0
+          ldi r1, 0
+          ldi r3, 16
+      read:
+          wait pin0
+          wait !pin0
+          clrf tick
+          act tmr_restart
+          ldi r2, 10
+      sample:
+          wait tick
+          djnz r2, sample
+          shl r0, r0, 1
+          jnf pin0, advance
+          ori r0, 1
+      advance:
+          djnz r3, read
+          wait pin0
+          wait !pin0
+          clrf tick
+          act tmr_restart
+          ldi r2, 10
+      stop_sample:
+          wait tick
+          djnz r2, stop_sample
+          jnf pin0, stop_low
+          jmp idle
+      stop_low:
+          wait pin0
+          jmp report
+      srq:
+          wait pin0
+          ldi r0, 0
+          ldi r1, 1
+      report:
+          wait !rx_full
+          mov rx_push, r0
+      recover:
+          ldi r0, 20
+      recovery:
+          wait tick
+          djnz r0, recovery
+          jmp idle
+pool: {}
+test:
+  data: [0x735A002A, 0x3C, 0x2C]
+  send: {lane: host, word: d}
+  receive: {lane: host, word: w, expect_list: [0x10000, 0xA631]}
+  device: {model: factory_apple_adb}
+  device_expect: [0x2A, 0x735A, 0x3C, 0x2C]
+  timeout_cycles: 850000
+  drain_cycles: 2000

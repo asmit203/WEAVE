@@ -1,0 +1,55 @@
+# Active-high envelope into a 36 kHz modulator. The FIFO is a 14-bit
+# start, toggle, address and command word, left aligned, with a one
+# in the next bit so the Manchester output returns to dark.
+name: rc5
+title: Philips RC-5 infrared
+family: pulse_time
+roles: [envelope transmitter]
+speeds: ["880, 889 and 900 us half cells at 60 MHz"]
+oracle: "sigrok ir_rc5 (start, toggle, address and command)"
+faults: []
+params:
+  half: 53340
+  toggle: 0
+  sim_scale: 60
+checks:
+  - {expr: "(sim_scale == 1) | (sim_scale == 60)", msg: "select physical or 60x simulation speed"}
+  - {expr: "(half == 52800) | (half == 53340) | (half == 54000)", msg: "select a verified RC-5 half-cell duration"}
+  - {expr: "(toggle == 0) | (toggle == 1)", msg: "toggle is one bit"}
+slots: [2, 2, 2, 2, 2, 2, 6, 2]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "half * 256 / sim_scale", bcn: 14, msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all]
+    mux: {lane_out2: pool_line}
+    pins:
+      IR_TX: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop
+          act coder_reset
+      next:
+          wait !tx_empty
+          clrf bdone
+          act tmr_restart, sh_load_tx, bc_clear
+          wait bdone
+          clrf tick
+          wait tick
+          wait tick
+          act tmr_stop
+          act coder_reset
+          jmp next
+pool:
+  bp: {lane: tx, mode: 0, pol: 1}
+test:
+  data: ["0x3015 | (toggle << 11)"]
+  send: {lane: tx, word: "(d << 18) | (1 << 17)"}
+  drain_cycles: "31 * half / sim_scale"
+  decode:
+    oracle: factory_rc5
+    analyzer:
+      pin: IR_TX
+      stack: "ir_rc5:polarity=active-high"
+      resample: 60
+      ann: "ir_rc5"
+      match: "^(Startbit[12]: [01]|Togglebit: [01]|(?:Address|Command): [0-9]+)"

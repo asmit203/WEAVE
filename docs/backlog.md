@@ -524,3 +524,62 @@ wire values, peer transactions and host RX values for profiles that receive.
 - **PS/2.** The device clocks an outbound byte and then accepts a host command after request-to-send. Host-mode emulation, in-flight inhibit/retransmit and command semantics remain open. [PS/2 device and host communications](https://www-ug.eecg.toronto.edu/msl/nios_devices/datasheets/PS2%20Protocol.htm)
 
 - **SMBus.** The host supplies PEC, checks returned data in software and polls one ARA responder. The 60 MHz configuration compiles. PEC NACK handling, SMBALERT# monitoring, competing responders and recovery with subsequent transactions remain open. [SMBus 3.3.1, sections 4.3, 6.4 and Appendix A.2](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf)
+### B-next: factory batch 3 limits
+
+- **RC-5.** The host sets the toggle bit and paces FIFO words. Use `sim_scale=1`
+  for the physical divider. The 36 kHz carrier fixture, repeat cadence and RX
+  remain open.
+- **Sony SIRC.** The FIFO packs the payload and dark interval. Three-frame
+  repeats exercise 12, 15 and 20 bits. Use `sim_scale=1` for the physical divider.
+  IR carrier generation and RX remain open. The installed sigrok package lacks
+  `ir_sirc`.
+  [Ameba Sony Data timing](https://ameba-doc-arduino-sdk.readthedocs-hosted.com/en/latest/ameba_d/aw-cu488/Example_Guides/IR/IR%20-%20Transmit%20IR%20Sony%20Data.html)
+  [Linux Sony width definitions](https://linux.googlesource.com/linux/kernel/git/tip/tip/%2B/refs/heads/perf/urgent/drivers/media/rc/img-ir/img-ir-sony.c)
+- **DCF77.** The profile reports symbol bits and the missing-second marker.
+  Firmware assembles the BCD fields and checks parity. The full minute uses
+  24 or 32 clocks per simulated tick, with nominal timing restored for sigrok.
+  Use `tick_clocks=240000` at 60 MHz. Leap seconds, noisy modules and real-time
+  hardware operation remain open.
+  [PTB About Time, DCF77 Time Code](https://www.ptb.de/cms/fileadmin/internet/publikationen/broschueren/About_Time_2019en.pdf#page=4)
+- **SMPTE LTC.** The host supplies five words per non-drop-frame codeword.
+  Use `sim_scale=1` for the physical divider. RX sync recovery, video alignment,
+  drop-frame scheduling and sustained FIFO streaming remain open.
+  [SMPTE ST 12-1, section 9](https://pub.smpte.org/pub/st12-1/st0012-1-2014.pdf#page=15)
+- **DALI.** The controller emits one host-paced forward frame and reads one
+  backward reply. The fixture waits 12 half cells after the forward stop cells.
+  Use `sim_scale=1` for the physical divider. Command pacing, contention, timeout
+  reporting and the DALI transceiver remain open.
+- **MIL-STD-1553B.** One addressed BC-to-RT data word and one terminal status
+  word are checked, along with the Transmit Status Word mode command. The first
+  information bit is part of the configured sync pattern. The data sync relies
+  on the prior command parity ending high. General word sequences, full RX
+  Manchester validation, clock recovery and the differential transceiver remain
+  open.
+  [MIL-STD-1553B, sections 4.3.3.5 and 4.3.3.8](https://www.milstd1553.com/wp-content/uploads/2012/12/MIL-STD-1553B.pdf)
+- **Arm SWO.** Both profiles expose unformatted ITM bytes. The NRZ receiver
+  uses host-paced one-byte stimulus packets, and the Manchester bench covers
+  one- and two-byte blocks at matched clock rates. NRZ delivered bytes at
+  6 Mbit/s, where the installed ITM decoder split packets at host-paced gaps.
+  Formatted TPIU, variable-rate acquisition, wider stimulus packets and
+  sustained intake remain open.
+  [Arm CoreSight physical pin protocol, table 11.11](https://support.arm.com/documentation/ddi0314/h/Serial-Wire-Output/SWO-trace-port/Physical-pin-protocol)
+- **J1850 VPW.** The transmitter accepts a three-byte header, one application
+  byte and host-generated CRC. Use `sim_scale=1` for the physical divider.
+  Variable length, in-frame replies, arbitration, receive qualification and
+  the transceiver remain open. The installed sigrok lacks `sae_j1850`.
+  [NXP AN1731, figure 2, table 3 and Message Structure](https://www.nxp.com/docs/en/application-note/AN1731.pdf#page=6)
+- **Kansas City.** The sequencer streams square-wave samples from the FIFO.
+  The fixture uses two leader marks and one byte. Use `sim_scale=1` for the
+  physical divider. Cassette filtering, recording leaders, block format and RX
+  remain open.
+  [Tarbell Cassette Interface, Kansas City format](https://www.bitsavers.org/pdf/tarbell/Tarbell_Cassette_Interface_Jan77.pdf#page=21)
+- **Commodore IEC.** The controller addresses and sends one EOI-marked byte
+  to a single listener in the fixture. The bench also checks the initial
+  listener hold-off. Talk turnaround, multiple devices, timeout recovery and
+  5 V electrical behavior remain open.
+  [Commodore 64 Programmer's Reference Guide, figure 6-4](https://www.commodore.ca/manuals/c64_programmers_reference/c64_programmers_reference_guide-06-input_output_guide.pdf#page=30)
+- **Apple Desktop Bus.** This controller exercises two-byte Listen and Talk
+  data packets and a stop-bit service request from the fixture. Reset,
+  collision detection, wider packets and the 5 V level shifter remain open.
+  [Apple ADB Manager, chapter 5](https://developer.apple.com/library/archive/documentation/mac/pdf/Devices/ADB_Manager.pdf#page=7)
+  [Microchip AN591 timing](https://ww1.microchip.com/downloads/en/AppNotes/00591b.pdf#page=2)

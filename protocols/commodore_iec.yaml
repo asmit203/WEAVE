@@ -1,0 +1,96 @@
+# Commodore serial controller/talker. FIFO bits 7:0 are the byte, bit 8
+# asserts ATN, bit 9 requests EOI, and bit 10 releases the bus after ACK.
+name: commodore_iec
+title: Commodore IEC serial controller
+family: open_drain
+roles: [controller addressing and talking to one listener]
+speeds: ["30 and 50 us bit phases"]
+oracle: "Commodore 64 Programmer's Reference Guide, chapter 6, figure 6-4 and Serial Bus Timing"
+faults: []
+params:
+  phase_us: 30
+checks:
+  - {expr: "(phase_us == 30) | (phase_us == 50)", msg: "select a verified IEC bit phase"}
+slots: [2, 2, 2, 2, 2, 2, 6, 2]
+lanes:
+  ctl:
+    thread: 2
+    config: {div: "phase_us * 60 * 256", len: 32, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      ATN: {dir: out, pin: uio0, from: lane_out0, mode: open_drain}
+      CLK: {dir: out, pin: uio1, from: lane_out1, mode: open_drain}
+      DATA: {dir: out, pin: uio2, from: lane_out2, mode: open_drain}
+      ACK: {dir: in, pin: uio2, to: lane_in0}
+    program: |2
+          setp 7, 7, 7
+      next:
+          wait !tx_empty
+          act sh_load_tx
+          nop
+          nop
+          mov r0, sh_lo
+          mov r3, r0
+          shr r3, r3, 8
+          setp 6, 6, 4
+          mov r1, r3
+          andi r1, 1
+          jf eq, no_atn
+          setp 1, 1, 0
+          jmp ready
+      no_atn:
+          setp 1, 1, 1
+      ready:
+          wait !pin0
+          setp 2, 2, 2
+          wait pin0
+          mov r1, r3
+          andi r1, 2
+          jf eq, regular
+          wait !pin0
+          wait pin0
+          jmp first
+      regular:
+          clrf tick
+          act tmr_restart
+          wait tick
+          wait tick
+      first:
+          setp 2, 2, 0
+          clrf tick
+          act tmr_restart
+          ldi r2, 8
+      bit:
+          mov r1, r0
+          andi r1, 1
+          jf eq, zero
+          setp 4, 4, 4
+          jmp clock
+      zero:
+          setp 4, 4, 0
+      clock:
+          wait tick
+          setp 2, 2, 2
+          wait tick
+          setp 2, 2, 0
+          shr r0, r0, 1
+          djnz r2, bit
+          setp 4, 4, 4
+          wait pin0
+          wait !pin0
+          ldi r2, 4
+      gap:
+          wait tick
+          djnz r2, gap
+          andi r3, 4
+          jf eq, next
+          setp 7, 7, 7
+          act tmr_stop
+          jmp next
+pool: {}
+test:
+  data: [0x128, 0x160, 0x2A6, 0x53F]
+  send: {lane: ctl, word: d}
+  device: {model: factory_commodore_iec}
+  device_expect: [0x128, 0x160, 0x2A6, 0x13F]
+  drain_cycles: 270000

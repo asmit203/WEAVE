@@ -1,0 +1,30 @@
+# Arm TPIU direct (unformatted) ITM over asynchronous NRZ, 8N1. The TX
+# lane generates fixture bytes. The receiver returns the ITM stream for
+# host decoding, including one-byte software stimulus packets.
+name: arm_swo
+title: Arm Serial Wire Output NRZ
+extends: uart
+family: line_coded_framed
+roles: [NRZ receiver]
+speeds: ["1 and 3 Mbit/s"]
+oracle: "sigrok uart and arm_itm (direct unformatted ITM)"
+faults: []
+params:
+  period: 20
+checks:
+  - {expr: "(period == 20) | (period == 60)", msg: "SWO NRZ clocks per bit must be 20 or 60"}
+  - {expr: "(data_bits == 8) & (parity == 0) & (stop_half_bits == 2) & (rx_period_offset_pct == 0)", msg: "SWO NRZ uses fixed 8N1 at matched baud"}
+test:
+  loopback: {TXD: RXD}
+  loopback_idle_high: true
+  loopback_idle: "12 * period"
+  data: [0x09, 0xBE, 0x11, 0xF0, 0x19, 0x89]
+  send: {lane: tx, codec: uart}
+  receive: {lane: rx, codec: uart}
+  decode: {oracle: uart, pin: TXD}
+  sigrok:
+    - pin: TXD
+      stack: "uart:rx=0:baudrate={baud},arm_itm"
+      ann: "arm_itm=software"
+      match: "([123]: 0x[0-9a-f]+)$"
+      expect: ["1: 0xbe", "2: 0xf0", "3: 0x89"]

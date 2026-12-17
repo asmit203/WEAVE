@@ -152,6 +152,8 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 |---|---|---|---|---|
 | 33 | `i2c` | pass | pass | Nominal 100/400 kHz controller, sigrok `i2c`, repeated START, target stretch and absent-address NACK |
 | 33 | `i2c_target` | pass | pass | Standard/Fast-mode 7-bit target, sigrok `i2c`, same-slot ACK, writes, reads and repeated START on a wired-AND bus |
+| 39 | `commodore_iec` | Pass | Pass | Controller addresses one listener, changes ATN, sends an EOI-marked byte and unlistens at 30 and 50 us bit phases. Independent listener model, default trace matched. |
+| 40 | `apple_adb` | Pass | Pass | Two-byte Listen, Talk response and command-stop service request. Independent peripheral fixture at 291, 300 and 309 clocks per timing unit. Default trace matched. |
 
 Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is tracked in [B11](docs/backlog.md#b11-i2c-controller-rate-and-target-composition).
 
@@ -204,6 +206,11 @@ requires L2 in CI. Gate-level and physical fixtures are pending.
 | 54 | `wiegand`, reader TX | Pass | Pass | Pass | H10301 and H10306 with two open-drain lines, 350 us nominal cells, 50 us (26-bit) and 90 us (34-bit) low pulses and 24 ms inter-frame space on the 6 MHz core preset. Sigrok `wiegand` checks frame boundaries and bit order. |
 | 48 | `dht`, controller | Pass | Pass | Pass | DHT11 with a 20 ms start and DHT22 with a 1.2 ms start at 60 MHz. The peer supplies a 40-bit reply, sigrok `am230x` checks measurements and checksum, and the host receives all five octets. |
 | 49 | `joybus`, console host | Pass | Pass | Pass | 250 kbps probe and reset/probe, N64 at 4 us reply delay and GameCube at 6 us. Independent wire model checks both stop pulses and the three-byte identification reply. An unhandled command checks the host timeout. |
+| 46 | `rc5`, envelope transmitter | Pass | Pass | 889 us | 880, 889 and 900 us nominal half cells in 60x simulation. Sigrok `ir_rc5` checked both toggle values, address, command and start bits. |
+| 47 | `sony_sirc`, envelope transmitter | Pass | Pass | 12 bits | 12-, 15- and 20-bit pulse-width words, each sent three times at nominal 45 ms spacing. Independent waveform model in 60x simulation. |
+| 53 | `dcf77`, receiver-module input | Pass | Pass | tick_clocks=24 | Full time-code minute at simulated tick counts 24 and 32. RX FIFO carries pulse bits and the missing-second marker. Sigrok `dcf77` checked the BCD date/time and all three parities. |
+| 51 | `j1850_vpw`, transmitter | Pass | Pass | Nominal | VPW 10.4 kbit/s nominal frame in 4x simulation. Timing quanta of 450, 480 and 510 clocks cover short/long pulse polarity, SOF/EOF and the CRC-8 residue. |
+| 56 | `kansas_city`, FSK transmitter | Pass | Pass | 300 baud | Digital 1200/2400 Hz tones, 300 baud KCS and 1200 baud CUTS in 25x simulation. Independent carrier and byte-framing model. |
 
 Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.com/media/en/technical-documentation/data-sheets/ds18b20.pdf), [DS2431 Rev. 16](https://www.analog.com/media/en/technical-documentation/data-sheets/DS2431.pdf), [WS2812B-V5/W](https://www.world-semi.com/web/userfiles/productfile/WS2812B_V5WDatasheet_V6.1_EN.pdf), [SK6812](https://cdn-shop.adafruit.com/product-files/1138/SK6812%20LED%20datasheet%20.pdf), [Betaflight DShot](https://betaflight.com/docs/development/API/Dshot), [FlySky PPM](https://www.flysky-eu.com/manuals/pl18-ultra.pdf#page=63), [NEC timing, Microchip AN2933](https://ww1.microchip.com/downloads/en/Appnotes/AN2933-DC-Motor-Control-with-Touch-Interface-and-IR00002933A.pdf), [SAE J2716 APR2016](https://dokumen.pub/sent-single-edge-nibble-transmission-for-automotive-applications-j2716-2016-04.html).
 
@@ -235,6 +242,10 @@ Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.co
 | 64 | `spdif` | 24 and 32 kHz | 24 and 32 kHz | 32 kHz | Stereo TX with B/M/W preambles, 24-bit audio, V/U/C/P bits, 192-frame blocks. Sigrok `spdif` plus an IEC 60958-1 model. TX only. |
 | 59 | `usb_ls` | 1.5 Mbit/s, phases 30 and 32 | 1.5 Mbit/s, phases 30 and 32 | Phase 32 | Address-zero EP0 IN-to-NAK, LS idle, SYNC, NRZI, receive stuffing, PID and CRC5, keep-alive, EOP and response timing. Includes bad-CRC and wrong-address token rejection. Upstream sigrok `usb_signalling`/`usb_packet` plus the [USB 1.1 timing and packet model](https://doksi.net/en/get.php?lid=1971). |
 | 61 | `tenbase_t` | 10 Mbit/s | 10 Mbit/s | 10 Mbit/s | Fixed 64-byte MAC frame from IMEM, Manchester, preamble, SFD and hardware CRC-32. Digital TX pair checked against [IEEE 802.3 clauses 3 and 14](https://www.my-wire.de/schnittstellenbeschreibung/ethernet.pdf#page=382). Packet SRAM TX, zero differential idle, NLP and RX remain open. |
+| 65 | `smpte_ltc` | 24, 25 and 30 fps | 24, 25 and 30 fps | 30 fps | One 80-bit word at 20x simulation speed. ST 12-1 model checks the BCD address, user nibbles, sync and polarity correction. |
+| 66 | `dali` | Pass | Pass | Nominal | Forward 16-bit query and backward 8-bit reply. Upstream sigrok `dali` checked both at 390, 417 and 440 us nominal half cells in 60x simulation. |
+| 62 | `mil1553` | 1 Mbit/s | 1 Mbit/s | phase=25 | An addressed BC command and one data word followed by terminal status, plus Transmit Status Word. Independent sync, Manchester II, parity and turnaround checks. RX phases 24, 25 and 26 for both transfers. |
+| 67 | `arm_swo`, `arm_swo_manchester` | Pass | Pass | Both defaults | Direct ITM NRZ at 1 and 3 Mbit/s with sigrok `uart`/`arm_itm`. Matched-clock Manchester at 250 and 500 kbit/s with one- and two-byte blocks checked against Arm DDI0314H. |
 
 These design-set rows still need L3. The HDLC oracle was written from RFC 1662
 in the implementation session, so the separate-author/session requirement

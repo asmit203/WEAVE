@@ -1404,3 +1404,89 @@ def build_swim(spec, params):
 
 
 BUILDERS["swim"] = build_swim
+def build_sony_sirc(spec, params):
+    bits = params["bits"]
+    code = spec["code"] & ((1 << bits) - 1)
+    gap_units = 75 - (5 + 2 * bits + code.bit_count())
+    return {"tx": [code | (gap_units << 20)] * 3, "line": [code] * 3,
+            "messages": [], "device": None}
+
+
+BUILDERS["sony_sirc"] = build_sony_sirc
+
+
+def build_dcf77(spec, params):
+    """PTB About Time, DCF77 Time Code diagram. Encode 12:34 on 17 Dec 2026."""
+    minute = [0] * 18 + [1, 0, 1]  # CET, no leap second, start of time
+    for fields in ([(0x34, 7)], [(0x12, 6)],
+                   [(0x17, 6), (4, 3), (0x12, 5), (0x26, 8)]):
+        bits = [(value >> i) & 1 for value, width in fields for i in range(width)]
+        minute.extend(bits + [sum(bits) % 2])
+    # First send the previous minute's final (58th) pulse, then omit second 59.
+    return {"tx": [0, 2, *minute], "line": [0, 2, *minute],
+            "messages": [], "device": []}
+
+
+BUILDERS["dcf77"] = build_dcf77
+
+
+def build_smpte_ltc(spec, params):
+    """Assemble SMPTE ST 12-1 LTC words in least-significant-bit order."""
+    words = []
+    for hours, minutes, seconds, frame, user in spec["list"]:
+        codeword = 0
+        for i, value in enumerate((frame, seconds, minutes, hours)):
+            codeword |= (((value // 10) << 8) | (value % 10)) << (16 * i)
+        for i in range(8):
+            codeword |= ((user >> (4 * i)) & 0xF) << (8 * i + 4)
+        # Sync as transmitted is 0011111111111101.
+        codeword |= 0xBFFC << 64
+        correction = 59 if params["fps"] == 25 else 27
+        codeword |= (codeword.bit_count() % 2) << correction
+        words.extend((codeword >> i) & 0xFFFF for i in range(0, 80, 16))
+    return words, spec["list"]
+
+
+BUILDERS["smpte_ltc"] = build_smpte_ltc
+
+
+def build_mil1553(spec, params):
+    """RT address 3, subaddress 3 receive, or mode code 2."""
+    words = [0x1861, 0xA631] if params["with_data"] else [0x1C02]
+    tx = []
+    for word in words:
+        parity = 1 ^ (word.bit_count() & 1)
+        payload = ((word << 1) | parity) & 0xFFFF
+        tx.append(payload << 16)
+    return {"tx": tx, "line": [0x1800], "messages": [*words, 0x1800], "device": words}
+
+
+BUILDERS["mil1553"] = build_mil1553
+
+
+def build_j1850_vpw(spec, params):
+    """Append CRC-8/SAE-J1850 to the header and application byte."""
+    tx = []
+    for message in spec["list"]:
+        crc = 0xFF
+        for byte in message:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc << 1) ^ (0x1D if crc & 0x80 else 0)) & 0xFF
+        tx.extend([*message, crc ^ 0xFF])
+    return tx, spec["list"]
+
+
+BUILDERS["j1850_vpw"] = build_j1850_vpw
+
+
+def build_kansas_city(spec, params):
+    """Encode asynchronous start, eight data bits and two mark stops."""
+    data = spec["list"]
+    bits = [1, 1]
+    for byte in data:
+        bits.extend([0, *((byte >> i) & 1 for i in range(8)), 1, 1])
+    return [0xAAAA if bit else 0xCCCC for bit in bits], data
+
+
+BUILDERS["kansas_city"] = build_kansas_city

@@ -1,0 +1,78 @@
+# Active-high pulses from a demodulating receiver. FIFO values 0 and 1
+# are individual seconds, and 2 marks a missing 59th pulse. The host
+# assembles the minute and checks BCD fields/parity.
+name: dcf77
+title: DCF77 AM time-code receiver
+family: pulse_time
+roles: [receiver-module input]
+speeds: ["one pulse per second at tick_clocks=240000", "time-scaled simulation at tick_clocks=24 and 32"]
+oracle: "sigrok dcf77 on the time-scaled receiver input"
+faults: []
+params:
+  tick_clocks: 24
+checks:
+  - {expr: "(tick_clocks == 24) | (tick_clocks == 32) | (tick_clocks == 240000)", msg: "select the physical 4 ms tick or a tested simulation tick"}
+slots: [2, 4, 4, 4, 2, 4, 4, 6]
+lanes:
+  rx:
+    thread: 2
+    config: {div: "tick_clocks * 64", timer_scale4: 1, emode0: 1, emode1: 2,
+             bcn: 63, manual_rx_commit: 1}
+    misc: [tmr_on]
+    mux: {edge0_in: lane_in0, edge1_in: lane_in0}
+    pins:
+      DATA: {dir: in, pin: ui0, to: lane_in0}
+    program: |2
+          ldi r1, 0
+          act tmr_stop
+          clrf edge0
+      first:
+          wait edge0
+      pulse:
+          clrf edge1
+          clrf bdone
+          act tmr_restart, bc_clear
+          wait edge1 | bdone keep
+          jf bdone, reset
+          mov r2, bcnt
+          ldi r0, 0
+          cmpi r2, 22
+          jf lt, quiet
+          cmpi r2, 29
+          jf lt, report
+          cmpi r2, 47
+          jf lt, quiet
+          cmpi r2, 54
+          jnf lt, quiet
+          ldi r0, 1
+      report:
+          wait !rx_full
+          mov rx_push, r0
+      quiet:
+          clrf edge0
+          act tmr_restart, bc_clear
+          ldi r0, 5
+      gap:
+          clrf bdone
+          nop
+          wait edge0 | bdone keep
+          jf edge0, pulse
+          djnz r0, gap
+          ldi r0, 2
+          wait !rx_full
+          mov rx_push, r0
+          jmp first
+      reset:
+          ldi r1, 0
+          act tmr_stop
+          clrf edge0
+          jmp first
+test:
+  frames: {kind: dcf77}
+  receive: {lane: rx, word: w}
+  device: {model: factory_dcf77, pin: DATA}
+  observe: [DATA]
+  device_expect: []
+  decode: {oracle: factory_dcf77, pin: DATA, expect_list: []}
+  timeout_cycles: "64 * 250 * tick_clocks"
+  drain_cycles: 500

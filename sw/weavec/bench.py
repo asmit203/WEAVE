@@ -3525,3 +3525,652 @@ def factory_smbus_device(spec, params, data, evaluate):
 
 DEVICES["factory_smbus"] = factory_smbus_device
 # END factory hooks: smbus
+# BEGIN factory hooks: rc5
+class TimeScaledCapture:
+    """Read accelerated captures at the decoder's nominal resample points."""
+
+    def __init__(self, samples, scale):
+        self.samples = samples
+        self.scale = scale
+
+    def __getitem__(self, key):
+        assert key.start is None and key.stop is None and key.step % self.scale == 0
+        return self.samples[::key.step // self.scale]
+
+
+def factory_rc5_oracle(cap, params, analyzer):
+    import sigrok
+
+    pin = analyzer["pin"]
+    assert analyzer["resample"] == 60
+    config = {**analyzer, "expect": ["Startbit1: 1", "Startbit2: 1",
+                                    f'Togglebit: {params["toggle"]}', "Address: 0", "Command: 21"]}
+    sigrok.check(config, {pin: TimeScaledCapture(cap[pin], params["sim_scale"])}, params)
+    return [0x3015 | (params["toggle"] << 11)]
+
+
+ORACLES["factory_rc5"] = factory_rc5_oracle
+# END factory hooks: rc5
+
+
+# BEGIN factory hooks: sony_sirc
+def factory_sony_sirc_oracle(cap, params, pin):
+    """Check active-high marks and fields (Ameba IR Sony Data, figures 2–3)."""
+    waveform = list(pulse_runs(cap[pin]))
+    assert waveform and waveform[0][0] == waveform[-1][0] == 0, "SIRC must idle dark"
+    marks = waveform[1::2]
+    frame_marks = 1 + params["bits"]
+    assert len(marks) == 3 * frame_marks, "wrong SIRC frame width or repeat count"
+    unit = 36000 // params["sim_scale"]
+    spans = waveform[2::2]
+    result = []
+    for start in range(0, len(marks), frame_marks):
+        _, header = marks[start]
+        assert abs(header - 4 * unit) <= 24, f"wrong SIRC header mark {header} clocks"
+        data_marks = marks[start + 1:start + frame_marks]
+        data_spaces = spans[start:start + frame_marks - 1]
+        assert all(abs(width - unit) <= 24 for _, width in data_spaces), "wrong SIRC space"
+        payload = 0
+        for index, (_, width) in enumerate(data_marks):
+            bit = int(width > 3 * unit / 2)
+            assert abs(width - (1 + bit) * unit) <= 24, f"wrong SIRC data mark {width} clocks"
+            payload |= bit << index
+        if start + frame_marks < len(marks):
+            interval = sum(mark + space for (_, mark), (_, space) in
+                           zip(marks[start:start + frame_marks], spans[start:start + frame_marks]))
+            assert abs(interval - 75 * unit) <= unit / 8, f"wrong SIRC repeat interval {interval} clocks"
+        result.append(payload)
+    return result
+
+
+ORACLES["factory_sony_sirc"] = factory_sony_sirc_oracle
+# END factory hooks: sony_sirc
+
+
+# BEGIN factory hooks: dcf77
+class Dcf77Module:
+    """Digital pulse output of an AM receiver, at the selected time scale."""
+
+    def __init__(self, pin, tick, symbols):
+        self.pin = pin
+        self.tick = tick
+        self.symbols = symbols
+        self.got = []
+        self.clock = None
+        self.level = 0
+
+    def initial(self):
+        return {self.pin: 0}
+
+    def start(self):
+        self.clock = 0
+
+    def step(self, out):
+        if self.clock is None:
+            return {}
+        second, phase = divmod(self.clock, 250 * self.tick)
+        self.clock += 1
+        pulse = self.symbols[second] if second < len(self.symbols) else 2
+        level = int(pulse < 2 and phase < (1 + pulse) * 25 * self.tick)
+        if level == self.level:
+            return {}
+        self.level = level
+        return {self.pin: level}
+
+
+class Dcf77Capture:
+    """Map the scaled capture to the nominal 60 MHz timebase on resampling."""
+
+    def __init__(self, samples, clocks_per_second):
+        self.samples = samples
+        self.clocks_per_second = clocks_per_second
+
+    def __getitem__(self, window):
+        assert window == slice(None, None, 600000)
+        return self.samples[::self.clocks_per_second // 100]
+
+
+def factory_dcf77_oracle(cap, params, pin):
+    import sigrok
+
+    sigrok.check({
+        "pin": pin, "resample": 600000, "stack": "dcf77",
+        "ann": "dcf77=fields:warnings",
+        "match": r"^(Start of minute|Minutes: \d+|Hours: \d+|Day: \d+|Day of week: \d+|"
+                 r"Month: \d+|Year: \d+|(?:Minute|Hour|Date) parity: OK)",
+        "expect": ["Start of minute", "Minutes: 34", "Minute parity: OK",
+                   "Hours: 12", "Hour parity: OK", "Day: 17", "Day of week: 4",
+                   "Month: 12", "Year: 26", "Date parity: OK"],
+    }, {pin: Dcf77Capture(cap[pin], 250 * params["tick_clocks"])}, params)
+    return []
+
+
+def factory_dcf77_device(spec, params, data, evaluate):
+    return Dcf77Module(spec["pin"], params["tick_clocks"], data)
+
+
+ORACLES["factory_dcf77"] = factory_dcf77_oracle
+DEVICES["factory_dcf77"] = factory_dcf77_device
+# END factory hooks: dcf77
+
+
+# BEGIN factory hooks: smpte_ltc
+def factory_smpte_ltc_oracle(cap, params, pin, check):
+    """Recover LTC transition positions and time/user digits (ST 12-1 §9)."""
+    fps = params["fps"]
+    half = 60_000_000 / (160 * fps * params["sim_scale"])
+    runs = list(pulse_runs(cap[pin]))
+    assert len(runs) > 1, "missing LTC transitions"
+    transitions = set()
+    offset = 0
+    for _, width in runs[1:]:
+        cell = round(offset / half)
+        assert abs(offset - cell * half) <= 2, f"LTC off-grid edge at {offset}"
+        transitions.add(cell)
+        offset += width
+    assert offset >= 159.5 * half, "truncated LTC frame"
+    frames = []
+    for start in range(0, max(transitions) + 1, 160):
+        assert all(start + j in transitions for j in range(0, 160, 2)), "LTC missing bit edge"
+        bits = [int(start + j in transitions) for j in range(1, 160, 2)]
+        sync = "".join(map(str, bits[64:]))
+        assert sync == "0011111111111101", f"bad LTC sync word {sync}"
+        assert bits.count(0) % 2 == 0, "bad LTC polarity correction"
+        octets = [lsb_value(bits[i:i + 8]) for i in range(0, 64, 8)]
+        time = []
+        for i, mask in zip((0, 2, 4, 6), (3, 7, 7, 3)):
+            units = octets[i] & 15
+            assert units < 10, "invalid LTC BCD digit"
+            time.append(10 * (octets[i + 1] & mask) + units)
+        frame, sec, minute, hour = time
+        assert frame < fps and sec < 60 and minute < 60 and hour < 24, "invalid LTC time"
+        user = sum((octet >> 4) << (4 * i) for i, octet in enumerate(octets))
+        frames.append([hour, minute, sec, frame, user])
+    return frames
+
+
+ORACLES["factory_smpte_ltc"] = factory_smpte_ltc_oracle
+# END factory hooks: smpte_ltc
+
+
+# BEGIN factory hooks: dali
+class DaliGear:
+    """Control gear replying YES to a short-address Query Status fixture."""
+
+    def __init__(self, tx, rx, half):
+        self.tx, self.rx = tx, rx
+        self.half = half
+        self.got = []
+        self.clock = 0
+        self.start_clock = None
+        self.armed = False
+        self.cells = []
+        self.reply = [level for _ in range(9) for level in (0, 1)]
+        self.level = 1
+
+    def initial(self):
+        return {self.rx: self.level}
+
+    def step(self, out):
+        self.clock += 1
+        bus = out[self.tx]
+        if self.start_clock is None:
+            if self.armed and not bus:
+                self.start_clock = self.clock
+            return {}
+        cell, phase = divmod(self.clock - self.start_clock, self.half)
+        if phase == self.half // 2 and cell < 38:
+            self.cells.append(bus)
+            if cell == 37:
+                assert self.cells[-4:] == [1] * 4, "DALI forward stop cells"
+                pairs = list(zip(self.cells[:34:2], self.cells[1:34:2]))
+                assert pairs[0] == (0, 1), "DALI forward start bit"
+                assert all(a != b for a, b in pairs), "DALI forward Manchester"
+                value = int("".join(str(b) for _, b in pairs[1:]), 2)
+                self.got.append(value)
+        # Start the backward frame 12 TE after the end of the forward frame.
+        index = cell - 50
+        level = self.reply[index] if 0 <= index < len(self.reply) and self.got == [0x0790] else 1
+        if level != self.level:
+            self.level = level
+            return {self.rx: level}
+        return {}
+
+    def start(self):
+        self.armed = True
+
+
+def factory_dali_device(spec, params, data, evaluate):
+    return DaliGear(spec["tx"], spec["rx"], params["half"] // params["sim_scale"])
+
+
+DEVICES["factory_dali"] = factory_dali_device
+
+
+def factory_dali_oracle(cap, params, analyzers):
+    import sigrok
+
+    for analyzer in analyzers:
+        pin = analyzer["pin"]
+        sigrok.check(analyzer, {pin: TimeScaledCapture(cap[pin], params["sim_scale"])}, params)
+    return []
+
+
+ORACLES["factory_dali"] = factory_dali_oracle
+# END factory hooks: dali
+
+
+# BEGIN factory hooks: mil1553
+def decode_1553_word(cells, data_sync=False):
+    """Decode the six sync cells, sixteen bits and odd parity per 1553B 4.3.3.5."""
+    sync = [0, 0, 0, 1, 1, 1] if data_sync else [1, 1, 1, 0, 0, 0]
+    assert cells[:6] == sync, "bad 1553 sync"
+    pairs = list(zip(cells[6::2], cells[7::2]))
+    assert len(pairs) == 17 and all(a != b for a, b in pairs), "bad 1553 Manchester pair"
+    bits = [a for a, _ in pairs]
+    assert sum(bits) & 1, "bad 1553 odd parity"
+    return int("".join(map(str, bits[:-1])), 2)
+
+
+class Mil1553Terminal:
+    """Return a clean status 8 us after the controller word."""
+
+    def __init__(self, with_data):
+        self.got = []
+        self.expected = [0x1861, 0xA631] if with_data else [0x1C02]
+        self.cells_in = 40 * len(self.expected)
+        self.clock = 0
+        self.started = None
+        self.cells = []
+        self.level = 0
+        self.previous = 0
+        self.rise = 0
+        word = 0x1800
+        bits = [(word >> i) & 1 for i in range(15, -1, -1)] + [1]
+        self.reply = [1, 1, 1, 0, 0, 0] + [level for bit in bits for level in (bit, 1 - bit)]
+
+    def initial(self):
+        return {"STATUS": 0}
+
+    def step(self, out):
+        self.clock += 1
+        command = out["COMMAND"]
+        if self.started is None:
+            if command and not self.previous:
+                self.rise = self.clock
+            if not command and self.previous and 88 <= self.clock - self.rise <= 92:
+                self.started = self.rise
+                self.cells = [1, 1, 1]
+            self.previous = command
+            return {}
+        cell, phase = divmod(self.clock - self.started, 30)
+        if cell < self.cells_in and phase == 15:
+            self.cells.append(command)
+            if len(self.cells) == 40:
+                self.got.append(decode_1553_word(self.cells, data_sync=cell >= 40))
+                self.cells.clear()
+        index = cell - self.cells_in - 16
+        level = self.reply[index] if 0 <= index < 40 and self.got == self.expected else 0
+        if level != self.level:
+            self.level = level
+            return {"STATUS": level}
+        return {}
+
+
+def factory_mil1553_device(spec, params, data, evaluate):
+    return Mil1553Terminal(params["with_data"])
+
+
+def factory_mil1553_oracle(cap, params, check):
+    decoded = []
+    starts = []
+    for signal in ("COMMAND", "STATUS"):
+        runs = list(pulse_runs(cap[signal]))
+        assert runs[0][0] == 0 and len(runs) > 2, f"no 1553 {signal} word"
+        start = runs[0][1]
+        starts.append(start)
+        elapsed = 0
+        for _, width in runs[1:-1]:
+            elapsed += width
+            assert abs(elapsed - 30 * round(elapsed / 30)) <= 2, "off-grid 1553 edge"
+        cells = cap[signal][start + 15:start + 1200:30]
+        decoded.append(decode_1553_word(cells))
+        if signal == "COMMAND" and params["with_data"]:
+            cells = cap[signal][start + 1215:start + 2400:30]
+            decoded.append(decode_1553_word(cells, data_sync=True))
+    # From the last controller parity midpoint to the status sync midpoint.
+    turnaround = starts[1] - starts[0] - (18 + 20 * params["with_data"]) * 60
+    assert 4 * 60 <= turnaround <= 12 * 60, f"1553 reply after {turnaround} clocks"
+    return decoded
+
+
+ORACLES["factory_mil1553"] = factory_mil1553_oracle
+DEVICES["factory_mil1553"] = factory_mil1553_device
+# END factory hooks: mil1553
+
+
+# BEGIN factory hooks: arm_swo_manchester
+class ManchesterSwoSource:
+    """Digital SWO pin stimulus from Arm DDI0314H table 11.11."""
+
+    def __init__(self, data, half, width):
+        self.half = half
+        self.got = []
+        self.clock = None
+        self.level = 0
+        self.cells = [0] * 4
+        for i in range(0, len(data), width):
+            self.cells.extend((1, 0))
+            for byte in data[i:i + width]:
+                for bit in range(8):
+                    value = (byte >> bit) & 1
+                    self.cells.extend((value, 1 - value))
+            self.cells.extend((0, 0, 0, 0))
+
+    def initial(self):
+        return {"SWO": 0}
+
+    def start(self):
+        self.clock = 0
+
+    def step(self, out):
+        if self.clock is None:
+            return {}
+        cell = self.clock // self.half
+        self.clock += 1
+        level = self.cells[cell] if cell < len(self.cells) else 0
+        if level == self.level:
+            return {}
+        self.level = level
+        return {"SWO": level}
+
+
+def factory_arm_swo_manchester_device(spec, params, data, evaluate):
+    return ManchesterSwoSource(data, params["half"], params["bytes_per_block"])
+
+
+def factory_arm_swo_manchester_oracle(cap, params):
+    """Recover idle, start, Manchester symbols and stop without the RX program."""
+    half = params["half"]
+    samples = cap["SWO"]
+    shift = 0
+    decoded = []
+    while 1 in samples[shift:]:
+        start = samples.index(1, shift)
+        cells = samples[start + half // 2:start + 132 * half:half]
+        assert cells[:2] == [1, 0], "bad Manchester SWO start"
+        bits = []
+        for first, second in zip(cells[2::2], cells[3::2]):
+            if first == second == 0:
+                break
+            assert first != second, "bad Manchester SWO symbol"
+            bits.append(first)
+        else:
+            raise AssertionError("missing Manchester SWO stop")
+        assert len(bits) in range(8, 65, 8), "bad Manchester SWO block length"
+        decoded.extend(lsb_value(bits[i:i + 8]) for i in range(0, len(bits), 8))
+        shift = start + (4 + 2 * len(bits)) * half
+    return decoded
+
+
+ORACLES["factory_arm_swo_manchester"] = factory_arm_swo_manchester_oracle
+DEVICES["factory_arm_swo_manchester"] = factory_arm_swo_manchester_device
+# END factory hooks: arm_swo_manchester
+
+
+# BEGIN factory hooks: j1850_vpw
+def factory_j1850_vpw_oracle(cap, params, pin, check):
+    """Decode VPW against AN1731 Figure 2, Table 3 and Message Structure."""
+    runs = list(pulse_runs(cap[pin]))
+    clocks_per_us = 60 / params["sim_scale"]
+    assert runs[0][0] == runs[-1][0] == 0, "VPW idle must be passive"
+    assert runs[-1][1] >= 280 * clocks_per_us, "short VPW EOF/IFS"
+    frames = []
+    bits = []
+    for level, clocks in runs[1:]:
+        width = clocks / clocks_per_us
+        if not bits and level and 182 <= width <= 218:
+            continue
+        if not level and width >= 280:
+            assert bits and len(bits) % 8 == 0, "VPW frame contains a partial octet"
+            residue = 0xFF
+            # Polynomial long division, including the transmitted CRC octet.
+            for bit in bits:
+                residue = (residue << 1) ^ (bit << 8)
+                if residue & 0x100:
+                    residue ^= 0x11D
+            assert residue == 0xC4, f"wrong VPW CRC residue {residue:#04x} for {lsb_value(bits[::-1]):#x}"
+            frames.append([int("".join(map(str, bits[i:i+8])), 2)
+                           for i in range(0, len(bits) - 8, 8)])
+            bits.clear()
+            continue
+        short = 49 <= width <= 79
+        assert short or 112 <= width <= 145, f"invalid VPW data pulse {width:.1f} us"
+        bits.append(int(short == level))
+    return frames
+
+
+ORACLES["factory_j1850_vpw"] = factory_j1850_vpw_oracle
+# END factory hooks: j1850_vpw
+
+
+# BEGIN factory hooks: kansas_city
+def factory_kansas_city_oracle(cap, params, pin, check):
+    """Classify carrier cycles, then recover asynchronous bytes and stops."""
+    runs = list(pulse_runs(cap[pin]))
+    assert len(runs) > 2 and runs[0][0] == runs[-1][0] == 0, "missing FSK burst"
+    half_carrier = 12500 // params["sim_scale"]
+    # The first observed edge is the first leader's rising half-cycle.
+    cells = [0]
+    for level, width in runs[1:-1]:
+        count = round(width / half_carrier)
+        assert count in (1, 2) and abs(width - count * half_carrier) <= 3, "bad FSK run"
+        cells.extend([level] * count)
+    samples_per_bit = 4800 // params["rate"]
+    assert len(cells) % samples_per_bit == 0, "incomplete FSK bit"
+    bits = []
+    for i in range(0, len(cells), samples_per_bit):
+        chunk = cells[i:i + samples_per_bit]
+        assert chunk[0] == 0 and chunk[-1] == 1, "bad FSK carrier phase"
+        cycles = sum(a < b for a, b in zip(chunk, chunk[1:]))
+        assert cycles in (samples_per_bit // 2, samples_per_bit // 4), "wrong FSK frequency"
+        slow = cycles == samples_per_bit // 4
+        half_width = 2 if slow else 1
+        assert all(level == (j // half_width) % 2 for j, level in enumerate(chunk)), "irregular FSK tone"
+        bits.append(int(not slow))
+    assert len(bits) > 2 and bits[:2] == [1, 1], "missing KCS marks"
+    result = []
+    i = 2
+    while i < len(bits):
+        assert bits[i] == 0 and bits[i+9:i+11] == [1, 1], "bad KCS start or stop"
+        result.append(lsb_value(bits[i+1:i+9]))
+        i += 11
+    return result
+
+
+ORACLES["factory_kansas_city"] = factory_kansas_city_oracle
+# END factory hooks: kansas_city
+
+
+# BEGIN factory hooks: commodore_iec
+class CommodoreIecListener:
+    """LSB-first serial listener with ready, EOI and frame handshakes."""
+
+    def __init__(self):
+        self.got = []
+        self.clock = 0
+        self.scl = 1
+        self.sda = 1
+        self.state = "idle"
+        self.deadline = 0
+        self.bits = []
+        self.eoi = False
+        self.attention = False
+        self.rise = 0
+        self.bus = self.initial()
+        self.ready_after = 0
+
+    def initial(self):
+        return {"ATN": 1, "CLK": 1, "DATA": 1}
+
+    def step(self, out):
+        self.clock += 1
+        scl, sda, atn = (out[pin] for pin in ("CLK", "DATA", "ATN"))
+        rising, falling = scl > self.scl, scl < self.scl
+        self.scl = scl
+        drive = self.sda
+        if self.state == "idle":
+            if atn and scl and sda:
+                self.ready_after += 1
+            elif not atn and self.ready_after >= 16:
+                drive = 0
+                self.state = "holdoff"
+                self.ready_after = 0
+            elif self.ready_after < 16:
+                self.ready_after = 0
+        elif self.state == "holdoff" and rising:
+            if atn and self.got and self.got[-1] == 0x13F:
+                self.state = "idle"
+                drive = 1
+            else:
+                self.deadline = self.clock + 60 * 45
+                self.state = "ready"
+        elif self.state == "ready" and self.clock == self.deadline:
+            drive = 1
+            self.attention = not atn
+            self.eoi = False
+            self.deadline = self.clock + 60 * 220
+            self.state = "start"
+        elif self.state == "start":
+            if falling:
+                self.state = "bits"
+                self.bits.clear()
+            elif self.clock == self.deadline:
+                drive = 0
+                self.eoi = True
+                self.deadline = self.clock + 60 * 75
+                self.state = "eoi_ack"
+        elif self.state == "eoi_ack" and self.clock == self.deadline:
+            drive = 1
+            self.state = "start"
+        elif self.state == "bits":
+            if rising:
+                assert self.attention == (not atn), "IEC ATN changed inside a byte"
+                self.bits.append(sda)
+                self.rise = self.clock
+            elif falling:
+                assert self.clock - self.rise >= 60 * 20, "short IEC clock high"
+                if len(self.bits) == 8:
+                    self.got.append(lsb_value(self.bits) | (int(self.attention) << 8)
+                                    | (int(self.eoi) << 9))
+                    self.deadline = self.clock + 60 * 25
+                    self.state = "ack"
+        elif self.state == "ack" and self.clock == self.deadline:
+            self.state = "holdoff"
+            drive = 0
+        self.sda = drive
+        bus = {"DATA": drive & sda, "CLK": scl, "ATN": atn}
+        updates = {pin: level for pin, level in bus.items() if self.bus[pin] != level}
+        self.bus = bus
+        return updates
+
+
+def factory_commodore_iec_device(spec, params, data, evaluate):
+    return CommodoreIecListener()
+
+
+DEVICES["factory_commodore_iec"] = factory_commodore_iec_device
+# END factory hooks: commodore_iec
+
+
+# BEGIN factory hooks: apple_adb
+class AppleAdbPeripheral:
+    """Listen register 2, Talk register 0, and a service request at address 2."""
+
+    def __init__(self):
+        self.got = []
+        self.clock = 0
+        self.host = 1
+        self.line = 1
+        self.last_edge = 0
+        self.state = "idle"
+        self.bits = []
+        from collections import deque
+
+        self.events = deque()
+        self.peer = 1
+
+    def initial(self):
+        return {"ADB": 1}
+
+    def step(self, out):
+        self.clock += 1
+        host = out["ADB"]
+        if host != self.host:
+            self.edge(host, self.clock - self.last_edge)
+            self.host = host
+            self.last_edge = self.clock
+        peer = self.peer_level()
+        resolved = host & peer
+        if resolved == self.line:
+            return {}
+        self.line = resolved
+        return {"ADB": resolved}
+
+    def edge(self, host, width):
+        if self.state == "idle" and host and width >= 750 * 60:
+            assert width <= 850 * 60, "ADB attention too long"
+            self.state = "sync"
+        elif self.state == "sync" and not host:
+            assert 65 * 60 <= width <= 75 * 60, "ADB sync duration"
+            self.bits.clear()
+            self.state = "command"
+        elif self.state == "command" and host:
+            assert 30 * 60 <= width <= 72 * 60, "ADB command low duration"
+            self.bits.append(int(width < 50 * 60))
+            if len(self.bits) == 9:
+                assert self.bits[-1] == 0, "ADB command stop must be zero"
+                command = int("".join(map(str, self.bits[:8])), 2)
+                self.got.append(command)
+                self.state = "idle"
+                if command == 0x2A:
+                    self.state = "listen_sync"
+                elif command == 0x3C:
+                    self.events.append((self.last_edge + 300 * 60, 1))
+                elif command == 0x2C:
+                    self.reply(self.clock + 200 * 60, 0xA631)
+        elif self.state == "command" and not host and len(self.bits) == 8:
+            command = int("".join(map(str, self.bits)), 2)
+            if command == 0x3C:
+                self.events.append((self.clock + 30 * 60, 0))
+
+        elif self.state == "listen_sync" and not host:
+            assert 140 * 60 <= width <= 260 * 60, "ADB Listen stop-to-start delay"
+            self.bits.clear()
+            self.state = "listen"
+        elif self.state == "listen" and host:
+            assert 30 * 60 <= width <= 72 * 60, "ADB Listen bit width"
+            self.bits.append(int(width < 50 * 60))
+            if len(self.bits) == 18:
+                assert self.bits[0] == 1 and self.bits[-1] == 0, "ADB Listen start or stop"
+                self.got.append(int("".join(map(str, self.bits[1:-1])), 2))
+                self.state = "idle"
+
+    def reply(self, start, word):
+        for bit in [1, *((word >> i) & 1 for i in range(15, -1, -1)), 0]:
+            self.events.append((start, 0))
+            self.events.append((start + (35 if bit else 65) * 60, 1))
+            start += 100 * 60
+
+    def peer_level(self):
+        while self.events and self.events[0][0] <= self.clock:
+            _, self.peer = self.events.popleft()
+        return self.peer
+
+
+def factory_apple_adb_device(spec, params, data, evaluate):
+    return AppleAdbPeripheral()
+
+
+DEVICES["factory_apple_adb"] = factory_apple_adb_device
+# END factory hooks: apple_adb
