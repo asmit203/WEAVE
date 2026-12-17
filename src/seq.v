@@ -104,6 +104,7 @@ module weave_seq #(
   // S2 -> S3 thread window
   reg [63:0] win;
   reg [1:0]  kb3;
+  reg [K-1:0] ks3;   // one-hot copy of kb3: readback select without a decode tree
   reg [1:0]  cf3;
   reg        db3;
 
@@ -122,10 +123,20 @@ module weave_seq #(
   wire [15:0] rb   = win[rs*16 +: 16];
   wire [31:0] rpair = {win[{rd[1], 1'b1}*16 +: 16], win[{rd[1], 1'b0}*16 +: 16]};
   wire [1:0]  kb   = kb3;
-  wire [23:0] kf   = kit_flags[(kb % K)*24 +: 24];
-  wire [31:0] krx  = kit_rx[(kb % K)*32 +: 32];
-  wire [31:0] ksh  = kit_sh[(kb % K)*32 +: 32];
-  wire [31:0] kst  = kit_st[(kb % K)*32 +: 32];
+  // Bound-kit readback as an AND-OR mux on the registered one-hot select.
+  // Same function as indexing by kb3 % K (setup path kb3 -> MOV -> register file).
+  reg  [23:0] kf;
+  reg  [31:0] krx, ksh, kst;
+  integer ki;
+  always @(*) begin
+    kf = 24'd0; krx = 32'd0; ksh = 32'd0; kst = 32'd0;
+    for (ki = 0; ki < K; ki = ki + 1) begin
+      kf  = kf  | ({24{ks3[ki]}} & kit_flags[ki*24 +: 24]);
+      krx = krx | ({32{ks3[ki]}} & kit_rx[ki*32 +: 32]);
+      ksh = ksh | ({32{ks3[ki]}} & kit_sh[ki*32 +: 32]);
+      kst = kst | ({32{ks3[ki]}} & kit_st[ki*32 +: 32]);
+    end
+  end
   wire [31:0] fl   = {1'b1, db3, cf3[1], cf3[0], sig, kf};
   wire        fa   = fl[ir[`ISA_F_FLAG]];
   wire        fb   = fl[ir[`ISA_F_FLAGB]];
@@ -288,7 +299,7 @@ module weave_seq #(
       sig <= 4'd0; irqc <= 8'd0; tsc <= 32'd0; tsl <= 32'd0; dsel <= 5'd0;
       v1 <= 1'b0; v2 <= 1'b0; v3 <= 1'b0; t1 <= 3'd0; t2 <= 3'd0; t3 <= 3'd0;
       p1 <= 8'd0; p2 <= 8'd0; p3 <= 8'd0; ir <= 16'd0;
-      win <= 64'd0; kb3 <= 2'd0; cf3 <= 2'd0; db3 <= 1'b0;
+      win <= 64'd0; kb3 <= 2'd0; ks3 <= {{(K-1){1'b0}}, 1'b1}; cf3 <= 2'd0; db3 <= 1'b0;
       imem_men <= 1'b0; imem_wen <= 1'b0; imem_ren <= 1'b0; imem_addr <= 10'd0; imem_din <= 16'd0;
       act <= 32'd0; act_kit <= 2'd0; flag_clr <= 1'b0; flag_idx <= 4'd0;
       mov_we <= 1'b0; mov_pop <= 1'b0; mov_port <= 4'd0; mov_data <= 32'd0;
@@ -340,6 +351,7 @@ module weave_seq #(
       win <= win_n;
       if (!v2) dq <= rf_t2[dsel[1:0]*16 +: 16];
       kb3 <= kit[t2m*2 +: 2];
+      ks3 <= {{(K-1){1'b0}}, 1'b1} << (kit[t2m*2 +: 2] % K);
       cf3 <= (cf_w && te == t2m) ? cf_n : cf[t2m*2 +: 2];
       db3 <= db[t2m] & ~(clr && cidx == FL_HOST && te == t2m);
 

@@ -127,6 +127,9 @@
   "//": "Metal4 obstruction show up as illegal overlaps (there is no metal there in the GDS).",
   "ERROR_ON_ILLEGAL_OVERLAPS": 0,
 
+  "//": "Repair setup again with global-route parasitics (kit readback -> sequencer register file path).",
+  "RUN_POST_GRT_RESIZER_TIMING": true,
+
   "//": "Configuration docs: https://librelane.readthedocs.io/en/latest/reference/configuration.html",
 
   "//": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
