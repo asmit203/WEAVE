@@ -234,6 +234,7 @@ def irda_oracle(cap, params, pin, pulse_min_us=1.41, pulse_max_frac=0.25):
 
 
 ORACLES = {"uart": uart_oracle, "spi": spi_oracle, "i2c": i2c_oracle, "irda": irda_oracle}
+DEVICES = {}   # device model name -> factory(spec, params, data, evaluate); append-only
 
 
 def iso7816_t0_oracle(cap, params):
@@ -990,6 +991,8 @@ def make_device(spec, params, data, evaluate):
         return HdlcPeer(params)
     if m == "factory_onewire":
         return factory_onewire_device(spec, params, data, evaluate)
+    if m in DEVICES:                      # top-level registry (tools/new_proto.py)
+        return DEVICES[m](spec, params, data, evaluate)
     raise AssertionError(f"unknown device model {m}")
 
 

@@ -16,7 +16,6 @@ SIGROK_PINS = {
     "line_coded_framed": "[TXD]",
     "parallel": "[WR_N]",
 }
-DEVICE_FALLBACK = '    raise AssertionError(f"unknown device model {m}")\n'
 
 
 def protocol_name(value):
@@ -80,15 +79,12 @@ def render_bench(source, name, key, has_device):
             f"def {key}_device(spec, params, data, evaluate):\n"
             "    # TODO: return a fixture with initial(), step(out) and got.\n"
             f'    raise AssertionError("TODO {name}: fill the bench device in bench.py")\n'
+            "\n\n"
+            f'DEVICES["{key}"] = {key}_device\n'
         )
+    # Registries are top-level appends (ORACLES, DEVICES), so parallel scaffolds
+    # merge as independent blocks; never insert into make_device's body.
     source, hooks = replace_block(source, f"factory hooks: {name}", "", hooks)
-    source, dispatch = replace_block(source, f"factory device: {name}", "    ",
-                                     f'    if m == "{key}":\n'
-                                     f"        return {key}_device(spec, params, data, evaluate)\n")
-    if has_device:
-        if source.count(DEVICE_FALLBACK) != 1:
-            raise ValueError("cannot locate make_device dispatch in sw/weavec/bench.py")
-        source = source.replace(DEVICE_FALLBACK, dispatch + DEVICE_FALLBACK)
     return source.rstrip() + "\n" + hooks
 
 
