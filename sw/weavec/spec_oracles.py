@@ -244,7 +244,7 @@ def pdm(cap, params):
     clock, out, incoming = cap["CLK"], cap["DOUT"], cap["DIN"]
     width = params["bits"]
     tx, rx = 0, 0
-    words = []
+    tx_words, rx_words = [], []
     count = 0
     for start, _, level in _runs(clock):
         if start == 0 or not level:
@@ -255,10 +255,11 @@ def pdm(cap, params):
         rx = (rx << 1) | incoming[start]
         count += 1
         if count == width:
-            words.append([tx, rx])
+            tx_words.append(tx)
+            rx_words.append(rx)
             tx, rx, count = 0, 0, 0
     assert count == 0, "incomplete PDM block"
-    return words
+    return [tx_words, rx_words]
 
 
 def sgpio(cap, params):
@@ -358,7 +359,7 @@ def iolink(cap, params):
     values = []
     for _, mc in symbols:
         if mc is None:
-            values.append("wurq")
+            values.append(["wurq"])
             continue
         _, ckt = next(symbols, (None, None))
         assert ckt is not None, "missing IO-Link CKT"
@@ -370,7 +371,7 @@ def iolink(cap, params):
             assert octet is not None, "truncated IO-Link on-request data"
             od.append(octet)
         assert ckt & 0x3F == _ck6(mc, ckt, od), "incorrect IO-Link CK6"
-        values.append({"type": kind, "mc": mc, "od": od})
+        values.append([kind, mc, *od])
     return values
 
 
@@ -385,7 +386,7 @@ def updi(cap, params):
     messages = []
     for _, sync in stream:
         if sync is None:
-            messages.append("break")
+            messages.append(["break"])
             continue
         assert sync == 0x55, f"UPDI instruction without SYNCH, got {sync:#04x}"
         _, opcode = next(stream, (None, None))
@@ -394,9 +395,9 @@ def updi(cap, params):
         assert value is not None, "UPDI CS exchange is missing an octet"
         address = opcode & 15
         if opcode >> 4 == 8:
-            messages.append({"ldcs": address, "value": value})
+            messages.append(["ldcs", address, value])
         else:
-            messages.append({"stcs": [address, value]})
+            messages.append(["stcs", address, value])
     return messages
 
 
@@ -414,10 +415,10 @@ def debugwire(cap, params):
         if command is None:
             _, sync = next(stream, (None, None))
             assert sync == 0x55, f"debugWIRE BREAK reply must be 55h, got {sync!r}"
-            messages.append("break")
+            messages.append(["break", sync])
             continue
         assert command in (0xF0, 0xF3), f"unexpected debugWIRE command {command:#04x}"
         reply = [next(stream, (None, None))[1] for _ in range(2)]
         assert None not in reply, f"truncated debugWIRE reply to {command:#04x}"
-        messages.append({"cmd": command, "reply": reply})
+        messages.append([command, *reply])
     return messages

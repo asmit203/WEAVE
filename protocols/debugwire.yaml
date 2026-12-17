@@ -20,6 +20,8 @@ lanes:
     pins:
       DW_IN: {dir: in, pin: uio0, to: lane_in0}
 test:
+  spec_oracle: debugwire
+  oracle_author: spec_oracles (W11, independent session)
   timeout_cycles: 4000000
   drain_cycles: "20 * period"
   device: {model: async_target, sig: DW, target: dwire, guard: 1, signature: 0x930B, pc: 0x0123}

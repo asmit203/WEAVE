@@ -24,6 +24,8 @@ lanes:
     pins:
       CQ_IN: {dir: in, pin: ui0, to: lane_in0}
 test:
+  spec_oracle: iolink
+  oracle_author: spec_oracles (W11, independent session)
   loopback: {CQ_OUT: CQ_IN}
   loopback_idle_high: true
   loopback_jitter: 8

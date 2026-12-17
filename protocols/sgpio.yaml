@@ -76,6 +76,8 @@ lanes:
           setp 1, 1, 0
           jmp frame
 test:
+  spec_oracle: sgpio
+  oracle_author: spec_oracles (W11, independent session)
   data: ["0x596D & ((1 << (3 * slots)) - 1)", "0x6BA3 & ((1 << (3 * slots)) - 1)"]
   send: {lane: ctl, word: "d << (16 - 3 * slots)", wait_rx: true}
   device: {model: sgpio, clock: SCLK, load: SLOAD, output: SDOUT, input: SDIN}

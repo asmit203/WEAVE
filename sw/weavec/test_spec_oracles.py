@@ -93,7 +93,7 @@ def test_pdm_rising_channel_from_figure_7_15():
     clock = [0, 0, 1, 1, 0, 0, 1, 1, 0]
     mic1 = [1, 1, 1, 1, 0, 0, 0, 0, 0]
     mic2 = [0] * len(clock)
-    assert pdm({"CLK": clock, "DOUT": mic1, "DIN": mic2}, {"bits": 2}) == [[2, 0]]
+    assert pdm({"CLK": clock, "DOUT": mic1, "DIN": mic2}, {"bits": 2}) == [[2], [0]]
     mic1[2] = 0
     with pytest.raises(AssertionError, match="sampling edge"):
         pdm({"CLK": clock, "DOUT": mic1, "DIN": mic2}, {"bits": 2})
@@ -141,7 +141,7 @@ def test_iolink_type0_write_with_Annex_A_checksum():
     wake = [1] + [0] * 4800
     capture = wake + _async_line([0x21, 0x17, 0x55], period, parity=1)
     assert iolink({"CQ_OUT": capture}, {"period": period}) == [
-        "wurq", {"type": 0, "mc": 0x21, "od": [0x55]}
+        ["wurq"], [0, 0x21, 0x55]
     ]
     capture = wake + _async_line([0x21, 0x16, 0x55], period, parity=1)
     with pytest.raises(AssertionError, match="CK6"):
@@ -154,7 +154,7 @@ def test_updi_break_synch_and_cs_command_formats():
     data = [0x55, 0xC2, 0x19, 0x55, 0x82, 0x19]
     line = initial + _async_line(data, period, parity=1, stops=2)
     assert updi({"UPDI": line}, {"period": period}) == [
-        "break", {"stcs": [2, 0x19]}, {"ldcs": 2, "value": 0x19}
+        ["break"], ["stcs", 2, 0x19], ["ldcs", 2, 0x19]
     ]
     data[3] = 0x54
     with pytest.raises(AssertionError, match="without SYNCH"):
@@ -168,7 +168,7 @@ def test_debugwire_break_reply_and_signature_read():
     # Standard AVR signature for ATtiny85 is 1E 93 0B. F3 returns the last two bytes.
     line = initial + _async_line([0x55, 0xF3, 0x93, 0x0B], period)
     assert debugwire({"DW": line}, {"period": period}) == [
-        "break", {"cmd": 0xF3, "reply": [0x93, 0x0B]}
+        ["break", 0x55], [0xF3, 0x93, 0x0B]
     ]
     with pytest.raises(AssertionError, match="BREAK reply"):
         debugwire({"DW": initial + _async_line([0xAA], period)}, {"period": period})

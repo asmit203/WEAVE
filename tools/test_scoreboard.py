@@ -9,6 +9,8 @@ import scoreboard
 def protocol(root, name, **overrides):
     spec = {"name": name, "roles": ["transmitter"], "speeds": ["19.2 kbaud"],
             "test": {"decode": {"oracle": "uart"}}, **overrides}
+    if name == "modbus_rtu" and "test" not in overrides:
+        spec["test"].update(spec_oracle="modbus_rtu", oracle_author="Independent session")
     (root / "protocols" / f"{name}.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
 
 
@@ -66,6 +68,7 @@ def test_counts_distinct_catalogue_rows_with_rtl_and_metadata(tmp_path):
     assert len(uart["profiles"]) == 2
     assert uart["profiles"][0]["commit_verified"] == "abc123"
     assert modbus["phase"] == "F C"
+    assert modbus["profiles"][0]["independent_oracle"] == "Independent session"
     assert lin["profiles"][0]["reason"] == "Missing tested roles or speeds"
     assert midi["profiles"][0]["reason"] == "Missing upstream oracle midi"
     assert not can_fd["counted"]

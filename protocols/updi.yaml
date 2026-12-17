@@ -26,6 +26,8 @@ lanes:
     pins:
       UPDI_IN: {dir: in, pin: uio0, to: lane_in0}
 test:
+  spec_oracle: updi
+  oracle_author: spec_oracles (W11, independent session)
   timeout_cycles: 2000000
   drain_cycles: "20 * period"
   device: {model: async_target, sig: UPDI, target: updi, guard: 2, regs: [0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x82]}
