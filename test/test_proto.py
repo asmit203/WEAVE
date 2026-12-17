@@ -260,7 +260,7 @@ async def run_proto(dut, name=None, overrides=None):
                     await pop_rx(rcv["lane"])
                 else:
                     raise AssertionError("timed out waiting for the reply before queuing another word")
-    if dev and hasattr(device, "start"):
+    if dev and callable(getattr(device, "start", None)):
         device.start()
 
     if master:

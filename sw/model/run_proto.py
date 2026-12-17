@@ -275,7 +275,7 @@ def run(name, overrides=None, seed=1, log=print):
                         yield from pop_rx(rcv["lane"])
                     else:
                         raise AssertionError("timed out waiting for the reply before queuing another word")
-        if device and hasattr(device, "start"):
+        if device and callable(getattr(device, "start", None)):
             device.start()
 
         if master:
