@@ -201,3 +201,8 @@ lockstep (3/3) and the family RTL runs. They still need a re-harden and gate-lev
   host-generated CRC. Receiver, pause pulse and slow-channel messages
   remain open. Pulse-codec RX supplies one classified bit to the shifter.
   A SENT receiver can instead measure falling-edge intervals in microcode.
+- **RC CPPM.** The transmitter expects a continuous supply of eight FIFO
+  interval words per frame. Input capture and behavior under FIFO starvation
+  remain open.
+- **DShot.** The command waveform includes a telemetry request bit. The
+  telemetry return path and bidirectional DShot remain open.
