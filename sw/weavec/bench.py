@@ -2620,3 +2620,45 @@ def factory_avr_pdi_oracle(cap, params, **opts):
 
 ORACLES["factory_avr_pdi"] = factory_avr_pdi_oracle
 # END factory hooks: avr_pdi
+
+
+# BEGIN factory hooks: pic_icsp
+def factory_pic_icsp_oracle(cap, params, **opts):
+    """DS41390C §§4.2, 4.3.2 and 4.3.6: LVP entry and latch-only programming."""
+    pgc, pgd, mclr = cap["PGC"], cap["PGD"], cap["MCLR"]
+    entry = next(i for i in range(1, len(mclr)) if not mclr[i] and mclr[i - 1])
+    falls = [i for i in range(entry + 1, len(pgc)) if not pgc[i] and pgc[i - 1]]
+    rises = [i for i in range(entry + 1, len(pgc)) if pgc[i] and not pgc[i - 1]]
+    assert len(falls) == len(rises) and len(falls) >= 33, "ICSP LVP entry clocks"
+    assert rises[0] - entry >= 15000, "ICSP MCLR setup"
+    assert not any(mclr[entry:falls[-1] + 1]), "ICSP MCLR rose during programming"
+    assert lsb_value([pgd[i] for i in falls[:32]]) == int.from_bytes(b"MCHP", "big"), "ICSP LVP key"
+    half = params["half"]
+
+    def bits(start, count):
+        clocks = falls[start:start + count]
+        assert len(clocks) == count, "ICSP truncated field"
+        assert all(abs(b - a - 2 * half) <= 2 for a, b in zip(clocks, clocks[1:])), "ICSP clock period"
+        assert all(pgd[i - 6:i + 6] == [pgd[i]] * 12 for i in clocks), "ICSP DATA setup/hold"
+        return [pgd[i] for i in clocks]
+
+    bits(0, 33)
+    op, i = [], 33
+    while i < len(falls):
+        assert rises[i] - falls[i - 1] >= 60, "ICSP command delay"
+        opcode = lsb_value(bits(i, 6))
+        i += 6
+        if opcode == 2:
+            assert rises[i] - falls[i - 1] >= 60, "ICSP command to data delay"
+            word = bits(i, 16)
+            assert word[0] == word[-1] == 0, "ICSP data framing"
+            op.append([opcode, lsb_value(word[1:-1])])
+            i += 16
+        else:
+            assert opcode == 6, f"unexpected ICSP opcode {opcode}"
+            op.append([opcode])
+    return op
+
+
+ORACLES["factory_pic_icsp"] = factory_pic_icsp_oracle
+# END factory hooks: pic_icsp

@@ -474,3 +474,8 @@ wire values, peer transactions and host RX values for profiles that receive.
   the profile to re-enable after that window. NVM key entry, flash commands,
   parity recovery and other guard times remain open.
   [XMEGA AU manual, §§32.3–32.5](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-8331-8-and-16-bit-AVR-Microcontroller-XMEGA-AU_Manual.pdf#page=394)
+- **PIC ICSP.** The digital profile exercises powered-entry LVP with MCLR,
+  the 33-clock key sequence, program-latch loads and address increment.
+  Program/verify exit, memory writes, read turnaround and other PIC entry
+  variants remain open.
+  [Microchip DS41390C, §§4.2–4.3 and Fig. 8-9](https://ww1.microchip.com/downloads/en/DeviceDoc/41390C.pdf#page=36)

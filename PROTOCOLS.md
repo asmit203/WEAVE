@@ -130,6 +130,7 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 | 25 | `xy2_100` | pass | pass | Nominal 1 and 2 MHz burst controller, two independent 16-bit axes with SYNC and even parity, pin model while upstream decoder is unavailable in the test installation |
 | 28 | `mdio` | pass | pass | Clause 22 write/read and Clause 45 address/write/read at nominal 1 and 2 MHz, sigrok `mdio` and open-drain PHY turnaround model |
 | 31 | `avr_pdi` | pass | pass | Physical enable, 8E2 STCS/LDCS RESET and 128-clock turnaround at nominal 500 kHz and 1 MHz, sigrok `avr_pdi` and XMEGA model |
+| 32 | `pic_icsp` | pass | pass | PIC16F182x LVP key and 33-clock entry, LSB-first six-bit commands and framed 16-clock latch data at nominal 500 kHz and 1 MHz, DS41390C pin model |
 
 ## 3. Open-drain / multi-drop
 

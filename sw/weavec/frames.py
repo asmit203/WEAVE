@@ -1319,3 +1319,13 @@ def build_avr_pdi(spec, params):
 
 
 BUILDERS["avr_pdi"] = build_avr_pdi
+
+
+
+def build_pic_icsp(spec, params):
+    """DS41390C Table 4-1, Load Data For Program Memory and Increment Address."""
+    ops = [[2, 0x1A53], [6], [2, 0x305C]]
+    return [0x42 | (ops[0][1] << 17), 0x06, 0x42 | (ops[2][1] << 17)], ops
+
+
+BUILDERS["pic_icsp"] = build_pic_icsp
