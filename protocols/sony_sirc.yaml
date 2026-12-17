@@ -53,6 +53,8 @@ pool:
     # Zero, one and leader.
     seg: [257, 513, 0, 0, 258, 513, 0, 0, 260, 513, 0, 0, 0, 0, 0, 0]
 test:
+  spec_oracle: sony_sirc
+  oracle_author: spec_oracles (W16, independent session)
   frames: {kind: sony_sirc, code: 0xABCDE}
   send: {lane: tx, word: d}
   drain_cycles: "225 * 36000 / sim_scale"

@@ -934,3 +934,37 @@ def arm_swo_manchester(cap, params):
 
 
 ORACLES["arm_swo_manchester"] = arm_swo_manchester
+
+
+def sony_sirc(cap, params):
+    """SB-Projects SIRC, Modulation and Protocol sections.
+
+    https://www.sbprojects.net/knowledge/ir/sirc.php
+    Decode the baseband IR envelope, including start bursts and repeats.
+    """
+    unit = 36_000 / params["sim_scale"]
+    marks = [(a, b) for a, b, level in _runs(cap["IR_TX"]) if level]
+    size = params["bits"]
+    assert size in (12, 15, 20), "invalid SIRC word length"
+    assert marks and len(marks) % (size + 1) == 0, "incomplete SIRC word"
+    result = []
+    previous = None
+    for i in range(0, len(marks), size + 1):
+        start, end = marks[i]
+        assert abs(end - start - 4 * unit) <= unit / 2, "SIRC start burst is not 2.4 ms"
+        if previous is not None:
+            assert abs(start - previous - 75 * unit) <= unit / 2, "SIRC repeat period is not 45 ms"
+        previous = start
+        value = 0
+        for bit, (a, b) in enumerate(marks[i + 1:i + 1 + size]):
+            assert abs(a - end - unit) < unit / 2, "SIRC space is not 600 us"
+            width = b - a
+            nominal = round(width / unit)
+            assert nominal in (1, 2) and abs(width - nominal * unit) < unit / 2, "invalid SIRC data burst"
+            value |= (nominal - 1) << bit
+            end = b
+        result.append(value)
+    return result
+
+
+ORACLES["sony_sirc"] = sony_sirc

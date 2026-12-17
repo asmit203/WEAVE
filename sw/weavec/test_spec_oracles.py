@@ -383,3 +383,17 @@ def test_arm_swo_manchester_block():
     cells[2] = cells[3]
     with pytest.raises(AssertionError, match="Manchester symbol"):
         arm_swo_manchester(capture(), params)
+
+
+def test_sony_sirc_word_and_space():
+    from spec_oracles import sony_sirc
+
+    signal = [0] * 20 + [1] * 2400
+    for i in range(12):
+        signal += [0] * 600 + [1] * (1200 if 0xA63 >> i & 1 else 600)
+    signal += [0] * 900
+    params = {"bits": 12, "sim_scale": 60}
+    assert sony_sirc({"IR_TX": signal}, params) == [0xA63]
+    signal[2420:2420] = [0] * 400
+    with pytest.raises(AssertionError, match="SIRC space"):
+        sony_sirc({"IR_TX": signal}, params)
