@@ -138,10 +138,10 @@ actual SRAM setup and hold times.
 
 1. **Remaining flash path.** 1-4-4 needs parallel address output before the
    direction changes to parallel receive.
-2. **Remaining design-set users.** Exercise the shared timing with JTAG scans,
-   SWD turnaround and parity, and continuous I2S with independently checked
-   word-select timing. Use these cases to close the shared hardware before
-   relying on it for factory-phase YAMLs.
+2. **Design-set users.** I2S uses the linked kits for continuous BCLK and
+   word-select timing. JTAG and SWD exercise pin launch, capture and direction
+   with the kit timer and sequencer. See [B12](#b12-synchronous-family-profile-limits)
+   for verified profiles and the remaining high-rate work.
 
 Require pin-oracle and RX word checks in the model and RTL, then run final
 netlist simulation and check the 60 MHz implementation after shared RTL
@@ -238,9 +238,47 @@ lockstep (3/3) and the family RTL runs. They still need a re-harden and gate-lev
   drives DATA and ACK and simulates a disconnected pad. Analog IDs, actuator
   configuration and memory cards remain open.
   [PSX-SPX controller port](https://psx-spx.consoledev.net/controllersandmemorycards/)
+- **I2S.** Both roles exercise 32-bit stereo at 32 and 48 kHz. The
+  controller starts with two queued words and sustains 48 kHz when the host
+  refills TX by the next word boundary. The target aligns to the initial WS
+  transition. Its 32 kHz stream supports host reads and pops at 7.5 MHz host
+  SPI. At 48 kHz, 32 BCLK cycles give 625 core clocks per word, fewer than the
+  800 core clocks for one host read and pop. The two-word fast target proof
+  passes. Longer capture through packet SRAM remains open. A four-word RTL
+  diagnostic found an unknown first SRAM word and three copies of the RX
+  FIFO head. The first read strobe latched the previous SRAM output and the
+  second latched the addressed word. The packet buffer needs the incoming
+  kit word at auto-commit and a latch after the SRAM output update.
+  Run the 40-word proofs from `test/` with
+  `make COCOTB_TEST_MODULES=test_i2s_stream`.
+  [NXP UM11732](https://www.nxp.com/docs/en/user-manual/UM11732.pdf)
+- **TDM.** DSP mode A with four or eight 32-bit slots at 1.875 MHz BCLK.
+  The frame marker lasts one sample edge and precedes the first MSB by one
+  clock. The 12.288 MHz target remains open. Host SPI cannot supply one
+  32-bit slot every 156 core clocks at that rate, and frame-marker
+  generation needs a separate timing proof.
+  [TI PCM3168A, section 9.4.4](https://www.ti.com/lit/ds/symlink/pcm3168a.pdf#page=34)
+- **PDM.** Single-phase clock controller with transmit and receive data on
+  separate lines. The bench checks a gapless 64-bit capture at both clock
+  rates. Longer 3.072 MHz capture has the I2S host service limit. Stereo
+  shared DATA, real microphone timing and decimation remain open.
+  [TI PCMD3140, Figure 7-15](https://www.ti.com/lit/ds/symlink/pcmd3140.pdf#page=26)
+- **JTAG.** Eight clocks per host word. TCK can park high between words.
+  The test bounds in-burst half-period variation to three core clocks.
+  The TAP fixture covers five-clock reset, IDCODE, IR capture/update and
+  BYPASS pipeline delay. The JTAG 15 MHz goal needs launch of both TMS and
+  TDI from a hardware clock edge and hardware TDO capture.
+  [IEEE 1149.1, Figure 6-1](https://fiona.dmcs.pl/~cmaj/JTAG/JTAG_IEEE-Std-1149.1-2001.pdf#page=27)
+- **SWD.** One-cycle turnaround with push-pull ownership changes. The
+  fixture exercises a DPIDR OK response with 32-bit data and parity, and
+  AP reads returning WAIT and FAULT. SWDIO is driven low for eight idle
+  clocks after a transfer. Firmware supplies request parity and validates
+  reported read parity. Writes, overrun data phases, multidrop and 15 MHz
+  operation remain open.
+  [Arm IHI 0031G, chapters B4 and B5](https://documentation-service.arm.com/static/622222b2e6f58973271ebc21#page=106)
 
-The rates below use a 60 MHz core. The model and RTL benches check the decoded
-wire values, the peer transaction, and host RX values.
+The rates below use a 60 MHz core. The model and RTL benches check decoded
+wire values, peer transactions and host RX values for profiles that receive.
 
 | Profile | Swept parameter sets |
 |---|---|
@@ -248,3 +286,8 @@ wire values, the peer transaction, and host RX values.
 | NES/SNES | 8- and 16-bit reports at 100 kHz. 16-bit at 50 kHz. |
 | SGPIO | Four slots at nominal 100 kHz and five slots at nominal 50 kHz. |
 | PSX | Five-byte digital poll at 250 kHz and 125 kHz. |
+| I2S | Controller TX and target RX at 32 and 48 kHz stereo. RTL FIFO service across 40 words at 48 kHz TX and 32 kHz RX. |
+| TDM | Four and eight 32-bit slots at 1.875 MHz BCLK. |
+| PDM | 2.048 and 3.072 MHz, two consecutive TX and RX words. |
+| JTAG | `half=32` and `half=64`, nominal 937.5 and 468.75 kHz TCK in each burst. |
+| SWD | `half=32` and `half=64`, nominal 937.5 and 468.75 kHz SWCLK in each packet. |
