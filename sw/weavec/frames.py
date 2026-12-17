@@ -1304,3 +1304,18 @@ def build_mdio(spec, params):
 
 
 BUILDERS["mdio"] = build_mdio
+
+
+
+def pdi_8e2(byte):
+    return 0xC00 | ((byte.bit_count() & 1) << 9) | (byte << 1)
+
+
+def build_avr_pdi(spec, params):
+    """AVR1612 section 2.4: STCS RESET=0x59, followed by LDCS RESET."""
+    return {"tx": [pdi_8e2(0xC1) | (pdi_8e2(0x59) << 16), 0x80000000 | pdi_8e2(0x81)],
+            "line": [0x59], "messages": [0xC1, 0x59, 0x81, 0x59],
+            "device": [0xC1, 0x59, 0x81]}
+
+
+BUILDERS["avr_pdi"] = build_avr_pdi

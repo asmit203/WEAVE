@@ -2532,3 +2532,91 @@ def factory_mdio_oracle(cap, params, **opts):
 
 ORACLES["factory_mdio"] = factory_mdio_oracle
 # END factory hooks: mdio
+
+
+# BEGIN factory hooks: avr_pdi
+def pdi_read_character(bits):
+    assert len(bits) == 12 and bits[0] == 0 and bits[-2:] == [1, 1], "PDI start/stop framing"
+    assert sum(bits[1:10]) % 2 == 0, "PDI even parity"
+    return lsb_value(bits[1:9])
+
+
+class XmegaPdi:
+    """XMEGA AU §§32.3–32.5 enabled PDI and reset-register behavior."""
+
+    oe_signals = ("DATA",)
+
+    def __init__(self):
+        self.clock = self.enable = self.level = 0
+        self.bits = []
+        self.reply = []
+        self.reset = 0
+        self.got = []
+
+    def initial(self):
+        return {"BUS": 0}
+
+    def step(self, out):
+        clock, drive = out["CLK"], out["DATA.oe"]
+        if self.reply and not clock and self.clock:
+            self.level = self.reply[0]
+        if clock and not self.clock:
+            if self.reply:
+                assert not drive, "PDI programmer drove the target's reply"
+                self.reply.pop(0)
+            elif drive:
+                bit = out["DATA"]
+                if self.enable < 16:
+                    assert bit, "PDI_DATA low during enable clocks"
+                    self.enable += 1
+                elif self.bits or not bit:
+                    self.bits.append(bit)
+                    if len(self.bits) == 12:
+                        byte = pdi_read_character(self.bits)
+                        self.bits.clear()
+                        if self.got and self.got[-1] == 0xC1:
+                            self.reset = byte
+                        elif byte == 0x81:
+                            self.reply = [1] * 128 + [(frames.pdi_8e2(self.reset) >> k) & 1 for k in range(12)]
+                        else:
+                            assert byte == 0xC1, "unsupported PDI instruction in fixture"
+                        self.got.append(byte)
+        self.clock = clock
+        return {"BUS": out["DATA"] if drive else self.level}
+
+
+def factory_avr_pdi_device(spec, params, data, evaluate):
+    return XmegaPdi()
+
+
+DEVICES["factory_avr_pdi"] = factory_avr_pdi_device
+
+
+def factory_avr_pdi_oracle(cap, params, **opts):
+    """Read the XMEGA AU §32.3.1 enable, §32.4 8E2 and §32.4.2 guard."""
+    clk, bus = cap["CLK"], cap["BUS"]
+    rises = [i for i in range(1, len(clk)) if clk[i] and not clk[i - 1]]
+    samples = [bus[i] for i in rises]
+    # A router assertion of CLK may precede the DATA-high enable sequence.
+    if samples and not samples[0]:
+        rises, samples = rises[1:], samples[1:]
+    assert samples[:16] == [1] * 16 and samples[16] == 0, "PDI enable clocks"
+    data_start = next(i for i in range(rises[0], -1, -1) if not bus[i])
+    assert 120 <= rises[0] - data_start < 6000, "PDI DATA-high enable delay"
+    bytes_on_wire, starts = [], []
+    i = 16
+    while i < len(samples):
+        if samples[i]:
+            i += 1
+            continue
+        frame = rises[i:i + 12]
+        assert all(abs(b - a - 2 * params["half"]) <= 2 for a, b in zip(frame, frame[1:])), "PDI clock period"
+        bytes_on_wire.append(pdi_read_character(samples[i:i + 12]))
+        starts.append(i)
+        i += 12
+    assert len(starts) == 4 and starts[3] - starts[2] == 12 + 128, "PDI guard clock count"
+    return bytes_on_wire
+
+
+ORACLES["factory_avr_pdi"] = factory_avr_pdi_oracle
+# END factory hooks: avr_pdi

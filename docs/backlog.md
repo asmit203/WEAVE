@@ -468,3 +468,9 @@ wire values, peer transactions and host RX values for profiles that receive.
   increment need coverage.
   [IEEE 802.3 Section Two, §22.2.2.11](https://d2cpnw0u24fjm4.cloudfront.net/wp-content/uploads/802.3-2005_section2.pdf#page=21)
   [Altera Clause 45 frame format](https://docs.altera.com/r/docs/683130/25.3/embedded-peripherals-ip-user-guide/mdio-frame-format-clause-45)
+- **Atmel PDI.** The profile enables the physical interface once and accesses
+  the RESET register through STCS/LDCS with the default 128-clock guard time.
+  Software must keep commands within the device inactivity window and reload
+  the profile to re-enable after that window. NVM key entry, flash commands,
+  parity recovery and other guard times remain open.
+  [XMEGA AU manual, §§32.3–32.5](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-8331-8-and-16-bit-AVR-Microcontroller-XMEGA-AU_Manual.pdf#page=394)
