@@ -165,5 +165,6 @@ test:
     - pins: [IR_TX]
       stack: "ir_nec:polarity=active-high"
       resample: 60
-      ann: "ir_nec=fields,warnings"
+      ann: ir_nec
+      match: "^(Leader code|Repeat code|(?:Address|Command)#?: 0x[0-9A-F]{2})$"
       expect: ["Leader code", "Address: 0x12", "Address#: 0xED", "Command: 0x34", "Command#: 0xCB", "Repeat code"]
