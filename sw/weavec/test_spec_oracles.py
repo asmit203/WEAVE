@@ -2,7 +2,7 @@
 import pytest
 
 from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
-from spec_oracles import irda_sir, pdm, psx, sgpio
+from spec_oracles import iolink, irda_sir, pdm, psx, sgpio
 
 
 def _iso_capture(*attempts):
@@ -121,3 +121,28 @@ def test_psx_spx_address_byte_and_read_command():
     cmd[4] = 0
     with pytest.raises(AssertionError, match="sampling edge"):
         psx({"CLK": clk, "ATT": att, "CMD": cmd}, {})
+
+
+def _async_line(values, period, parity=0, stops=1):
+    line = [1] * period
+    for value in values:
+        bits = [0] + [(value >> i) & 1 for i in range(8)]
+        if parity:
+            bits.append(value.bit_count() % 2)
+        bits.extend([1] * stops)
+        line.extend(bit for bit in bits for _ in range(period))
+    return line
+
+
+def test_iolink_type0_write_with_Annex_A_checksum():
+    # Figure A.5 master write, with 0x52 ^ 0x21 ^ 0x55 = 0x26.
+    # Equation A.1 compresses 0x26 to 010111.
+    period = 1562
+    wake = [1] + [0] * 4800
+    capture = wake + _async_line([0x21, 0x17, 0x55], period, parity=1)
+    assert iolink({"CQ_OUT": capture}, {"period": period}) == [
+        "wurq", {"type": 0, "mc": 0x21, "od": [0x55]}
+    ]
+    capture = wake + _async_line([0x21, 0x16, 0x55], period, parity=1)
+    with pytest.raises(AssertionError, match="CK6"):
+        iolink({"CQ_OUT": capture}, {"period": period})

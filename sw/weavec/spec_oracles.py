@@ -315,3 +315,60 @@ def psx(cap, params):
             assert octets[0] == 0x01, "PSX controller transaction did not start with address 01h"
             values.extend(octets)
     return values
+
+
+def _async_bytes(samples, period, parity, stops, break_range=None):
+    """Return (start, octet) for octets and (start, None) for a line break."""
+    length = 9 + parity + stops
+    earliest = 0
+    for start, end, level in _runs(samples):
+        if level or start < earliest:
+            continue
+        width = end - start
+        if break_range and break_range[0] <= width <= break_range[1]:
+            yield start, None
+            continue
+        centers = [start + (2 * i + 1) * period // 2 for i in range(length)]
+        assert centers[-1] < len(samples), "truncated asynchronous character"
+        bits = [samples[i] for i in centers]
+        assert bits[0] == 0, "short asynchronous start bit"
+        assert all(bits[9 + parity:]), f"invalid stop bit at sample {start}"
+        if parity:
+            assert sum(bits[1:10]) % 2 == 0, f"even parity error at sample {start}"
+        yield start, sum(bit << i for i, bit in enumerate(bits[1:9]))
+        earliest = centers[-1] + 1
+
+
+def _ck6(mc, ckt, payload):
+    folded = 0x52 ^ mc ^ (ckt & 0xC0)
+    for octet in payload:
+        folded ^= octet
+    masks = [0x03, 0x0C, 0x30, 0xC0, 0x55, 0xAA]
+    return sum(((folded & mask).bit_count() % 2) << i for i, mask in enumerate(masks))
+
+
+def iolink(cap, params):
+    """IO-Link Interface and System Spec v1.1.3 §§3.1.39, 5.3.3.3, A.1.2–A.1.3,
+    A.1.6 Eq. A.1 and A.2.2–A.2.3, master TYPE_0 and TYPE_1_2 messages.
+    """
+    period = params["period"]
+    # 75–85 µs at the design's 60 MHz sample clock.
+    symbols = iter(_async_bytes(cap["CQ_OUT"], period, parity=1, stops=1,
+                                break_range=(4500 - 1, 5100 + 1)))
+    values = []
+    for _, mc in symbols:
+        if mc is None:
+            values.append("wurq")
+            continue
+        _, ckt = next(symbols, (None, None))
+        assert ckt is not None, "missing IO-Link CKT"
+        kind = ckt >> 6
+        assert kind in (0, 1), f"unsupported IO-Link M-sequence type {kind}"
+        od = []
+        for _ in range(0 if mc & 0x80 else 1 + kind):
+            _, octet = next(symbols, (None, None))
+            assert octet is not None, "truncated IO-Link on-request data"
+            od.append(octet)
+        assert ckt & 0x3F == _ck6(mc, ckt, od), "incorrect IO-Link CK6"
+        values.append({"type": kind, "mc": mc, "od": od})
+    return values
