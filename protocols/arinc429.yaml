@@ -1,0 +1,106 @@
+# ARINC 429 Part 1. Separate digital positive and negative controls feed the
+# external line driver. The FIFO carries the wire order, including odd parity.
+name: arinc429
+title: ARINC 429
+family: line_coded_framed
+roles: [transmitter, receiver]
+speeds: ["12.5 kbps", "100 kbps"]
+oracle: "spec model (ARINC 429 Part 1, Electrical Characteristics and Word Formats)"
+faults: [receiver rejects even parity]
+params:
+  period: 600
+checks:
+  - {expr: "(period == 600) | (period == 4800)", msg: "select 100 kbps (600) or 12.5 kbps (4800)"}
+slots: [1, 2, 1, 2, 1, 2, 6, 3]
+lanes:
+  tx:
+    thread: 1
+    config: {div: period * 128, bcn: 8, len: 32}
+    misc: [tmr_on, seq_pins]
+    pins:
+      HI: {dir: out, pin: uo0, from: lane_out0}
+      LO: {dir: out, pin: uo1, from: lane_out1}
+    program: |2
+          act tmr_stop
+          setp 3, 3, 0
+      idle:
+          wait !tx_empty
+          act sh_load_tx
+          nop
+          nop
+          nop
+          mov r0, sh_lo
+          mov r1, sh_hi
+          li r2, 32
+          clrf tick
+          act tmr_restart
+      bit:
+          mov r3, r0
+          andi r3, 1
+          jf eq, negative
+          wait tick
+          setp 3, 3, 1
+          jmp pulse
+      negative:
+          wait tick
+          setp 3, 3, 2
+      pulse:
+          wait tick
+          setp 3, 3, 0
+          li r3, 1
+          sub r2, r3
+          jf eq, gap
+          cmpi r2, 16
+          jf eq, high
+          shr r0, r0, 1
+          jmp bit
+      high:
+          mov r0, r1
+          jmp bit
+      gap:
+          clrf bdone
+          act bc_clear
+          wait bdone
+          act tmr_stop
+          jmp idle
+  rx:
+    thread: 2
+    config: {div: period * 256, phase: period * 3 // 4, emode0: 1, emode1: 1,
+             bcn: 32, len: 32, rxdir: 1, manual_rx_commit: 1}
+    misc: [tmr_on]
+    mux: {sampler_in: lane_in0, edge0_in: lane_in0, edge1_in: lane_in1}
+    pins:
+      HI_RX: {dir: in, pin: ui0, to: lane_in0}
+      LO_RX: {dir: in, pin: ui1, to: lane_in1}
+    program: |2
+          act tmr_stop
+      idle:
+          act crc_init
+          clrf edge0
+          clrf edge1
+          clrf bdone
+          wait edge0 | edge1
+          act tmr_restart, bc_clear
+          wait bdone
+          act tmr_stop
+          clrf crc_ok
+          clrf crc_bad
+          act crc_check
+          wait crc_ok | crc_bad keep
+          jnf crc_ok, idle
+          act rx_commit
+          jmp idle
+pool:
+  crc: {lane: rx, rx: true, w: 1, poly: 1, chk: 1}
+test:
+  loopback: {HI: HI_RX, LO: LO_RX}
+  loopback_idle_level: 0
+  loopback_jitter: 1
+  frames:
+    kind: arinc429
+    list: [0x2A5DA0A3, 0x00000001, 0x40000000]
+  send: {lane: tx, word: d}
+  receive: {lane: rx, word: w}
+  decode: {oracle: factory_arinc429, hi: HI, lo: LO, check: arinc429}
+  timeout_cycles: 115 * period
+  drain_cycles: 5 * period

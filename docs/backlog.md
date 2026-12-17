@@ -331,3 +331,46 @@ wire values, peer transactions and host RX values for profiles that receive.
   grid acquired on the first flag edge. Add variable payload lengths, a
   receive clock or clock recovery, NRZ receive, and FCS-32 for broader use.
 - Both design-set profiles need the gate-level netlist for L3.
+
+
+### B14. Biphase and bipolar follow-ups (USB PD, S/PDIF, ARINC 429)
+
+- **USB PD PHY and GoodCRC.** The TX microprogram uses the LUT for 4b5b and
+  streams SOP packets with a host-generated CRC-32. RX samples nominal-clock
+  BMC and delivers raw 5-bit symbols to the host. Autonomous response needs
+  preamble clock recovery, ordered-set and EOP validation, inverse lookup,
+  CRC rejection and message-ID handling before turnaround. The current
+  CRC chain processes the shift stream before BMC and does not see the
+  decoded 4b5b payload. A generic symbol-to-CRC path or a sequencer-fed
+  CRC input would let receive validate the decoded bits. The CC fixture
+  must provide the analog threshold, drive and high-impedance behavior
+  and be measured separately.
+  [USB PD 3.2, sections 5.6 to 5.8](https://studylib.net/doc/27586979/usb-pd-r3.2-v1.0-2023-10)
+- **S/PDIF receive.** The TX violation sequencer emits all three preambles.
+  In `src/pool.v`, `bp_hc` and `bp_hv` are discarded and the extras pattern
+  matcher only sees the kit sampler. Route the raw biphase half-cell stream
+  to a generic pattern input and provide a way to rephase the RX decoder
+  after a match without resetting its timer. Verify B/M/W and both line
+  polarities in lockstep. At 48 kHz the host must sustain one subframe
+  every 625 core clocks. The generic status read and FIFO write take
+  736 core clocks per word, so this rate needs a paced streaming bench.
+  [IEC 60958-1 framing](https://onlinedocs.microchip.com/oxy/GUID-999BFD8D-CFE5-4F54-AF70-76475125B7FB-en-US-2/GUID-458A8FA1-2365-4F1A-B51F-0F86BBC24273.html)
+- **ARINC receive qualification.** RX edge-aligns to either polarity and
+  rejects even parity. The TX capture oracle checks pulse widths, mutually
+  exclusive controls and the inter-word gap. The receive microprogram
+  still needs to qualify the NULL gap and reject missing or overlapping
+  pulses on the pair independently of parity, plus line-driver and
+  comparator verification on a board.
+  [Core429 word format and timing](https://ww1.microchip.com/downloads/aemDocuments/documents/FPGA/ProductDocuments/UserGuides/ip_cores/directcores/CORE429_HB.pdf)
+- **Sequencer redirect.** The existing slot-6 HOST redirect hazard in
+  `src/seq.v` also applies to slot 7 and thread 1. When the redirect
+  thread equals `s0 % T` and `s0_thr` is false, neither fetch-PC write
+  occurs. Use a halted in-range thread for idle slots in these profiles.
+  A generic fix should retain the redirect whenever it was not consumed
+  by an active same-thread fetch. Test HOST and IDLE aliases with
+  WAIT and taken branches before freezing the sequencer.
+- **Factory configuration.** `weavec` writes zeros to the LUT register
+  window and the assembler has no generated config-byte symbols.
+  A validated `pool.lt.table` and symbolic byte addresses would move
+  static table initialization out of USB PD's sequencer program and
+  remove numeric CFG register addresses from the biphase profiles.

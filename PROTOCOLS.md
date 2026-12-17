@@ -190,11 +190,13 @@ Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is track
 |---|---|---|---|---|---|
 | 57 | `can` | 125 kbit/s (70%) and 500 kbit/s (60%) | 125 kbit/s (70%) and 500 kbit/s (60%) | 500 kbit/s | Standard and extended data frames, CRC-15, stuffing, ACK, EOF/IFS, and arbitration loss. Upstream sigrok `can` plus the [Bosch CAN 2.0 Part B](https://www.tekeye.uk/downloads/can2spec.pdf) frame checks. |
 | 58 | `hdlc` | 125 kbit/s (mark) and 312.5 kbit/s (flags) | 125 kbit/s (mark) and 312.5 kbit/s (flags) | 312.5 kbit/s | NRZ and NRZI TX, NRZI RX, flags and mark idle, two-octet body with FCS-16, abort and bad-FCS rejection, checked against [RFC 1662 section 5 and Appendix C.2](https://www.rfc-editor.org/rfc/rfc1662.html#section-5). |
+| 60 | `usb_pd_bmc` | 270.27, 300 and 329.67 kbps | 270.27, 300 and 329.67 kbps | 300 kbps | SOP transmit with the pool 4b5b LUT and host CRC-32; matched-clock RX delivers raw symbols. Sigrok `usb_power_delivery` plus a USB PD 3.2 model. |
+| 63 | `arinc429` | 12.5 and 100 kbps | 12.5 and 100 kbps | 100 kbps | Bipolar RZ TX and RX, reversed label byte, four-bit NULL gap, RX parity rejection. ARINC 429 Part 1 model (no sigrok decoder installed). |
+| 64 | `spdif` | 24 and 32 kHz | 24 and 32 kHz | 32 kHz | Stereo TX with B/M/W preambles, 24-bit audio, V/U/C/P bits, 192-frame blocks. Sigrok `spdif` plus an IEC 60958-1 model. TX only. |
 
 Both design-set rows still need L3. The HDLC oracle was written from RFC 1662
 in the implementation session, so the separate-author/session requirement
 remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
-
 ## 6. Parallel / display
 
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
@@ -230,7 +232,7 @@ remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
 ## M2 sizing recount (2026-12-15)
 
 The M2 cuts (2 lanes, a pool of 1, no config bank B, 2-deep lane FIFOs) were checked one by one in
-`docs/architecture.md` ง5. **69 core protocols stay reachable; #61 10BASE-T also needs the
+`docs/architecture.md` ยง5. **69 core protocols stay reachable; #61 10BASE-T also needs the
 512x32 packet-buffer SRAM (decision D4), which makes 70.** The host link (~4.5 Mbit/s) caps the
 *sustained* rate of HUB75 (#70), ARM SWO (#67) and 3 Mbaud UART (#1): they still count, at the
 rates the CI tests use.

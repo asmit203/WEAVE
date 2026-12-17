@@ -1,0 +1,218 @@
+# USB PD 3.2, sections 5.6 to 5.8. The host queues six 5-bit LUT indices
+# per FIFO word, low symbol first, with bit 30 set. Index 31 ends the
+# packet. RX pushes up to three raw 5-bit symbols per word, oldest in the
+# most significant group. EOP flushes the word and ends the packet.
+name: usb_pd_bmc
+title: USB Power Delivery BMC
+family: line_coded_framed
+roles: [SOP transmitter, nominal-clock raw-symbol receiver]
+speeds: ["270.27 kbps", "300 kbps nominal", "329.67 kbps"]
+oracle: "sigrok usb_power_delivery + spec model (USB PD 3.2 sections 5.6?5.8)"
+faults: []
+params:
+  half: 100
+  lut_base: 0x40  # pool.lut write register, checked against the generated map
+checks:
+  - {expr: "(half >= 91) & (half <= 111)", msg: "USB PD BMC half-cell must give 270?330 kbps"}
+slots: [1, 2, 1, 2, 1, 2, 6, 1]
+lanes:
+  tx:
+    thread: 1
+    config: {div: half * 256, len: 32}
+    misc: [tmr_on, oe_all]
+    mux: {lane_out2: pool_line}
+    pins:
+      CC_TX: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop
+      li r0, 0x1e
+      cfg pool[lut_base + 0], r0
+      li r0, 0x09
+      cfg pool[lut_base + 1], r0
+      li r0, 0x14
+      cfg pool[lut_base + 2], r0
+      li r0, 0x15
+      cfg pool[lut_base + 3], r0
+      li r0, 0x0a
+      cfg pool[lut_base + 4], r0
+      li r0, 0x0b
+      cfg pool[lut_base + 5], r0
+      li r0, 0x0e
+      cfg pool[lut_base + 6], r0
+      li r0, 0x0f
+      cfg pool[lut_base + 7], r0
+      li r0, 0x12
+      cfg pool[lut_base + 8], r0
+      li r0, 0x13
+      cfg pool[lut_base + 9], r0
+      li r0, 0x16
+      cfg pool[lut_base + 10], r0
+      li r0, 0x17
+      cfg pool[lut_base + 11], r0
+      li r0, 0x1a
+      cfg pool[lut_base + 12], r0
+      li r0, 0x1b
+      cfg pool[lut_base + 13], r0
+      li r0, 0x1c
+      cfg pool[lut_base + 14], r0
+      li r0, 0x1d
+      cfg pool[lut_base + 15], r0
+      li r0, 0x18
+      cfg pool[lut_base + 16], r0
+      li r0, 0x11
+      cfg pool[lut_base + 17], r0
+      li r0, 0x06
+      cfg pool[lut_base + 18], r0
+      li r0, 0x07
+      cfg pool[lut_base + 19], r0
+      li r0, 0x19
+      cfg pool[lut_base + 20], r0
+      li r0, 0x0d
+      cfg pool[lut_base + 21], r0
+          li r2, 0x8003          ; select LUT result
+          mov pool_in, r2
+      idle:
+          act coder_reset
+          wait !tx_empty
+          li r0, 0xAAAA
+          li r1, 0xAAAA
+          mov sh_load, r0
+          clrf bdone
+          act tmr_restart, bc_clear
+      preamble:
+          mov r3, bcnt
+          cmpi r3, 32
+          jnf eq, preamble
+          mov sh_load, r0
+          wait bdone             ; the 64th preamble bit has started
+      load_word:
+          wait !tx_empty
+          act sh_load_tx
+          nop
+          nop
+          nop
+          mov r2, sh_lo
+          mov r3, sh_hi
+      symbol:
+          act bc_clear
+          mov r0, r2
+          andi r0, 31
+          cmpi r0, 31
+          jf eq, tail
+          ldi.hi r0, 0x40
+          mov pool_in, r0
+          shr r2, r2, 5
+          shl r1, r3, 11
+          or r2, r1
+          shr r3, r3, 5
+          mov r0, pool_lo
+          mov sh_load, r0
+      bits:
+          mov r0, bcnt
+          cmpi r0, 5
+          jnf eq, bits
+          cmpi r3, 0
+          jnf eq, symbol
+          cmpi r2, 1            ; the framing bit has reached bit zero
+          jnf eq, symbol
+          jmp load_word
+      tail:
+          act sh_clear           ; a boundary transition, then hold for one UI
+      trailing:
+          mov r3, bcnt
+          cmpi r3, 1
+          jnf eq, trailing
+          clrf tick
+          wait tick       ; one UI after the trailing edge
+          act tmr_stop
+          act coder_reset
+          li r3, 1500
+      gap:
+          djnz r3, gap
+          jmp idle
+  rx:
+    thread: 2
+    config: {div: half * 256, phase: half * 3 // 4, emode0: 1, len: 32,
+             manual_rx_commit: 1}
+    misc: [tmr_on]
+    mux: {sampler_in: lane_in0, edge0_in: lane_in0}
+    pins:
+      CC_RX: {dir: in, pin: ui0, to: lane_in0}
+    program: |2
+          act tmr_stop
+      start:
+          li r1, 0
+          li r3, 3
+          clrf edge0
+          clrf bdone
+          wait edge0
+          act tmr_restart, bc_clear
+          wait bdone              ; 64 half cells per counter wrap
+          wait bdone              ; 64 alternating preamble bits total
+          clrf tick
+      symbol:
+          li r0, 0
+          li r2, 5
+      bit:
+          wait tick
+          jf pin0, first_high
+          wait tick
+          jf pin0, mark
+          jmp space
+      first_high:
+          wait tick
+          jnf pin0, mark
+      space:
+          shr r0, r0, 1
+          jmp next_bit
+      mark:
+          shr r0, r0, 1
+          ori r0, 16
+      next_bit:
+          djnz r2, bit
+          shl r1, r1, 5
+          or r1, r0
+          cmpi r0, 13
+          jf eq, eop
+          djnz r3, symbol
+          mov r0, r1
+          li r1, 0
+          mov rx_push, r0
+          li r3, 3
+          jmp symbol
+      eop:
+          mov r0, r1
+          li r1, 0
+          mov rx_push, r0
+          clrf tick             ; ignore the trailing edge and return to idle
+          wait tick
+          wait tick
+          wait tick
+          wait tick
+          act tmr_stop
+          jmp start
+pool:
+  bp: {lane: tx, mode: 1}
+  lt: {lane: tx, mask: 31}
+test:
+  frames:
+    kind: usb_pd_bmc
+    list:
+      - [0x308F, 0x12345678, 0x90ABCDEF, 0xFEDCBA09]
+      - [0x0281]
+  loopback: {CC_TX: CC_RX}
+  loopback_idle_level: 0
+  loopback_jitter: 8
+  loopback_idle: 5 * half
+  send: {lane: tx, word: d}
+  receive: {lane: rx, word: w}
+  timeout_cycles: 45000
+  decode: {oracle: factory_usb_pd_bmc, pin: CC_TX, check: usb_pd}
+  drain_cycles: 70000
+  sigrok:
+    - pin: CC_TX
+      stack: "usb_power_delivery:cc1=0"
+      ann: "usb_power_delivery=sop:header:data:crc:eop:warnings"
+      forbid: "(?i)bad crc|no eop|truncated|no start"
+      expect: ["SOP", "H:308f", "[0]12345678", "[1]90abcdef", "[2]fedcba09",
+               "CRC:c5e809db", "EOP", "SOP", "H:0281", "CRC:8d4fdad9", "EOP"]
