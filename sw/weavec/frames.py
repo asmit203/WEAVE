@@ -1036,6 +1036,15 @@ def build_spdif(spec, params):
 BUILDERS["spdif"] = build_spdif
 
 
+def build_spdif_burst(spec, params):
+    """One stereo pair, followed by the next subframe's closing transition."""
+    vectors = build_spdif(spec, params)
+    return {**vectors, "tx": vectors["tx"][:2], "messages": vectors["messages"][:2]}
+
+
+BUILDERS["spdif_burst"] = build_spdif_burst
+
+
 def build_arinc429(spec, params):
     tx, valid, messages = [], [], []
     for index, data in enumerate(spec["list"]):
