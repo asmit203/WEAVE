@@ -2012,6 +2012,15 @@ class OneWireTarget:
 
 def factory_onewire_device(spec, params, data, evaluate):
     return OneWireTarget(spec["sig"], spec["serial"], spec.get("overdrive", False))
+
+
+def onewire_presence_oracle(cap, params):
+    import spec_oracles
+
+    return spec_oracles.onewire_presence(cap, params)
+
+
+ORACLES["onewire_presence"] = onewire_presence_oracle
 # END factory hooks: onewire
 
 

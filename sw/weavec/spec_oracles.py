@@ -1402,3 +1402,20 @@ def irig_b(cap, params):
 
 
 ORACLES["irig_b"] = irig_b
+
+
+def onewire_presence(cap, params):
+    """Qualify a DS18B20 standard-speed reset and presence pulse at 60 MHz."""
+    signal = cap["DQ"]
+    lows = ((start, end) for start, end, level in _runs(signal) if not level and end < len(signal))
+    reset = next(((start, end) for start, end in lows if end - start >= 480 * 60), None)
+    assert reset is not None, "1-Wire: no complete reset pulse"
+    presence = next(lows, None)
+    assert presence is not None, "1-Wire: no presence pulse"
+    start, end = presence
+    assert 15 * 60 <= start - reset[1] <= 60 * 60, "1-Wire: presence start out of range"
+    assert 60 * 60 <= end - start <= 240 * 60, "1-Wire: presence width out of range"
+    return ["presence"]
+
+
+ORACLES["onewire_presence"] = onewire_presence

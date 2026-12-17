@@ -103,6 +103,8 @@ the received payload. The host reads those status words over SPI.
 | `i2s` | `right_sample_glitch` | `glitch` | Right sample becomes `0x20000000`, left stays at zero. | I²S pin oracle and bench receiver |
 | `swd` | `turnaround_stretch` | `stretch` | The DPIDR request-to-turnaround clock interval exceeds the configured timing. | SW-DP pin oracle |
 | `swd` | `read_parity_clock_restart` | `shorten` | Restart from phase zero lengthens the clock interval into the DPIDR read parity sample. | SW-DP pin oracle |
+| `onewire` | `invert_reset` | `flip` | The bus has no complete reset pulse in the reset and presence window. | DS18B20 pin oracle |
+| `onewire` | `command_drop` | `drop` | Presence completes, the target sees no command, and the controller reads eight `0xFF` bytes. | Sigrok, DS18B20 bench target and WEAVE RX |
 | `ws2812` | `high_pulse_stretch` | `stretch` | The first LED high pulse falls outside both symbol timing windows. | WS2812B pin oracle |
 | `ws2812` | `pixel_drop` | `drop` | The receiver latches no pixel in place of `0x000000`. | WS2812B pin oracle |
 

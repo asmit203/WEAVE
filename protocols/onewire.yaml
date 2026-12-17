@@ -25,6 +25,7 @@ lanes:
           act coder_reset
       next:
           wait !tx_empty
+      fault_fire:
           act sh_load_tx, bc_clear, tmr_restart
           ldi r0, 3
           clrf edge0
@@ -35,6 +36,7 @@ lanes:
           wait edge1 | pulse_done keep
           jnf edge1, absent
           wait pulse_done
+      fault_command:
           clrf bdone
           act pulse_start
           wait bdone
@@ -93,3 +95,28 @@ test:
       stack: "onewire_link,onewire_network"
       ann: "onewire_network"
       expect: ["Reset/presence: true", "ROM command: 0x33 'Read ROM'", "ROM: 0x33ab896745230128"]
+fault_profiles:
+  - name: invert_reset
+    type: flip
+    lane: tx
+    test:
+      device_expect: []
+      receive: {expect_list: []}
+      drain_cycles: 50000
+      decode: {oracle: onewire_presence, expect_list: [presence]}
+      sigrok: []
+    expect:
+      decode: {reject: "^1-Wire: no complete reset pulse"}
+  - name: command_drop
+    type: drop
+    lane: tx
+    fire_at: fault_command
+    test: {device_expect: [0x33]}
+    expect:
+      device_expect: []
+      receive: {expect_list: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]}
+      sigrok:
+        - pins: [DQ]
+          stack: "onewire_link,onewire_network"
+          ann: "onewire_network"
+          expect: ["Reset/presence: true"]
