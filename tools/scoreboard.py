@@ -31,6 +31,15 @@ CATALOGUE_IDS = {
     "irda_sir": "6", "sbus": "8", "profibus_dp": "9", "iolink": "10",
     "updi": "11", "debugwire": "12", "crsf": "13", "spi": "14",
     "spi_target": "15", "spi_flash_read": "16", "i2c": "33",
+    "iso7816_t0": "7", "microwire": "17", "i2s": "21", "i2s_target": "21",
+    "tdm": "22", "pdm": "23", "sgpio": "24", "psx": "26", "nes_snes": "27",
+    "jtag": "29", "swd": "30", "i2c_target": "33", "onewire": "36",
+    "onewire_overdrive": "36", "commodore_iec": "39", "ws2812": "42",
+    "dshot": "43", "rc_ppm": "44", "nec_ir": "45", "rc5": "46",
+    "sony_sirc": "47", "sent": "50", "j1850_vpw": "51", "dcf77": "53",
+    "kansas_city": "56", "can": "57", "usb_ls": "59", "tenbase_t": "61",
+    "mil1553": "62", "smpte_ltc": "65", "dali": "66", "arm_swo": "67",
+    "arm_swo_manchester": "67", "lcd_8080": "68",
 }
 
 # Existing YAMLs that predate metadata. These cover the default `make proto`
@@ -140,7 +149,13 @@ def xml_result(path):
 def sigrok_decoders(test):
     checks = test.get("sigrok") or []
     if any(check.get("uart_format") or check.get("iso7816_t0") for check in checks):
-        test = {"sigrok": [*checks, {"stack": "uart"}]}
+        checks = [*checks, {"stack": "uart"}]
+    # Factory rows run sigrok from decode.analyzer / decode.analyzers (bench.decode_check).
+    decode = test.get("decode") or {}
+    if isinstance(decode, dict):
+        checks = [*checks, *([decode["analyzer"]] if decode.get("analyzer") else []),
+                  *(decode.get("analyzers") or [])]
+    test = {"sigrok": checks}
     return {decoder.strip().split(":", 1)[0]
             for check in (test.get("sigrok") or [])
             if "stack" in check

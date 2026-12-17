@@ -135,3 +135,15 @@ def test_own_model_requires_wired_independent_oracle(tmp_path):
     report = scoreboard.markdown(scoreboard.scoreboard(tmp_path, results))
     assert "| Independent oracle |" in report
     assert "| Independent session |" in report
+
+
+def test_sigrok_decoders_include_factory_analyzers():
+    assert scoreboard.sigrok_decoders({"decode": {"analyzer": {"stack": "ir_rc5:polarity=active-high"}}}) == {"ir_rc5"}
+    assert scoreboard.sigrok_decoders({"decode": {"analyzers": [{"stack": "dali"}, {"stack": "dali"}]}}) == {"dali"}
+    assert scoreboard.sigrok_decoders({"decode": {"oracle": "factory_dcf77"}}) == set()
+    assert scoreboard.sigrok_decoders({"sigrok": [{"stack": "uart,arm_itm"}]}) == {"uart", "arm_itm"}
+
+
+def test_catalogue_aliases_name_existing_rows():
+    rows = scoreboard.catalogue(scoreboard.ROOT / "PROTOCOLS.md")
+    assert set(scoreboard.CATALOGUE_IDS.values()) <= set(rows)
