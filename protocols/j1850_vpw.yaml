@@ -88,3 +88,13 @@ test:
   send: {lane: tx, word: d}
   drain_cycles: "900 * quantum / sim_scale"
   decode: {oracle: factory_j1850_vpw, pin: VPW, check: j1850}
+  sigrok:
+    - pins: [VPW]
+      stack: "sae_j1850_vpw:data=0"
+      # The fields row emits the checksum at EOF. W16 checks its residue.
+      ann: "sae_j1850_vpw=bits:fields:warns"
+      time_scaled: true
+      resample: 60
+      match: "^(?:[14]x SOF|[0-9a-f]{2}|EOF|IFS)$"
+      forbid: "Unknown condition|Short data phase|PID missing"
+      expect: ["1x SOF", "68", "49", "6a", "01", "b8", "EOF"]

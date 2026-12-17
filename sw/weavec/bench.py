@@ -314,6 +314,11 @@ def run_sigrok(specs, cap, params, log=print, vectors=None):
             if spec.get("spdif_acquisition"):
                 log(sigrok.check(spec, spdif_acquisition_capture(cap, spec["pin"]), params, vectors))
                 continue
+            if spec.get("time_scaled"):
+                pins = spec.get("pins") or [spec["pin"]]
+                scaled_cap = {pin: TimeScaledCapture(cap[pin], params["sim_scale"]) for pin in pins}
+                log(sigrok.check(spec, scaled_cap, params, vectors))
+                continue
             msg = sigrok.check(spec, cap, params, vectors)
             log(msg)
         except AssertionError as e:
