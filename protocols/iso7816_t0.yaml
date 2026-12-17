@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: Apache-2.0
+# ISO/IEC 7816-3:2006 §§6.2.2, 7, 8.1 and 10.2, direct convention.
+# The fixture powers the card and supplies a pull-up and voltage translation.
+# The host drains the ATR and queues T=0 command bytes using the UART FIFO
+# encoder (8E2). The I/O thread owns turnaround, parity and repetition.
+name: iso7816_t0
+title: ISO 7816-3 T=0
+family: async
+roles: [interface device (terminal)]
+speeds: ["372 card clocks/ETU at 2.5, 3.75 and 5 MHz CLK"]
+oracle: ISO/IEC 7816-3 waveform model + sigrok uart
+faults: [card parity error, card signals error on terminal character]
+params:
+  period: 5952           # 372 card clocks of 16 core clocks each (3.75 MHz CLK)
+  data_bits: 8
+  parity: 1
+  stop_half_bits: 4
+checks:
+  - {expr: "(period == 4464) + (period == 5952) + (period == 8928)", msg: "CLK half-period must be 6, 8 or 12 core clocks"}
+  - {expr: "(data_bits == 8) * (parity == 1) * (stop_half_bits == 4)", msg: "the T=0 FIFO uses 8E2"}
+lanes:
+  io:
+    config:
+      div: "period * 128"             # one tick per half ETU
+      len: 32                        # sh_lo reads the unshifted TX FIFO word
+      emode0: 2
+      manual_rx_commit: 1
+    misc: [tmr_on, seq_pins]
+    mux: {edge0_in: lane_in0}
+    pins:
+      IO: {dir: out, pin: uio0, from: lane_out0, mode: open_drain}
+      IO_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          setp 1, 1, 1                ; router releases open drain on a high source level
+          act tmr_stop
+          wait sig0                   ; RST has been released
+          clrf edge0
+      seek:
+          jf edge0, rx
+          jnf tx_empty, tx
+          jmp seek
+      rx:
+          act tmr_restart
+          clrf tick
+          clrf edge0
+          li r0, 0
+          li r1, 0
+          li r3, 9
+          wait tick                   ; 0.5 ETU: confirm start
+          jf pin0, seek
+      rx_bit:
+          wait tick
+          wait tick                   ; 1.5 ... 9.5 ETU
+          mov r2, pins
+          andi r2, 1
+          xor r1, r2                  ; even parity over eight data bits + parity bit
+          shr r0, r0, 1
+          shl r2, r2, 8
+          or r0, r2
+          djnz r3, rx_bit
+          jnz r1, rx_error
+          andi r0, 255
+          mov rx_push, r0             ; only valid characters reach the host
+          wait tick                   ; 10 ETU
+          wait tick
+          wait tick
+          wait tick                   ; 11.5 ETU
+          clrf edge0                  ; discard data edges, preserve the next start
+          wait tick                   ; 12 ETU
+          jmp seek
+      rx_error:
+          wait tick
+          wait tick                   ; 10.5 ETU
+          setp 1, 1, 0                ; signal bad parity by pulling I/O low
+          wait tick
+          wait tick
+          wait tick
+          setp 1, 1, 1                ; release at 12 ETU (1.5 ETU pulse)
+          clrf edge0                  ; discard the edge from our own pulse
+      await_retry:
+          wait edge0                  ; the card still has the next turn
+          jmp rx
+      tx:
+          act sh_load_tx
+          nop
+          mov r0, sh_lo               ; retain original symbols across retries
+      tx_retry:
+          act tmr_restart
+          clrf tick
+          shr r2, r0, 1
+          li r3, 9
+          wait tick
+          setp 1, 1, 0                ; start on a half ETU tick
+      tx_bit:
+          mov r1, r2
+          andi r1, 1
+          wait tick
+          wait tick
+          jz r1, tx_zero
+          setp 1, 1, 1
+          jmp tx_next
+      tx_zero:
+          setp 1, 1, 0
+      tx_next:
+          shr r2, r2, 1
+          djnz r3, tx_bit
+          wait tick
+          wait tick                   ; 10 ETU: release for the guard interval
+          setp 1, 1, 1
+          wait tick
+          wait tick                   ; 11 ETU: the card may be signalling error
+          jnf pin0, tx_error
+          clrf edge0
+          wait tick
+          wait tick                   ; 12 ETU: earliest next character
+          jmp seek
+      tx_error:
+          wait tick
+          wait tick
+          wait tick
+          wait tick                   ; already 2 ETU after detecting the error
+          jmp tx_retry
+  clock:
+    config: {div: "period / 744 * 256", clocked_shift: 1, bcn: 63, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all]
+    mux: {lane_out3: tick}
+    pins:
+      CLK: {dir: out, pin: uo0, from: lane_out3}
+    program: |2
+          act tmr_restart, bc_clear
+      running:
+          act bc_clear                ; keep the clock running across counter wrap
+          jmp running
+  reset:
+    config: {div: "450 * (period / 372) * 256", manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      RST: {dir: out, pin: uo1, from: lane_out0}
+    program: |2
+          setp 1, 1, 0
+          act tmr_restart
+          clrf tick
+          wait tick                   ; hold reset low for at least 400 card clocks
+          setp 1, 1, 1
+          sig 0
+          halt
+test:
+  frames:
+    kind: iso7816_t0
+    header: [0x00, 0x84, 0x00, 0x00, 0x08]
+  device: {model: iso7816_t0, atr: [0x3B, 0x00], status: [0x6D, 0x00]}
+  send: {lane: io, codec: uart}
+  receive: {lane: io, word: "w & 255", expect_list: [0x3B, 0x00, 0x6D, 0x00]}
+  decode:
+    oracle: iso7816_t0
+    expect_list: [[0x3B, 1, 0], [0x00, 1, 0],
+                  [0x00, 1, 1], [0x00, 1, 0], [0x84, 1, 0], [0x00, 1, 0], [0x00, 1, 0], [0x08, 1, 0],
+                  [0x6D, 0, 1], [0x6D, 1, 0], [0x00, 1, 0]]
+  sigrok:
+    - {pins: [IO], iso7816_t0: true, expect: ["3B", "00", "00", "00", "84", "00", "00", "08", "6D", "00"]}
+  timeout_cycles: "200 * period"
+  drain_cycles: "5 * period"

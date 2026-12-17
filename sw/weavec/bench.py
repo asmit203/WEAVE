@@ -235,6 +235,14 @@ def irda_oracle(cap, params, pin, pulse_min_us=1.41, pulse_max_frac=0.25):
 ORACLES = {"uart": uart_oracle, "spi": spi_oracle, "i2c": i2c_oracle, "irda": irda_oracle}
 
 
+def iso7816_t0_oracle(cap, params):
+    return [[ch.byte, int(ch.parity_ok), int(ch.error)]
+            for ch in frames.iso7816_t0_capture(cap, params["period"])]
+
+
+ORACLES["iso7816_t0"] = iso7816_t0_oracle
+
+
 def run_oracle(dec, cap, params, vectors=None):
     """Decode per a protocol's test.decode section; returns (got, expected-or-None).
     With test vectors (test_vectors()), a decoder with check= is compared with
@@ -281,6 +289,24 @@ def run_sigrok(specs, cap, params, log=print, vectors=None):
     errs = []
     for spec in specs or []:
         try:
+            if spec.get("iso7816_t0"):
+                # Feed clean character windows to the UART decoder. The ISO
+                # oracle checks parity faults and guard pulses on the full bus.
+                p = params["period"]
+                io = cap["IO"]
+                windows = [1] * p
+                for ch in frames.iso7816_t0_capture(cap, p):
+                    if ch.parity_ok:
+                        windows.extend(io[ch.start:ch.start + 41 * p // 4])
+                        windows.extend([1] * (7 * p // 4))
+                msg = sigrok.check({
+                    "pins": ["IO"],
+                    "stack": "uart:rx=0:baudrate={baud}:parity=even",
+                    "ann": "uart=rx-data:rx-parity-err:rx-warnings",
+                    "expect": spec["expect"],
+                }, {"IO": windows}, params)
+                log(msg)
+                continue
             if spec.get("uart_format"):
                 spec = sigrok_uart_format(spec, params, vectors.line)
             msg = sigrok.check(spec, cap, params, vectors)
@@ -585,9 +611,85 @@ class AsyncTarget:
         self.tx_at = at
 
 
+class Iso7816Card:
+    """Cold-reset ATR, one rejected command character, and a damaged status byte."""
+
+    def __init__(self, period, atr, status):
+        self.p = period
+        self.atr, self.status = atr, status
+        self.clock = 0
+        self.got = []
+        self.previous = 1
+        self.reset = False
+        self.schedule = deque()
+        self.start = None
+        self.bad_status = None
+        self.reject = True
+
+    def initial(self):
+        return {"IO": 1}
+
+    def _send(self, at, byte, corrupt=False):
+        bits = [int(bit) for bit in f"{byte:08b}"[::-1]]
+        self.schedule.append((at, [0, *bits, (sum(bits) % 2) ^ corrupt, 1, 1]))
+
+    def step(self, out):
+        self.clock += 1
+        now, p = self.clock, self.p
+        assert now <= 200 * p, f"T=0 card: exchange timed out after receiving {self.got}"
+        if not self.reset and out["RST"]:
+            self.reset = True
+            # A first start at 744 card clocks is within the cold-reset window.
+            for i, byte in enumerate(self.atr):
+                self._send(now + (2 + 12 * i) * p, byte)
+        if self.schedule and now >= self.schedule[0][0] + 12 * p:
+            self.schedule.popleft()
+        if self.bad_status is not None and now == self.bad_status + 11 * p:
+            assert out["IO"] == 0, "T=0 card did not see terminal's parity-error signal"
+            retry = self.bad_status + 14 * p
+            for i, byte in enumerate(self.status):
+                self._send(retry + 12 * i * p, byte)
+        if self.schedule:
+            at, bits = self.schedule[0]
+            level = bits[(now - at) // p] if now >= at else 1
+        else:
+            level = self._receive(out["IO"])
+        self.previous = out["IO"]
+        return {"IO": out["IO"] & level}
+
+    def _receive(self, line):
+        if not self.reset or len(self.got) == 5:
+            return 1
+        now, p = self.clock, self.p
+        if self.start is None and self.previous and not line:
+            self.start, self.bits = now, []
+        if self.start is None:
+            return 1
+        age = now - self.start
+        if age == (2 * len(self.bits) + 1) * p // 2 and len(self.bits) < 10:
+            self.bits.append(line)
+        if age == 10 * p + p // 2:
+            assert self.bits[0] == 0 and sum(self.bits[1:]) % 2 == 0, "T=0 card: invalid command character"
+            byte = sum(bit << k for k, bit in enumerate(self.bits[1:9]))
+            if not self.reject:
+                self.got.append(byte)
+                self.start = None
+                if len(self.got) == 5:
+                    self.bad_status = now + 6 * p - p // 2
+                    self._send(self.bad_status, self.status[0], corrupt=True)
+                return 1
+        if self.reject and age == 12 * p:
+            self.reject = False
+            self.start = None
+            return 1
+        return int(not (self.reject and 21 * p // 2 <= age < 12 * p))
+
+
 def make_device(spec, params, data, evaluate):
     """Device from a protocol's test.device section; evaluate = weavec.evaluate."""
     m = spec["model"]
+    if m == "iso7816_t0":
+        return Iso7816Card(params["period"], spec["atr"], spec["status"])
     if m == "async_target":
         period = params["div"] / 256 if "div" in params else params["period"]
         return AsyncTarget(spec["sig"], frames.TARGETS[spec["target"]](spec), period,

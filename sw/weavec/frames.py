@@ -650,6 +650,73 @@ DECODERS = {"midi": decode_midi, "sbus": decode_sbus, "crsf": decode_crsf, "dmx"
             "iolink": decode_iolink, "updi": decode_updi, "dwire": decode_dwire}
 
 
+def build_iso7816_t0(spec, params):
+    header = list(spec["header"])
+    assert len(header) == 5, "T=0 command header must have five bytes"
+    # Allow cold reset and the two-byte ATR to finish before issuing the command.
+    return {"tx": [Idle(20), *header], "line": header, "messages": header, "device": header}
+
+
+class T0Character(NamedTuple):
+    start: int
+    byte: int
+    parity_ok: bool
+    error: bool
+
+
+def iso7816_t0_capture(cap, period):
+    """ISO/IEC 7816-3:2006 §§6.2.2, 7.2-7.3, 8.1, 10.2, default direct convention."""
+    clk, rst, io = (cap[name] for name in ("CLK", "RST", "IO"))
+    edges = [i for i in range(1, len(clk)) if clk[i] != clk[i - 1]]
+    card_clock = period // 372
+    assert len(edges) > 800 and all(2 * (b - a) == card_clock for a, b in zip(edges, edges[1:])), \
+        "T=0: card CLK did not run continuously at a 50% duty cycle"
+    release = rst.index(1)
+    assert release - edges[0] >= 400 * card_clock and all(rst[release:]), "T=0: invalid cold reset"
+    chars = []
+    i = release + 1
+    while i < len(io):
+        if io[i] or not io[i - 1]:
+            i += 1
+            continue
+        assert i + 13 * period <= len(io), "T=0: truncated character capture"
+        if chars:
+            previous = chars[-1]
+            minimum = 13 if previous.error else 12
+            assert i - previous.start >= minimum * period, "T=0: insufficient guard or retry delay"
+        else:
+            assert 400 * card_clock <= i - release <= 40_000 * card_clock, "T=0: ATR outside reset window"
+        moments = [io[i + (2 * j + 1) * period // 2] for j in range(10)]
+        assert moments[0] == 0, "T=0: short start bit"
+        for edge in range(i + 1, i + 51 * period // 5):
+            if io[edge] != io[edge - 1]:
+                skew = (edge - i) % period
+                assert 5 * min(skew, period - skew) <= period, "T=0: off-grid character transition"
+        byte = sum(bit << j for j, bit in enumerate(moments[1:9]))
+        parity_ok = sum(moments[1:]) % 2 == 0
+        error = io[i + 11 * period] == 0
+        guard = i + 51 * period // 5 + 1
+        if error:
+            start = io.index(0, guard, i + 11 * period + 1)
+            end = io.index(1, start, i + 13 * period)
+            assert 103 * period <= 10 * (start - i) <= 107 * period, "T=0: misplaced error signal"
+            assert period <= end - start <= 2 * period, "T=0: invalid error signal width"
+            assert all(io[end:i + 13 * period]), "T=0: extra pulse in error guard time"
+        else:
+            assert all(io[guard:i + 12 * period]), "T=0: line low in a clean guard interval"
+        assert parity_ok or error, "T=0: receiver missed a parity error"
+        if chars and chars[-1].error:
+            assert byte == chars[-1].byte, "T=0: sender did not repeat the rejected character"
+        chars.append(T0Character(i, byte, parity_ok, error))
+        i += (13 if error else 12) * period
+    assert len(chars) >= 2 and chars[0].byte == 0x3B and chars[1].byte == 0, "T=0: invalid direct, minimal ATR"
+    assert not chars[-1].error, "T=0: missing repeat at end of capture"
+    return chars
+
+
+BUILDERS["iso7816_t0"] = build_iso7816_t0
+
+
 def build(spec, params):
     """{tx, line, messages, device} for a test.frames section; device = what a
     bench target must receive (None: no device)."""

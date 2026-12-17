@@ -192,4 +192,18 @@ lockstep (3/3) and the family RTL runs. They still need a re-harden and gate-lev
 
 - **IrDA SIR RX.** Decoding 3/16 pulses back into bits needs a pulse-to-bit timer the
   kit does not have. Only TX is covered.
-- **ISO 7816-3 T=0** (row 7). Not started: error signal, retransmit, card clock.
+- **ISO 7816-3 T=0** (row 7). `iso7816_t0.yaml` implements the interface-device
+  character link at 372 card clocks per ETU. The recipe checks 12, 16 and 24 core
+  clocks per card clock (5, 3.75 and 2.5 MHz at a nominal 60 MHz). A timer and
+  clocked-shift output generate CLK, and a separate thread holds RST low for at
+  least 400 card clocks. The host parses the direct-convention ATR and schedules
+  the command and procedure bytes. The fixture supplies VCC, voltage translation
+  and the I/O pull-up.
+  The I/O thread checks parity locally so it can pull the line low at 10.5 ETU
+  and release it 1.5 ETU later. On TX it samples I/O at 11 ETU and repeats the
+  cached FIFO word if the card signalled an error. The bench exercises both paths
+  through a two-byte ATR, five-byte command header and status reply. Its oracle
+  checks the full bus against the timing rules, and sigrok checks the characters
+  with valid parity. The recipe uses the default direct convention and guard
+  time. Card activation power control, inverse convention, PPS and ETU changes
+  are outside this profile. [ISO/IEC 7816-3:2006 §§6–8 and 10](https://www.freecalypso.org/pub/GSM/ISO7816/ISO_7816-3_2006.pdf#page=15)
