@@ -2347,6 +2347,24 @@ def factory_tenbase_t_oracle(cap, params, **opts):
 
 
 ORACLES["factory_tenbase_t"] = factory_tenbase_t_oracle
+
+
+def tenbase_t_fault_oracle(cap, params):
+    """Recover Manchester half cells at their centers despite edge jitter."""
+    half = params["half"]
+    plus, minus = cap["TXP"], cap["TXM"]
+    preamble_start = next((i for i in range(half, len(plus)) if plus[i-1] and not plus[i]), None)
+    assert preamble_start is not None, "Ethernet preamble missing"
+    # Keep differential polarity, preamble, Manchester and FCS checks in
+    # the existing decoder. Reconstruct each cell from its center sample.
+    pos, neg = plus[:preamble_start], minus[:preamble_start]
+    for i in range(preamble_start + half // 2, len(plus), half):
+        pos += [plus[i]] * half
+        neg += [minus[i]] * half
+    return [frames.ethernet_manchester_frame(pos, neg, half, 72).hex()]
+
+
+ORACLES["tenbase_t_fault"] = tenbase_t_fault_oracle
 # END factory hooks: tenbase_t
 
 

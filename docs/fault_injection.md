@@ -89,3 +89,8 @@ belongs to the fixture.
 The RX sequencer computes parity and checks the stop bit. It pushes `0x100` for
 bad parity or `0x200` for a bad stop bit into its FIFO, and the control returns
 the received payload. The host reads those status words over SPI.
+
+| Protocol | Profile | Type | Expected reaction | Detected by |
+| --- | --- | --- | --- | --- |
+| 10BASE-T | `mac_bit_glitch` | `glitch` | Rejects a Manchester-valid frame after an FCS mismatch | Ethernet pin decoder |
+| 10BASE-T | `manchester_half_stretch` | `stretch` | Rejects a bit cell with no mid-bit transition | Ethernet pin decoder |
