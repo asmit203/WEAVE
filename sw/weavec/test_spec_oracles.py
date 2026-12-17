@@ -2,7 +2,7 @@
 import pytest
 
 from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
-from spec_oracles import irda_sir
+from spec_oracles import irda_sir, pdm
 
 
 def _iso_capture(*attempts):
@@ -86,3 +86,14 @@ def test_irda_sir_fig13_pulse_encoding():
     line[520 + 9 * 520:520 + 9 * 520 + 98] = [1] * 98
     with pytest.raises(AssertionError, match="data grid"):
         irda_sir({"IR_TX": line}, {"period": 520})
+
+
+def test_pdm_rising_channel_from_figure_7_15():
+    # D1 alternates 1 then 0. The intervening opposite-edge channel is 0.
+    clock = [0, 0, 1, 1, 0, 0, 1, 1, 0]
+    mic1 = [1, 1, 1, 1, 0, 0, 0, 0, 0]
+    mic2 = [0] * len(clock)
+    assert pdm({"CLK": clock, "DOUT": mic1, "DIN": mic2}, {"bits": 2}) == [[2, 0]]
+    mic1[2] = 0
+    with pytest.raises(AssertionError, match="sampling edge"):
+        pdm({"CLK": clock, "DOUT": mic1, "DIN": mic2}, {"bits": 2})

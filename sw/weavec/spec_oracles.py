@@ -233,3 +233,29 @@ def irda_sir(cap, params):
         )
         values[-1] &= ~(1 << (index - 1))
     return values
+
+
+def pdm(cap, params):
+    """TI PCMD3140 §7.3.5, Figure 7-15 and §6.9 PDM switching characteristics.
+
+    Read the rising-edge channel of both digital paths. Packing each block
+    MSB-first is the test interface's convention for streaming PDM bits.
+    """
+    clock, out, incoming = cap["CLK"], cap["DOUT"], cap["DIN"]
+    width = params["bits"]
+    tx, rx = 0, 0
+    words = []
+    count = 0
+    for start, _, level in _runs(clock):
+        if start == 0 or not level:
+            continue
+        assert out[start - 1] == out[start], "PDM data out changes at the sampling edge"
+        assert incoming[start - 1] == incoming[start], "PDM data in changes at the sampling edge"
+        tx = (tx << 1) | out[start]
+        rx = (rx << 1) | incoming[start]
+        count += 1
+        if count == width:
+            words.append([tx, rx])
+            tx, rx, count = 0, 0, 0
+    assert count == 0, "incomplete PDM block"
+    return words
