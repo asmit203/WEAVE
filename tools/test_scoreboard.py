@@ -120,6 +120,41 @@ def test_baseline_check_and_update(tmp_path, monkeypatch):
     assert "**1 / 60 counted protocols**" in report.read_text(encoding="utf-8")
 
 
+def test_shard_collects_evidence_with_selected_simulator(tmp_path, monkeypatch):
+    fixture(tmp_path)
+    monkeypatch.setattr(scoreboard, "ROOT", tmp_path)
+    protocol(tmp_path, "modbus_rtu")
+    protocol(tmp_path, "midi")
+    results = tmp_path / "test"
+    calls = []
+
+    def make(argv, *, cwd, env, stdout, stderr):
+        assert cwd == results
+        assert env["SIGROK_REQUIRED"] == "1"
+        assert "SIM=verilator" in argv
+        assert "SIM_BUILD=sim_build/verilator" in argv
+        assert "EXTRA_ARGS=--timing -Wno-fatal" in argv
+        calls.append(argv)
+        if "P=modbus_rtu" in argv:
+            print("modbus_rtu: L1 (model) PASS", file=stdout)
+            junit(results, "proto", commit="")
+        elif "P=midi" in argv:
+            print("FAIL midi L1", file=stdout)
+        else:
+            assert "PROTO=midi" in argv
+            junit(results, "proto", commit="")
+
+    monkeypatch.setattr(scoreboard.subprocess, "run", make)
+    args = ["--run", "--evidence-only", "--simulator", "verilator", "--commit", "abc123"]
+    assert scoreboard.main([*args, "--only", "modbus_rtu,midi"]) == 1
+    assert len(calls) == 3
+    assert scoreboard.xml_result(results / "results_midi.xml") == scoreboard.result("PASS", "abc123")
+    l1 = scoreboard.evidence_path(results, "midi", "l1.json")
+    assert scoreboard.recorded_result(l1)["status"] == "FAIL"
+    assert scoreboard.main([*args, "--only", "modbus_rtu"]) == 0
+    assert not list((tmp_path / "docs").iterdir())
+
+
 def test_own_model_requires_wired_independent_oracle(tmp_path):
     fixture(tmp_path)
     results = tmp_path / "test"
