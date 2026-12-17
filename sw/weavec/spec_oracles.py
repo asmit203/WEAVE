@@ -685,3 +685,45 @@ def tenbase_t(cap, params):
 
 
 ORACLES["tenbase_t"] = tenbase_t
+
+
+def _clock_bursts(clock, half):
+    """Group rising edges by idle-high intervals longer than a bit cell."""
+    burst = []
+    for start, end, level in _runs(clock):
+        if start and level:
+            burst.append(start)
+            if end - start > 2 * half:
+                yield burst
+                burst = []
+    assert not burst, "clock burst lacks a terminating idle interval"
+
+
+def biss_c(cap, params):
+    """BiSS C rev D2 pp. 6–9, Figures 7–9 and 15, AN3 rev E3 pp. 1–2.
+
+    A single sensor data channel carries position, active-low error and
+    warning, and the inverted CRC-6. Return the raw payload and CRC verdict.
+    """
+    half, width = params["half"], params["bits"]
+    serial = cap["SLO"]
+    result = []
+    for edges in _clock_bursts(cap["MA"], half):
+        samples = [serial[edge + half - 1] for edge in edges]
+        assert samples, "missing BiSS header"
+        ack = samples.index(0) if 0 in samples else len(samples)
+        assert 0 < ack < len(samples), "missing BiSS latch or ACK"
+        start = next((i for i in range(ack + 1, len(samples)) if samples[i]), len(samples))
+        payload = samples[start + 2:start + 2 + width - 3]
+        assert len(payload) >= 8, "incomplete BiSS sensor channel"
+        remainder = 0
+        for bit in payload[:-6]:
+            feedback = (remainder >> 5) ^ bit
+            remainder = ((remainder << 1) & 63) ^ (3 if feedback else 0)
+        crc = int("".join(map(str, payload[-6:])), 2)
+        data = int("".join(map(str, payload[:-6])), 2)
+        result.append([data >> 2, (data >> 1) & 1, data & 1, int(crc == (remainder ^ 63))])
+    return result
+
+
+ORACLES["biss_c"] = biss_c

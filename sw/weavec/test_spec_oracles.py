@@ -290,3 +290,20 @@ def test_10base_t_manchester_and_ethernet_fcs():
     assert tenbase_t(capture(_ethernet_fcs(frame)), {"half": 3}) == [frame.hex()]
     with pytest.raises(AssertionError, match="FCS mismatch"):
         tenbase_t(capture(bytes(4)), {"half": 3})
+
+
+def test_biss_c_zero_channel_and_inverted_crc():
+    from spec_oracles import biss_c
+
+    # With the AN3 zero preset, an all-zero data channel has an all-one
+    # wire CRC after inversion. Figure 7 begins LAT, ACK, STR, CDS.
+    symbols = [1, 0, 1, 0] + [0] * 6 + [1] * 6
+    clock, serial = [1] * 8, [1] * 8
+    for bit in symbols:
+        clock.extend([0] * 3 + [1] * 3)
+        serial.extend([bit] * 6)
+    clock.extend([1] * 12)
+    serial.extend([0] * 6 + [1] * 6)
+    assert biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 15}) == [[0, 0, 0, 1]]
+    serial[-13] = 0
+    assert biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 15}) == [[0, 0, 0, 0]]
