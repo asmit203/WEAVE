@@ -1,0 +1,59 @@
+# One active-high envelope frame per FIFO word. The low bits are command,
+# device and (20-bit format only) extension, in wire order. Bits 26:20
+# give the count of dark units needed to start the next word at 45 ms.
+name: sony_sirc
+title: Sony SIRC infrared
+extends: _templates/pulse_time
+family: pulse_time
+roles: [envelope transmitter]
+speeds: ["600 us unit, 12, 15 and 20 bits"]
+oracle: "SIRC timing and field model (Realtek Ameba IR Sony Data, figures 2-3)"
+faults: []
+params:
+  bits: 12
+  sim_scale: 60
+checks:
+  - {expr: "(sim_scale == 1) | (sim_scale == 60)", msg: "select physical or 60x simulation speed"}
+  - {expr: "(bits == 12) | (bits == 15) | (bits == 20)", msg: "SIRC frame width must be 12, 15 or 20 bits"}
+slots: [2, 4, 4, 4, 2, 4, 4, 6]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "36000 * 256 / sim_scale", bcn: bits, len: 32, manual_rx_commit: 1}
+    program: |2
+          act coder_reset
+      next:
+          wait !tx_empty
+          act sh_load_tx, bc_clear
+          nop
+          nop
+          mov r2, sh_hi
+          shr r2, r2, 4
+          ldi r0, 2
+          mov pool_in, r0
+          act tmr_restart
+          wait pulse_done
+          clrf bdone
+          act pulse_start
+          wait bdone
+          act pulse_stop
+          clrf pulse_done
+          nop
+          wait pulse_done
+          clrf tick
+          nop
+      gap:
+          wait tick
+          djnz r2, gap
+          jmp next
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1}
+    # Zero, one and leader.
+    seg: [257, 513, 0, 0, 258, 513, 0, 0, 260, 513, 0, 0, 0, 0, 0, 0]
+test:
+  frames: {kind: sony_sirc, code: 0xABCDE}
+  send: {lane: tx, word: d}
+  drain_cycles: "225 * 36000 / sim_scale"
+  decode: {oracle: factory_sony_sirc, pin: IR_TX}

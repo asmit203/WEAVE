@@ -1229,3 +1229,14 @@ def ethernet_manchester_frame(positive, negative, half, octets):
     assert all(positive[stop:]), "Ethernet encoder did not end on positive polarity"
     assert data[:8] == b"\x55" * 7 + b"\xD5", "Ethernet preamble/SFD mismatch"
     return ethernet_mac_body(data[8:])
+
+
+def build_sony_sirc(spec, params):
+    bits = params["bits"]
+    code = spec["code"] & ((1 << bits) - 1)
+    gap_units = 75 - (5 + 2 * bits + code.bit_count())
+    return {"tx": [code | (gap_units << 20)] * 3, "line": [code] * 3,
+            "messages": [], "device": None}
+
+
+BUILDERS["sony_sirc"] = build_sony_sirc

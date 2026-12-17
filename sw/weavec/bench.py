@@ -2251,3 +2251,37 @@ def factory_rc5_oracle(cap, params, analyzer):
 
 ORACLES["factory_rc5"] = factory_rc5_oracle
 # END factory hooks: rc5
+
+
+# BEGIN factory hooks: sony_sirc
+def factory_sony_sirc_oracle(cap, params, pin):
+    """Check active-high marks and fields (Ameba IR Sony Data, figures 2–3)."""
+    waveform = list(pulse_runs(cap[pin]))
+    assert waveform and waveform[0][0] == waveform[-1][0] == 0, "SIRC must idle dark"
+    marks = waveform[1::2]
+    frame_marks = 1 + params["bits"]
+    assert len(marks) == 3 * frame_marks, "wrong SIRC frame width or repeat count"
+    unit = 36000 // params["sim_scale"]
+    spans = waveform[2::2]
+    result = []
+    for start in range(0, len(marks), frame_marks):
+        _, header = marks[start]
+        assert abs(header - 4 * unit) <= 24, f"wrong SIRC header mark {header} clocks"
+        data_marks = marks[start + 1:start + frame_marks]
+        data_spaces = spans[start:start + frame_marks - 1]
+        assert all(abs(width - unit) <= 24 for _, width in data_spaces), "wrong SIRC space"
+        payload = 0
+        for index, (_, width) in enumerate(data_marks):
+            bit = int(width > 3 * unit / 2)
+            assert abs(width - (1 + bit) * unit) <= 24, f"wrong SIRC data mark {width} clocks"
+            payload |= bit << index
+        if start + frame_marks < len(marks):
+            interval = sum(mark + space for (_, mark), (_, space) in
+                           zip(marks[start:start + frame_marks], spans[start:start + frame_marks]))
+            assert abs(interval - 75 * unit) <= unit / 8, f"wrong SIRC repeat interval {interval} clocks"
+        result.append(payload)
+    return result
+
+
+ORACLES["factory_sony_sirc"] = factory_sony_sirc_oracle
+# END factory hooks: sony_sirc

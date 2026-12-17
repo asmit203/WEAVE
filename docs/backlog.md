@@ -438,3 +438,9 @@ wire values, peer transactions and host RX values for profiles that receive.
 - **RC-5.** The host sets the toggle bit and paces FIFO words. Use `sim_scale=1`
   for the physical divider. The 36 kHz carrier fixture, repeat cadence and RX
   remain open.
+- **Sony SIRC.** The FIFO packs the payload and dark interval. Three-frame
+  repeats exercise 12, 15 and 20 bits. Use `sim_scale=1` for the physical divider.
+  IR carrier generation and RX remain open. The installed sigrok package lacks
+  `ir_sirc`.
+  [Ameba Sony Data timing](https://ameba-doc-arduino-sdk.readthedocs-hosted.com/en/latest/ameba_d/aw-cu488/Example_Guides/IR/IR%20-%20Transmit%20IR%20Sony%20Data.html)
+  [Linux Sony width definitions](https://linux.googlesource.com/linux/kernel/git/tip/tip/%2B/refs/heads/perf/urgent/drivers/media/rc/img-ir/img-ir-sony.c)
