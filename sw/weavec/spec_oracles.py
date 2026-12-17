@@ -968,3 +968,47 @@ def sony_sirc(cap, params):
 
 
 ORACLES["sony_sirc"] = sony_sirc
+
+
+def kansas_city(cap, params):
+    """BYTE, February 1976, pp. 72–73, Audio Cassette Symposium.
+
+    https://isaac.lsu.edu/byte/issues/197602_Byte_Magazine_Vol_00-06_Color_Graphics.pdf#page=74
+    CUTS 1200 baud uses the same 1200/2400 Hz tones with one quarter the
+    cycles per bit. See Acorn BBC Microcomputer service manual, Cassette interface.
+    https://www.retroisle.com/others/acornbbc/OriginalDocs/BBC%20Model%20A%20and%20B%20Service%20manual.pdf#page=29
+    Return the bytes in an 8N2 burst, excluding mark leader and trailer.
+    """
+    runs = list(_runs(cap["FSK"]))
+    mark_half = 60_000_000 / (4800 * params["sim_scale"])
+    mark_cycles = 2400 // params["rate"]
+    # Idle may share the last carrier level. Interior runs must be whole half-periods.
+    tones = []
+    for a, b, _ in runs[1:-1]:
+        duration = b - a
+        multiple = round(duration / mark_half)
+        assert multiple in (1, 2) and abs(duration - multiple * mark_half) <= 2, (
+            f"cassette carrier half-period {duration} clocks"
+        )
+        tones.append(multiple)
+    result = []
+    pos = 0
+    while pos < len(tones):
+        if tones[pos] == 1:
+            pos += 1
+            continue
+        bits = []
+        for _ in range(11):
+            assert pos < len(tones), "truncated cassette character"
+            tone = tones[pos]
+            n = 2 * mark_cycles // tone
+            assert tones[pos:pos + n] == [tone] * n, "cassette bit has incorrect cycle count"
+            bits.append(int(tone == 1))
+            pos += n
+        assert bits[0] == 0 and bits[-2:] == [1, 1], "cassette character lacks start or stop bits"
+        result.append(sum(bit << i for i, bit in enumerate(bits[1:9])))
+    assert result, "missing cassette data character"
+    return result
+
+
+ORACLES["kansas_city"] = kansas_city

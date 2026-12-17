@@ -397,3 +397,20 @@ def test_sony_sirc_word_and_space():
     signal[2420:2420] = [0] * 400
     with pytest.raises(AssertionError, match="SIRC space"):
         sony_sirc({"IR_TX": signal}, params)
+
+
+@pytest.mark.parametrize('rate', [300, 1200])
+def test_kansas_city_cycles_and_stop(rate):
+    from spec_oracles import kansas_city
+
+    def capture(stop):
+        signal = [0] * 1234
+        for bit in [1, 1, 0] + [0xA6 >> i & 1 for i in range(8)] + stop + [1, 1]:
+            half = 500 if bit else 1000
+            signal.extend(([1] * half + [0] * half) * ((2400 if bit else 1200) // rate))
+        return {"FSK": signal + [0] * 1200}
+
+    params = {"rate": rate, "sim_scale": 25}
+    assert kansas_city(capture([1, 1]), params) == [0xA6]
+    with pytest.raises(AssertionError, match="stop bits"):
+        kansas_city(capture([0, 1]), params)
