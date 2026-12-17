@@ -288,3 +288,30 @@ def sgpio(cap, params):
             stream.clear()
     assert not stream, f"SGPIO capture ends with {len(stream)} bits before SLoad"
     return words
+
+
+def psx(cap, params):
+    """PSX-SPX §§14.1–14.2, and Controllers – Communication Sequence.
+
+    Read the console's CMD bytes on rising CLK while ATT is low.
+    """
+    clk, att, cmd = cap["CLK"], cap["ATT"], cap["CMD"]
+    values = []
+    for select, release, deselected in _runs(att):
+        if deselected:
+            continue
+        assert clk[select] and clk[release - 1], "PSX clock is not idle-high at ATT boundary"
+        octets = []
+        bits = []
+        for i in range(select + 1, release):
+            if not clk[i - 1] and clk[i]:
+                assert cmd[i - 1] == cmd[i], "PSX command changes on the sampling edge"
+                bits.append(cmd[i])
+                if len(bits) == 8:
+                    octets.append(sum(bit << j for j, bit in enumerate(bits)))
+                    bits.clear()
+        assert not bits, "PSX ATT ended inside an octet"
+        if octets:
+            assert octets[0] == 0x01, "PSX controller transaction did not start with address 01h"
+            values.extend(octets)
+    return values

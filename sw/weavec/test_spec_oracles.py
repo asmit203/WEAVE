@@ -2,7 +2,7 @@
 import pytest
 
 from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
-from spec_oracles import irda_sir, pdm, sgpio
+from spec_oracles import irda_sir, pdm, psx, sgpio
 
 
 def _iso_capture(*attempts):
@@ -109,3 +109,15 @@ def test_sgpio_figure6_last_clock_marker():
     cap["SLOAD"][-1] = 0
     with pytest.raises(AssertionError, match="before SLoad"):
         sgpio(cap, {"slots": 4})
+
+
+def test_psx_spx_address_byte_and_read_command():
+    # PSX-SPX shows 01h on CMD LSB first, followed by read command 42h.
+    bits = [int(bit) for bit in "1000000001000010"]
+    clk = [1, 1] + [level for _ in bits for level in (0, 0, 1, 1)] + [1]
+    cmd = [1, 1] + [bit for bit in bits for _ in range(4)] + [1]
+    att = [1] + [0] * (len(clk) - 2) + [1]
+    assert psx({"CLK": clk, "ATT": att, "CMD": cmd}, {}) == [1, 0x42]
+    cmd[4] = 0
+    with pytest.raises(AssertionError, match="sampling edge"):
+        psx({"CLK": clk, "ATT": att, "CMD": cmd}, {})
