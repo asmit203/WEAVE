@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import pytest
 
-from spec_oracles import _hdlc_fcs, hdlc, iso7816_t0
+from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
 
 
 def _iso_capture(*attempts):
@@ -53,3 +53,25 @@ def test_hdlc_flag_stuffing_abort_and_nrzi():
         cap["NRZ"].extend([bit] * 16)
         cap["NRZI"].extend([level] * 16)
     assert hdlc(cap, {"period": 16}) == [b"\xff\xff"]
+
+
+def test_arinc429_label_parity_and_null_gap():
+    # Attachment 6 Table 6-18 label 260 has bits 1–8 of 10110000.
+    # Use SDI 1 and zero data so there are four ones before parity.
+    word = "10110000" + "10" + "0" * 21 + "1"
+
+    def capture(bits, gap):
+        hi, lo = [0] * 16, [0] * 16
+        for _ in range(2):
+            for bit in map(int, bits):
+                hi.extend([bit] * 8 + [0] * 8)
+                lo.extend([1 - bit] * 8 + [0] * 8)
+            hi.extend([0] * gap)
+            lo.extend([0] * gap)
+        return {"HI": hi, "LO": lo}
+
+    assert arinc429(capture(word, 64), {"period": 16}) == [0x100 | 0o260] * 2
+    with pytest.raises(AssertionError, match="odd|even parity"):
+        arinc429(capture(word[:-1] + "0", 64), {"period": 16})
+    with pytest.raises(AssertionError, match="interword gap"):
+        arinc429(capture(word, 48), {"period": 16})

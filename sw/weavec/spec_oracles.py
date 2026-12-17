@@ -164,3 +164,44 @@ def hdlc(cap, params):
     encoded = list(_hdlc_frames(_hdlc_bits(cap["NRZI"], period, nrzi=True)))
     assert bodies == encoded, f"NRZ frames {bodies!r} differ from NRZI frames {encoded!r}"
     return bodies
+
+
+def arinc429(cap, params):
+    """ARINC 429 Part 1 §§2.1.2–2.1.3, 2.3.4, 2.4.3–2.4.5, Attachments 6, 8.
+
+    HI and LO are driver controls. Decode 32-bit bipolar RZ words to a
+    numeric label in bits 0–7 and the remaining data in bits 8–30.
+    """
+    period = params["period"]
+    active = []
+    levels = zip(cap["HI"], cap["LO"], strict=True)
+    for start, end, (hi, lo) in _runs(levels):
+        assert not (hi and lo), f"simultaneous HI and LO at sample {start}"
+        if not (hi or lo):
+            continue
+        assert abs(2 * (end - start) - period) * 20 <= period + 40, (
+            f"ARINC pulse lasts {end - start} clocks, expected half of {period}"
+        )
+        active.append((start, end, hi))
+    assert len(active) % 32 == 0, "incomplete ARINC 429 word"
+    words = []
+    for base in range(0, len(active), 32):
+        chunk = active[base:base + 32]
+        start = chunk[0][0]
+        if base:
+            last_start, last_end, _ = active[base - 1]
+            assert start - last_start >= 5 * period - 1, (
+                f"ARINC NULL interword gap is {start - last_end} clocks, "
+                "expected four bit times after the last bit cell"
+            )
+        for (left, end, _), (right, _, _) in zip(chunk, chunk[1:]):
+            assert right > end, "missing ARINC return to NULL"
+            assert abs(right - left - period) * 40 <= period + 40, (
+                f"ARINC bit cell lasts {right - left} clocks, expected {period}"
+            )
+        bits = [bit for _, _, bit in chunk]
+        assert sum(bits) % 2 == 1, f"ARINC word at sample {start} has even parity"
+        label = int("".join(map(str, bits[:8])), 2)
+        data = sum(bit << i for i, bit in enumerate(bits[8:31], start=8))
+        words.append(label | data)
+    return words
