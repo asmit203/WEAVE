@@ -74,7 +74,7 @@ on the captured pins and compare against pinned annotations.
 | 4 | `dmx512` | ✓ | ✓ | sigrok `dmx512` 526 annotations, break ≥ 88 µs, MAB ≥ 8 µs |
 | 5 | `midi` | ✓ | ✓ | sigrok `midi` 10 messages (running status) |
 | 6 | `irda_sir` (TX only) | ✓ | ✓ | own model: 3/16 pulse width, bit grid |
-| 7 | ISO 7816-3 T=0 | – | – | not started (error signal + retransmit) |
+| 7 | `iso7816_t0` (terminal, direct convention) | ✓ | ✓ | ISO 7816-3 timing model + sigrok `uart`, cold reset/ATR and retries in both directions, 372 CLK/ETU at 2.5/3.75/5 MHz card CLK (L2), pin trace at 5 MHz |
 | 8 | `sbus` | ✓ | ✓ | sigrok `uart` inverted 8E2, own frame model |
 | 9 | `profibus_dp` | ✓ | ✓ | own FDL model (SD1-SD4, FCS), DE timing, sigrok `uart` 38 annotations |
 | 10 | `iolink` | ✓ | ✓ | own model: WURQ 75-85 µs, CK6 checksum |
@@ -82,7 +82,7 @@ on the captured pins and compare against pinned annotations.
 | 12 | `debugwire` | ✓ | ✓ | open-drain target model: break → 0x55, signature, PC; RX 10/10 |
 | 13 | `crsf` | ✓ | ✓ | own model: CRC-8 DVB-S2, 11-bit channel packing; sigrok `uart` 52 annotations |
 
-Gaps: IrDA RX (decoding pulses back into bits needs a pulse-to-bit timer the kit does not have), row 7.
+Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct convention and the default ETU and guard time. See [B10](docs/backlog.md#b10-async-family-gaps). Row 7 needs a separately authored timing oracle for catalogue counting.
 
 ## 2. Synchronous clocked serial
 
