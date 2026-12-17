@@ -2,7 +2,7 @@
 import pytest
 
 from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
-from spec_oracles import irda_sir, pdm
+from spec_oracles import irda_sir, pdm, sgpio
 
 
 def _iso_capture(*attempts):
@@ -97,3 +97,15 @@ def test_pdm_rising_channel_from_figure_7_15():
     mic1[2] = 0
     with pytest.raises(AssertionError, match="sampling edge"):
         pdm({"CLK": clock, "DOUT": mic1, "DIN": mic2}, {"bits": 2})
+
+
+def test_sgpio_figure6_last_clock_marker():
+    data = [1, 0, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0]
+    load = [0] * 11 + [1]
+    cap = {"SCLK": [1, 0] * 12,
+           "SLOAD": [bit for bit in load for _ in range(2)],
+           "SDOUT": [bit for bit in data for _ in range(2)]}
+    assert sgpio(cap, {"slots": 4}) == [0b101011000100]
+    cap["SLOAD"][-1] = 0
+    with pytest.raises(AssertionError, match="before SLoad"):
+        sgpio(cap, {"slots": 4})

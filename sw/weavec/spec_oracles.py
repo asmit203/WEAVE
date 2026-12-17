@@ -259,3 +259,32 @@ def pdm(cap, params):
             tx, rx, count = 0, 0, 0
     assert count == 0, "incomplete PDM block"
     return words
+
+
+def sgpio(cap, params):
+    """SFF-8485 rev 0.7 §§6.1, 7.2–7.4 and Figures 6–8.
+
+    Sample SLoad and SDataOut on falling SClock. The marker clocks the
+    last data bit, and the next clock starts slot zero.
+    """
+    clock, load, output = cap["SCLK"], cap["SLOAD"], cap["SDOUT"]
+    width = 3 * params["slots"]
+    stream = []
+    words = []
+    zeros = 5
+    for start, _, level in _runs(clock):
+        if start == 0 or level:
+            continue
+        stream.append(output[start])
+        mark = load[start] and zeros >= 5
+        zeros = 0 if load[start] else zeros + 1
+        if mark:
+            if len(stream) == width:
+                words.append(int("".join(map(str, stream)), 2))
+            else:
+                assert not words and len(stream) == 1, (
+                    f"SLoad ends a {len(stream)}-bit stream, expected {width} bits"
+                )
+            stream.clear()
+    assert not stream, f"SGPIO capture ends with {len(stream)} bits before SLoad"
+    return words
