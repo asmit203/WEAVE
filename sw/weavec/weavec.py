@@ -181,7 +181,7 @@ def compile_protocol(spec, overrides=None):
     out = Compiled()
     out.spec = spec
     _check_keys(spec, {"name", "title", "family", "doc", "params", "checks", "lanes", "pool", "irq",
-                       "slots", "test", "roles", "speeds", "oracle", "faults"}, "protocol")
+                       "slots", "test", "roles", "speeds", "oracle", "faults", "extends"}, "protocol")
     params = {k: evaluate(v, {}, f"params.{k}") for k, v in (spec.get("params") or {}).items()}
     for k, v in (overrides or {}).items():
         if k not in params:
@@ -459,7 +459,38 @@ def load(path, overrides=None):
         raise WeavecError(f"YAML: {e}") from None
     if spec.get("name") != path.stem:
         raise WeavecError(f"{path.name}: name '{spec.get('name')}' must match the file stem")
-    return compile_protocol(spec, overrides)
+    return compile_protocol(resolve_extends(spec, path.parent), overrides)
+
+
+def resolve_extends(spec, folder, depth=0):
+    """`extends: <protocol>` takes that protocol as a family template: its params
+    (overridden by ours), checks (plus ours) and lanes (each lane key merged, ours
+    win; `pins` replaced as a whole). `test`, `pool`, `slots`, `irq` come only
+    from this file."""
+    base_name = spec.get("extends")
+    if not base_name:
+        return spec
+    if depth > 4:
+        raise WeavecError("extends: chain too deep")
+    try:
+        base = yaml.safe_load((pathlib.Path(folder) / f"{base_name}.yaml").read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as e:
+        raise WeavecError(f"extends: {e}") from None
+    base = resolve_extends(base, folder, depth + 1)
+    out = {k: v for k, v in spec.items() if k != "extends"}
+    out["params"] = {**(base.get("params") or {}), **(spec.get("params") or {})}
+    out["checks"] = list(base.get("checks") or []) + list(spec.get("checks") or [])
+    lanes = {ln: dict(l) for ln, l in (base.get("lanes") or {}).items()}
+    for ln, l in (spec.get("lanes") or {}).items():
+        if l is None:
+            lanes.pop(ln, None)
+            continue
+        merged = lanes.setdefault(ln, {})
+        for k, v in l.items():
+            merged[k] = {**merged[k], **v} if k == "config" and isinstance(merged.get(k), dict) else v
+    out["lanes"] = lanes
+    out.setdefault("family", base.get("family"))
+    return out
 
 
 # ------------------------------------------------------------------ outputs

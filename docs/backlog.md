@@ -112,3 +112,22 @@ weakens what "UART passes" proves until it is undone.
   - Fix: a bench option to run the TX lane at period +-N % (separate tx/rx timer div),
     then find the real floor with a mismatch.
 - **When:** B8c before UART counts at speeds below period 20 in the write-up. B8b any time.
+
+### B9. Async family RTL fixes (2026-12-17, not yet hardened)
+
+Two RTL fixes came out of the async NRZ family (PROTOCOLS.md rows 2-13). Both pass
+lockstep (3/3) and the family RTL runs. They still need a re-harden and gate-level runs
+(`tools/ci_local.sh`) before the next milestone tag.
+- **B9a. Router warm-up** (`src/router.v`). `lane_in` updates only after 4 clocks out of
+  reset. An inverted input (SBUS) no longer shows a false falling edge at reset release,
+  which framed a junk 0x3FF word.
+- **B9b. Pulse codec symbol mask** (`src/blk_pulse.v`). With `symw` = 0 the codec kept
+  symbol bit 1 and dropped bit 0. The kit hands it the TX bit in bit 0, so every 1-bit
+  symbol read as 0 (IrDA SIR pulsed on every bit). The mask is now `{cfg_symw, 1'b1}`,
+  as documented. The model (`pool_model.py`) matches.
+
+### B10. Async family gaps
+
+- **IrDA SIR RX.** Decoding 3/16 pulses back into bits needs a pulse-to-bit timer the
+  kit does not have. Only TX is covered.
+- **ISO 7816-3 T=0** (row 7). Not started: error signal, retransmit, card clock.
