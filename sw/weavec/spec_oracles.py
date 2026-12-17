@@ -1107,3 +1107,64 @@ def j1850_vpw(cap, params):
 
 
 ORACLES["j1850_vpw"] = j1850_vpw
+
+
+def _adb_bits(pulses, start, count, tolerance):
+    assert start + count < len(pulses), "truncated ADB bit cell"
+    value = 0
+    for (a, b), (next_a, _) in zip(pulses[start:start + count], pulses[start + 1:start + count + 1]):
+        low, cell = b - a, next_a - a
+        assert abs(cell / 60 - 100) <= tolerance + 1 / 60, f"ADB bit cell {cell / 60:.2f} us"
+        bit = int(2 * low < cell)
+        duty = 35 if bit else 65
+        assert abs(100 * low - duty * cell) <= 5 * cell + 100, f"ADB low duty {low / cell:.1%}"
+        value = value << 1 | bit
+    return value
+
+
+def apple_adb(cap, params):
+    """Apple Guide to the Macintosh Family Hardware, 2/e, ch. 8 pp. 313–319.
+
+    https://vintageapple.org/inside_o/pdf/Guide_to_Macintosh_Family_Hardware_2nd_Edition_1990.pdf#page=358
+    Decode command and data packets on the resolved bus. Return command,
+    data bytes, and service request state for each transaction.
+    """
+    lows = [(a, b) for a, b, level in _runs(cap["ADB"]) if not level and a]
+    assert lows, "ADB bus has no transactions"
+    result = []
+    pos = 0
+    while pos < len(lows):
+        assert pos + 9 < len(lows), "truncated ADB command"
+        a, b = lows[pos]
+        assert abs((b - a) / 60 - 800) <= 24 + 1 / 60, f"ADB attention {(b - a) / 60:.2f} us"
+        sync = (lows[pos + 1][0] - b) / 60
+        assert abs(sync - 65) <= 1.95 + 1 / 60, f"ADB sync {sync:.2f} us, expected 65 ± 1.95 us"
+        command = _adb_bits(lows, pos + 1, 8, 3)
+        stop_a, stop_b = lows[pos + 9]
+        stop = (stop_b - stop_a) / 60
+        srq = 210 <= stop <= 390
+        assert srq or abs(stop - 70) <= 2.1 + 1 / 60, f"ADB command stop {stop:.2f} us"
+        pos += 10
+        data = []
+        if pos < len(lows) and lows[pos][1] - lows[pos][0] < 500 * 60:
+            turnaround = (lows[pos][0] - stop_b) / 60
+            assert 140 <= turnaround <= 260, f"ADB stop-to-start {turnaround:.2f} us"
+            operation = command >> 2 & 3
+            assert operation in (2, 3), "data following an ADB command other than Talk or Listen"
+            tolerance = 3 if operation == 2 else 30
+            assert _adb_bits(lows, pos, 1, tolerance) == 1, "ADB data start bit is not one"
+            pos += 1
+            while pos + 1 < len(lows) and lows[pos + 1][0] - lows[pos][0] <= (100 + tolerance) * 60 + 1:
+                assert pos + 8 < len(lows), "truncated ADB data byte"
+                data.append(_adb_bits(lows, pos, 8, tolerance))
+                pos += 8
+            assert 2 <= len(data) <= 8, "ADB data size outside 2–8 bytes"
+            stop = (lows[pos][1] - lows[pos][0]) / 60
+            stop_tol = 2.1 if operation == 2 else 21
+            assert abs(stop - 70) <= stop_tol + 1 / 60, f"ADB data stop {stop:.2f} us"
+            pos += 1
+        result.append([command, data, int(srq)])
+    return result
+
+
+ORACLES["apple_adb"] = apple_adb

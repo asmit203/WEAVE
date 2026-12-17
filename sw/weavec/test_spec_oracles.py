@@ -458,3 +458,19 @@ def test_j1850_vpw_frame_and_crc():
     assert j1850_vpw(capture([0x68, 0x49, 0x6A, 0x01, 0xB8]), params) == [[0x68, 0x49, 0x6A, 0x01]]
     with pytest.raises(AssertionError, match="CRC residue"):
         j1850_vpw(capture([0x68, 0x49, 0x6A, 0x01, 0xB9]), params)
+
+
+def test_apple_adb_listen_with_data():
+    from spec_oracles import apple_adb
+
+    def cells(bits):
+        return [level for bit in bits for level in [0] * (35 if bit == '1' else 65) + [1] * (65 if bit == '1' else 35)]
+
+    signal = [1] * 10 + [0] * 800 + [1] * 65 + cells('00101010')
+    signal += [0] * 70 + [1] * 200 + cells('10111001101011010')
+    signal += [0] * 70 + [1] * 400
+    cap = {"ADB": [level for level in signal for _ in range(60)]}
+    assert apple_adb(cap, {}) == [[0x2A, [0x73, 0x5A], 0]]
+    cap["ADB"][810 * 60:810 * 60] = [1] * (10 * 60)
+    with pytest.raises(AssertionError, match="ADB sync 75"):
+        apple_adb(cap, {})
