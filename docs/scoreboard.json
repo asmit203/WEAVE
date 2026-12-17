@@ -1,17 +1,17 @@
 {
-  "counted_total": 11,
+  "counted_total": 60,
   "target": 60,
   "design_set": {
     "l2_and_l3": 0,
     "total": 20
   },
   "families": {
-    "Async NRZ family (UART core)": 11,
-    "Synchronous clocked serial": 0,
-    "Open-drain / multi-drop": 0,
-    "Pulse-time coded (pulse codec block)": 0,
-    "Line-coded / framed": 0,
-    "Parallel / display": 0,
+    "Async NRZ family (UART core)": 13,
+    "Synchronous clocked serial": 19,
+    "Open-drain / multi-drop": 7,
+    "Pulse-time coded (pulse codec block)": 8,
+    "Line-coded / framed": 10,
+    "Parallel / display": 3,
     "Stretch": 0
   },
   "protocols": [
@@ -21,7 +21,7 @@
       "family": "Async NRZ family (UART core)",
       "phase": "D",
       "oracle_target": "sigrok `uart`",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "uart",
@@ -31,22 +31,29 @@
             "receiver"
           ],
           "speeds": [
-            "3 Mbaud"
+            "300 baud (5E1.5)",
+            "115.2 kbaud (format classes)",
+            "3 and 7.5 Mbaud (bursts)"
           ],
-          "oracle": "own model",
-          "fault_profile": null,
+          "independent_oracle": null,
+          "oracle": "sigrok uart + pin timing and RX FIFO checks",
+          "fault_profile": [
+            "receive parity error",
+            "receive framing error",
+            "clock mismatch"
+          ],
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null,
               "protocol": "uart"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null
             },
             "L3": {
@@ -60,7 +67,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle uart"
+          "reason": null
         }
       ]
     },
@@ -82,20 +89,21 @@
           "speeds": [
             "19.2 kbaud"
           ],
+          "independent_oracle": null,
           "oracle": "sigrok modbus + own model (frames.decode_modbus, DE timing)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "modbus_rtu"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -131,20 +139,21 @@
           "speeds": [
             "19.2 kbaud"
           ],
+          "independent_oracle": null,
           "oracle": "sigrok lin + own model (frames.decode_lin)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "lin"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -180,20 +189,21 @@
           "speeds": [
             "250 kbaud"
           ],
+          "independent_oracle": null,
           "oracle": "sigrok dmx512 + own model (frames.decode_dmx)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "dmx512"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -229,20 +239,21 @@
           "speeds": [
             "31.25 kbaud"
           ],
+          "independent_oracle": null,
           "oracle": "sigrok midi",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "midi"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -277,20 +288,21 @@
           "speeds": [
             "115.2 kbaud"
           ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
           "oracle": "own model (bench.irda_oracle: pulse width and bit grid)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "irda_sir"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -314,8 +326,51 @@
       "family": "Async NRZ family (UART core)",
       "phase": "F",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "iso7816_t0",
+          "extends": null,
+          "roles": [
+            "interface device (terminal)"
+          ],
+          "speeds": [
+            "372 card clocks/ETU at 2.5, 3.75 and 5 MHz CLK"
+          ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
+          "oracle": "ISO/IEC 7816-3 waveform model + sigrok uart",
+          "fault_profile": [
+            "card parity error",
+            "card signals error on terminal character"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "iso7816_t0"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "8",
@@ -335,20 +390,21 @@
           "speeds": [
             "100 kbaud"
           ],
+          "independent_oracle": null,
           "oracle": "own model (frames.decode_sbus) + sigrok uart (inverted)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "sbus"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -385,20 +441,21 @@
           "speeds": [
             "500 kbaud"
           ],
+          "independent_oracle": null,
           "oracle": "own model (frames.decode_profibus, DE timing) + sigrok uart",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "profibus_dp"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -435,20 +492,21 @@
           "speeds": [
             "COM2 38.4 kbaud"
           ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
           "oracle": "own model (frames.decode_iolink)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "iolink"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -483,20 +541,21 @@
           "speeds": [
             "225 kbaud"
           ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
           "oracle": "own model (frames.decode_updi on the bus) + target model",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null,
               "protocol": "updi"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null
             },
             "L3": {
@@ -531,20 +590,21 @@
           "speeds": [
             "f/128: 62.5 kbaud for 8 MHz"
           ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
           "oracle": "own model (frames.decode_dwire on the bus) + target model",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "debugwire"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -580,20 +640,21 @@
           "speeds": [
             "420 kbaud"
           ],
+          "independent_oracle": null,
           "oracle": "own model (frames.decode_crsf) + sigrok uart",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null,
               "protocol": "crsf"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
               "detail": null
             },
             "L3": {
@@ -617,7 +678,7 @@
       "family": "Synchronous clocked serial",
       "phase": "D",
       "oracle_target": "sigrok `spi`",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "spi",
@@ -628,20 +689,21 @@
           "speeds": [
             "15 MHz SCK"
           ],
-          "oracle": "own model",
+          "independent_oracle": null,
+          "oracle": "sigrok spi",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null,
               "protocol": "spi"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null
             },
             "L3": {
@@ -655,7 +717,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle spi"
+          "reason": null
         }
       ]
     },
@@ -665,7 +727,7 @@
       "family": "Synchronous clocked serial",
       "phase": "D",
       "oracle_target": "sigrok `spi`",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "spi_target",
@@ -676,20 +738,21 @@
           "speeds": [
             "5 MHz SCK"
           ],
-          "oracle": "own model",
+          "independent_oracle": null,
+          "oracle": "sigrok spi",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null,
               "protocol": "spi_target"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null
             },
             "L3": {
@@ -703,7 +766,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle spi"
+          "reason": null
         }
       ]
     },
@@ -713,7 +776,7 @@
       "family": "Synchronous clocked serial",
       "phase": "D",
       "oracle_target": "sigrok `spiflash`",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "spi_flash_read",
@@ -724,20 +787,21 @@
           "speeds": [
             "15 MHz SCK"
           ],
-          "oracle": "own model",
+          "independent_oracle": null,
+          "oracle": "sigrok spi, spiflash",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null,
               "protocol": "spi_flash_read"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null
             },
             "L3": {
@@ -751,7 +815,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle spiflash"
+          "reason": null
         }
       ]
     },
@@ -761,175 +825,32 @@
       "family": "Synchronous clocked serial",
       "phase": "F",
       "oracle_target": "sigrok `microwire`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "18",
-      "name": "SSI absolute encoder",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "19",
-      "name": "BiSS-C (CRC-6)",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "20",
-      "name": "EnDat 2.2 (CRC-5)",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "21",
-      "name": "I2S (controller + target)",
-      "family": "Synchronous clocked serial",
-      "phase": "D",
-      "oracle_target": "sigrok `i2s`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "22",
-      "name": "TDM / DSP-mode audio (up to 8 slots)",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "sigrok `tdm_audio`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "23",
-      "name": "PDM mic in / PDM out",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "24",
-      "name": "SGPIO (storage backplane)",
-      "family": "Synchronous clocked serial",
-      "phase": "F C",
-      "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "25",
-      "name": "XY2-100 galvo (20-bit, parity)",
-      "family": "Synchronous clocked serial",
-      "phase": "F C",
-      "oracle_target": "sigrok `xy2-100`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "26",
-      "name": "PlayStation (PSX) controller",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "27",
-      "name": "NES / SNES controller",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "sigrok `nes_gamepad`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "28",
-      "name": "MDIO (Clause 22 + 45)",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "sigrok `mdio`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "29",
-      "name": "JTAG (TAP walk, IR/DR scan)",
-      "family": "Synchronous clocked serial",
-      "phase": "D",
-      "oracle_target": "sigrok `jtag`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "30",
-      "name": "ARM SWD",
-      "family": "Synchronous clocked serial",
-      "phase": "D",
-      "oracle_target": "sigrok `swd`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "31",
-      "name": "Atmel PDI",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "sigrok `avr_pdi`",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "32",
-      "name": "Microchip ICSP (PIC, 2-wire)",
-      "family": "Synchronous clocked serial",
-      "phase": "F",
-      "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
-    },
-    {
-      "number": "33",
-      "name": "I2C controller + target (stretching, repeated start)",
-      "family": "Open-drain / multi-drop",
-      "phase": "D",
-      "oracle_target": "sigrok `i2c`",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
-          "yaml": "i2c",
-          "extends": null,
+          "yaml": "microwire",
+          "extends": "spi",
           "roles": [
-            "controller"
+            "controller (x8 sequential READ)"
           ],
           "speeds": [
-            "400 kHz nominal SCL"
+            "2 MHz"
           ],
-          "oracle": "own model",
-          "fault_profile": null,
+          "independent_oracle": null,
+          "oracle": "sigrok microwire",
+          "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null,
-              "protocol": "i2c"
+              "protocol": "microwire"
             },
             "L2": {
               "status": "PASS",
-              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
               "detail": null
             },
             "L3": {
@@ -943,7 +864,890 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle i2c"
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "18",
+      "name": "SSI absolute encoder",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "ssi",
+          "extends": "spi",
+          "roles": [
+            "controller (binary and Gray position reads)"
+          ],
+          "speeds": [
+            "500 kHz",
+            "1 MHz"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "SICK SSI sections 2.2 and 2.4 encoder and pin model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null,
+              "protocol": "ssi"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "19",
+      "name": "BiSS-C (CRC-6)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "biss_c",
+          "extends": "spi",
+          "roles": [
+            "master (single BP3 encoder",
+            "fixed ACK latency and CDM zero)"
+          ],
+          "speeds": [
+            "5 MHz",
+            "10 MHz"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "independent BiSS C rev D2 frame and AN3 CRC-6 model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "biss_c"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "20",
+      "name": "EnDat 2.2 (CRC-5)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "endat_22",
+          "extends": null,
+          "roles": [
+            "master (mode 7 position read",
+            "no additional data selected)"
+          ],
+          "speeds": [
+            "937.5 kHz",
+            "1.875 MHz"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "TI TIDUAL5 section 5.3 and Analog Devices AN-2634 wire model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "endat_22"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "21",
+      "name": "I2S (controller + target)",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `i2s`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "i2s",
+          "extends": "spi",
+          "roles": [
+            "controller transmitter"
+          ],
+          "speeds": [
+            "48 kHz stereo with 3.072 MHz BCLK",
+            "32 kHz stereo with 2.048 MHz BCLK"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok i2s and UM11732 pin timing",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "i2s"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        },
+        {
+          "yaml": "i2s_target",
+          "extends": null,
+          "roles": [
+            "target receiver"
+          ],
+          "speeds": [
+            "48 kHz stereo with 3.072 MHz BCLK",
+            "32 kHz stereo with 2.048 MHz BCLK"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok i2s and UM11732 pin timing",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "i2s_target"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "22",
+      "name": "TDM / DSP-mode audio (up to 8 slots)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `tdm_audio`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "tdm",
+          "extends": "spi",
+          "roles": [
+            "controller transmitter"
+          ],
+          "speeds": [
+            "1.875 MHz BCLK"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok tdm_audio and one-bit DSP-mode frame sync model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "tdm"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "23",
+      "name": "PDM mic in / PDM out",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "pdm",
+          "extends": "spi",
+          "roles": [
+            "clock controller",
+            "PDM transmitter",
+            "PDM receiver"
+          ],
+          "speeds": [
+            "3.072 MHz",
+            "2.048 MHz"
+          ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
+          "oracle": "TI PCMD3140 Figure 7-15 pin model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "pdm"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "24",
+      "name": "SGPIO (storage backplane)",
+      "family": "Synchronous clocked serial",
+      "phase": "F C",
+      "oracle_target": "SFF-8485 pin model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "sgpio",
+          "extends": null,
+          "roles": [
+            "initiator"
+          ],
+          "speeds": [
+            "100 kHz"
+          ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
+          "oracle": "SFF-8485 pin model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "sgpio"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "25",
+      "name": "XY2-100 galvo (20-bit, parity)",
+      "family": "Synchronous clocked serial",
+      "phase": "F C",
+      "oracle_target": "sigrok `xy2-100`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "xy2_100",
+          "extends": null,
+          "roles": [
+            "controller (16-bit X/Y position)"
+          ],
+          "speeds": [
+            "1 MHz",
+            "2 MHz"
+          ],
+          "independent_oracle": null,
+          "oracle": "XY2-100 protocol description p. 2 pin model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null,
+              "protocol": "xy2_100"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "26",
+      "name": "PlayStation (PSX) controller",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "psx",
+          "extends": null,
+          "roles": [
+            "console (digital controller poll)"
+          ],
+          "speeds": [
+            "250 kHz"
+          ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
+          "oracle": "PSX-SPX controller port model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "psx"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "27",
+      "name": "NES / SNES controller",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `nes_gamepad`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "nes_snes",
+          "extends": "spi",
+          "roles": [
+            "console (NES and SNES pad polling)"
+          ],
+          "speeds": [
+            "100 kHz"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok nes_gamepad (NES), sigrok spi and pad model (SNES)",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null,
+              "protocol": "nes_snes"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "28",
+      "name": "MDIO (Clause 22 + 45)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `mdio`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "mdio",
+          "extends": null,
+          "roles": [
+            "station management controller (Clause 22 read/write and Clause 45 address/read/write)"
+          ],
+          "speeds": [
+            "1 MHz",
+            "2 MHz"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok mdio and IEEE 802.3 PHY turnaround model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "mdio"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "29",
+      "name": "JTAG (TAP walk, IR/DR scan)",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `jtag`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "jtag",
+          "extends": null,
+          "roles": [
+            "controller"
+          ],
+          "speeds": [
+            "937.5 kHz TCK within a burst",
+            "468.75 kHz TCK within a burst"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok jtag and IEEE 1149.1 TAP model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "jtag"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "30",
+      "name": "ARM SWD",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `swd`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "swd",
+          "extends": null,
+          "roles": [
+            "controller (SWJ entry and DP read)"
+          ],
+          "speeds": [
+            "937.5 kHz SWCLK within a packet",
+            "468.75 kHz SWCLK within a packet"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok swd and Arm ADIv5 SW-DP model",
+          "fault_profile": [
+            "AP WAIT",
+            "AP FAULT"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "swd"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "31",
+      "name": "Atmel PDI",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `avr_pdi`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "avr_pdi",
+          "extends": null,
+          "roles": [
+            "programmer (physical enable and RESET register STCS/LDCS)"
+          ],
+          "speeds": [
+            "500 kHz",
+            "1 MHz"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok avr_pdi plus XMEGA AU sections 32.3–32.5 enable and turnaround model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null,
+              "protocol": "avr_pdi"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "32",
+      "name": "Microchip ICSP (PIC, 2-wire)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "pic_icsp",
+          "extends": null,
+          "roles": [
+            "programmer (LVP entry, load program latch, increment address)"
+          ],
+          "speeds": [
+            "500 kHz",
+            "1 MHz"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "Microchip DS41390C sections 4.2 and 4.3 pin model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "pic_icsp"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "33",
+      "name": "I2C controller + target (stretching, repeated start)",
+      "family": "Open-drain / multi-drop",
+      "phase": "D",
+      "oracle_target": "sigrok `i2c`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "i2c",
+          "extends": null,
+          "roles": [
+            "7-bit controller"
+          ],
+          "speeds": [
+            "100 kHz",
+            "400 kHz"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok i2c",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "i2c"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        },
+        {
+          "yaml": "i2c_target",
+          "extends": null,
+          "roles": [
+            "7-bit target"
+          ],
+          "speeds": [
+            "100 kHz",
+            "400 kHz"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok i2c",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "i2c_target"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
         }
       ]
     },
@@ -953,8 +1757,50 @@
       "family": "Open-drain / multi-drop",
       "phase": "F",
       "oracle_target": "sigrok `i2c` + own PEC check",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "smbus",
+          "extends": "i2c",
+          "roles": [
+            "controller"
+          ],
+          "speeds": [
+            "nominal 47 and 94 kHz"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok i2c and SMBus 3.3.1 PEC and timeout model",
+          "fault_profile": [
+            "clock-low timeout"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "smbus"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "35",
@@ -962,8 +1808,49 @@
       "family": "Open-drain / multi-drop",
       "phase": "F",
       "oracle_target": "sigrok `ps2`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "ps2",
+          "extends": null,
+          "roles": [
+            "device transmitter",
+            "host command receiver"
+          ],
+          "speeds": [
+            "32 and 40 us nominal clock halves"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok ps2 for device frames and PS/2 host turnaround model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "ps2"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "36",
@@ -971,8 +1858,87 @@
       "family": "Open-drain / multi-drop",
       "phase": "D",
       "oracle_target": "sigrok `onewire_link`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "onewire",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "controller"
+          ],
+          "speeds": [
+            "standard speed (65 to 75 us nominal slot)"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok onewire_link + onewire_network, DS18B20 target model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "onewire"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        },
+        {
+          "yaml": "onewire_overdrive",
+          "extends": "onewire",
+          "roles": [
+            "controller"
+          ],
+          "speeds": [
+            "125 kbps class (8.33 to 8.75 us nominal slot)"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok onewire_link + onewire_network, DS2431 target model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "onewire_overdrive"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "37",
@@ -981,7 +1947,49 @@
       "phase": "F C",
       "oracle_target": "own model",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "hdq",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "HDQ8 controller"
+          ],
+          "speeds": [
+            "200 and 210 us nominal bit cells"
+          ],
+          "independent_oracle": null,
+          "oracle": "TI SLUA408A Figures 1-4 and Table 1 pin timing and transaction model",
+          "fault_profile": [
+            "missing response"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "hdq"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing independent oracle test"
+        }
+      ]
     },
     {
       "number": "38",
@@ -989,8 +1997,51 @@
       "family": "Open-drain / multi-drop",
       "phase": "F",
       "oracle_target": "sigrok `cec`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "cec",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "polling initiator"
+          ],
+          "speeds": [
+            "nominal 417 bits/s"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok cec and HDMI 1.3a CEC 5.2, 5.3 and 7.2 timing checks",
+          "fault_profile": [
+            "initial stuck-low bus and recovery",
+            "arbitration loss and retry"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "cec"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "39",
@@ -998,8 +2049,48 @@
       "family": "Open-drain / multi-drop",
       "phase": "F C",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "commodore_iec",
+          "extends": null,
+          "roles": [
+            "controller addressing and talking to one listener"
+          ],
+          "speeds": [
+            "30 and 50 us bit phases"
+          ],
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "Commodore 64 Programmer's Reference Guide, chapter 6, figure 6-4 and Serial Bus Timing",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "commodore_iec"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "40",
@@ -1008,7 +2099,48 @@
       "phase": "F C",
       "oracle_target": "own model",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "apple_adb",
+          "extends": null,
+          "roles": [
+            "Talk and Listen controller",
+            "service request detection"
+          ],
+          "speeds": [
+            "10 kbit/s, host clock tolerance endpoints"
+          ],
+          "independent_oracle": null,
+          "oracle": "Apple ADB Manager chapter 5 and Microchip AN591 timing diagrams",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "apple_adb"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing independent oracle test"
+        }
+      ]
     },
     {
       "number": "41",
@@ -1016,8 +2148,48 @@
       "family": "Open-drain / multi-drop",
       "phase": "F",
       "oracle_target": "sigrok `swim`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "swim",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "debug host with digital target"
+          ],
+          "speeds": [
+            "low-speed 22-clock symbols at modeled 4 MHz SWIM clock"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok swim plus UM0470 entry and parity checks",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "swim"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "42",
@@ -1025,8 +2197,48 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "D",
       "oracle_target": "sigrok `rgb_led_ws281x`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "ws2812",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "transmitter"
+          ],
+          "speeds": [
+            "800 kbps"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok rgb_led_ws281x (RGB fields) and independent Worldsemi/SK6812 timing and word model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null,
+              "protocol": "ws2812"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "43",
@@ -1034,8 +2246,50 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "dshot",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "transmitter"
+          ],
+          "speeds": [
+            "150 kbps",
+            "300 kbps",
+            "600 kbps"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "independent Betaflight DShot frame and timing model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "dshot"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "44",
@@ -1044,7 +2298,47 @@
       "phase": "F",
       "oracle_target": "own model",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "rc_ppm",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "transmitter"
+          ],
+          "speeds": [
+            "20 to 22.5 ms frame period"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "independent RC CPPM edge-interval model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": null,
+          "evidence": {
+            "L1": {
+              "status": "FAIL",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": "FAIL independent oracle rc_ppm: CPPM frame period 22517 us, expected 22500 us",
+              "protocol": "rc_ppm"
+            },
+            "L2": {
+              "status": "FAIL",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": "independent oracle rc_ppm: CPPM frame period 22517 us, expected 22500 us"
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing passing L2 or L3 evidence"
+        }
+      ]
     },
     {
       "number": "45",
@@ -1053,7 +2347,47 @@
       "phase": "D",
       "oracle_target": "sigrok `ir_nec`",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "nec_ir",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "envelope transmitter",
+            "demodulated receiver"
+          ],
+          "speeds": [
+            "562.5 us nominal mark"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok ir_nec (address, command, inverses and repeat)",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": null,
+          "evidence": {
+            "L1": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L2": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing passing L2 or L3 evidence"
+        }
+      ]
     },
     {
       "number": "46",
@@ -1061,8 +2395,48 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F",
       "oracle_target": "sigrok `ir_rc5`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "rc5",
+          "extends": null,
+          "roles": [
+            "envelope transmitter"
+          ],
+          "speeds": [
+            "880, 889 and 900 us half cells at 60 MHz"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok ir_rc5 (start, toggle, address and command)",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "rc5"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "47",
@@ -1071,7 +2445,47 @@
       "phase": "F",
       "oracle_target": "sigrok `ir_sirc`",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "sony_sirc",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "envelope transmitter"
+          ],
+          "speeds": [
+            "600 us unit, 12, 15 and 20 bits"
+          ],
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "SIRC timing and field model (Realtek Ameba IR Sony Data, figures 2-3)",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "sony_sirc"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle ir_sirc"
+        }
+      ]
     },
     {
       "number": "48",
@@ -1079,8 +2493,48 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F C",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "dht",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "single-bus controller"
+          ],
+          "speeds": [
+            "DHT11 20 ms start and DHT22 1.2 ms start at 60 MHz core"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok am230x and host check of raw octets and checksum",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "dht"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "49",
@@ -1089,7 +2543,49 @@
       "phase": "F",
       "oracle_target": "own model",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "joybus",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "console host"
+          ],
+          "speeds": [
+            "250 kbps"
+          ],
+          "independent_oracle": null,
+          "oracle": "Console Protocols Joybus Electrical Details and Joypad OS GameCube protocol model",
+          "fault_profile": [
+            "missing reply"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "joybus"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing independent oracle test"
+        }
+      ]
     },
     {
       "number": "50",
@@ -1097,8 +2593,48 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "D",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "sent",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "sensor transmitter"
+          ],
+          "speeds": [
+            "3.0 to 3.6 us tick"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "independent SAE J2716 APR2016 sections 5.2 and 5.4, Appendix B.1",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "sent"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "51",
@@ -1107,7 +2643,47 @@
       "phase": "F",
       "oracle_target": "sigrok `sae_j1850`",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "j1850_vpw",
+          "extends": null,
+          "roles": [
+            "transmitter"
+          ],
+          "speeds": [
+            "10.4 kbit/s nominal VPW"
+          ],
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "NXP AN1731 figure 2, table 3 and Message Structure",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "j1850_vpw"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle sae_j1850"
+        }
+      ]
     },
     {
       "number": "52",
@@ -1116,7 +2692,47 @@
       "phase": "F C",
       "oracle_target": "own model",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "irig_b",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "DC level shift transmitter"
+          ],
+          "speeds": [
+            "100 pulses/s"
+          ],
+          "independent_oracle": null,
+          "oracle": "RCC 200-16 section 5.3 pin timing and BCD time model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "irig_b"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing independent oracle test"
+        }
+      ]
     },
     {
       "number": "53",
@@ -1125,7 +2741,48 @@
       "phase": "F",
       "oracle_target": "sigrok `dcf77`",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "dcf77",
+          "extends": null,
+          "roles": [
+            "receiver-module input"
+          ],
+          "speeds": [
+            "one pulse per second at tick_clocks=240000",
+            "time-scaled simulation at tick_clocks=24 and 32"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok dcf77 on the time-scaled receiver input",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "dcf77"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle dcf77"
+        }
+      ]
     },
     {
       "number": "54",
@@ -1133,8 +2790,48 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F",
       "oracle_target": "sigrok `wiegand`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "wiegand",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "reader transmitter"
+          ],
+          "speeds": [
+            "350 us bit cell with 50 to 90 us low pulse"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok wiegand and H10301/H10306 parity and timing checks",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "wiegand"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "55",
@@ -1142,8 +2839,48 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F C",
       "oracle_target": "sigrok `morse`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "morse",
+          "extends": "_templates/pulse_time",
+          "roles": [
+            "baseband keyer"
+          ],
+          "speeds": [
+            "5 to 40 WPM"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok morse and ITU-R M.1677-1 spacing checks",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null,
+              "protocol": "morse"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "56",
@@ -1151,8 +2888,49 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F C",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "kansas_city",
+          "extends": "uart",
+          "roles": [
+            "digital FSK transmitter"
+          ],
+          "speeds": [
+            "300 baud KCS",
+            "1200 baud CUTS"
+          ],
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "Kansas City format, Tarbell Cassette Interface manual, Using the Tarbell Cassette Interface for the Kansas City Format",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "kansas_city"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "57",
@@ -1160,8 +2938,53 @@
       "family": "Line-coded / framed",
       "phase": "D",
       "oracle_target": "sigrok `can`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "can",
+          "extends": null,
+          "roles": [
+            "transmitter",
+            "receiver",
+            "arbitration loser"
+          ],
+          "speeds": [
+            "500 kbit/s",
+            "125 kbit/s"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok can + Bosch CAN 2.0 Part B framing and CRC-15",
+          "fault_profile": [
+            "arbitration loss"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "can"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "58",
@@ -1169,8 +2992,53 @@
       "family": "Line-coded / framed",
       "phase": "D",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "hdlc",
+          "extends": null,
+          "roles": [
+            "NRZ and NRZI transmitter",
+            "NRZI receiver"
+          ],
+          "speeds": [
+            "312.5 kbit/s",
+            "125 kbit/s"
+          ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
+          "oracle": "independent HDLC model (RFC 1662 sections 5.1 through 5.5 and Appendix C)",
+          "fault_profile": [
+            "abort",
+            "bad FCS"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "hdlc"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "59",
@@ -1178,8 +3046,51 @@
       "family": "Line-coded / framed",
       "phase": "D",
       "oracle_target": "sigrok `usb_signalling`/`usb_packet`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "usb_ls",
+          "extends": null,
+          "roles": [
+            "default-address endpoint-zero IN responder"
+          ],
+          "speeds": [
+            "1.5 Mbit/s"
+          ],
+          "independent_oracle": null,
+          "oracle": "USB 1.1 sections 7.1 and 8.3, sigrok usb_signalling and usb_packet",
+          "fault_profile": [
+            "bad token CRC5",
+            "wrong address"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null,
+              "protocol": "usb_ls"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "60",
@@ -1187,8 +3098,51 @@
       "family": "Line-coded / framed",
       "phase": "D",
       "oracle_target": "sigrok `usb_power_delivery`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "usb_pd_bmc",
+          "extends": null,
+          "roles": [
+            "SOP transmitter",
+            "nominal-clock raw-symbol receiver"
+          ],
+          "speeds": [
+            "270.27 kbps",
+            "300 kbps nominal",
+            "329.67 kbps"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok usb_power_delivery + spec model (USB PD 3.2 sections 5.6?5.8)",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "usb_pd_bmc"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "61",
@@ -1196,8 +3150,48 @@
       "family": "Line-coded / framed",
       "phase": "D",
       "oracle_target": "own model + Wireshark pcap",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "tenbase_t",
+          "extends": null,
+          "roles": [
+            "fixed minimum-size MAC frame transmitter"
+          ],
+          "speeds": [
+            "10 Mbit/s"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "independent IEEE 802.3 clauses 3.2 and 14 model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "tenbase_t"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "62",
@@ -1205,8 +3199,49 @@
       "family": "Line-coded / framed",
       "phase": "F",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "mil1553",
+          "extends": null,
+          "roles": [
+            "bus controller one-word RT receive transfer",
+            "Transmit Status Word"
+          ],
+          "speeds": [
+            "1 Mbit/s"
+          ],
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "MIL-STD-1553B sections 4.3.3.2-4.3.3.5 and 4.3.3.8",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "mil1553"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "63",
@@ -1214,8 +3249,52 @@
       "family": "Line-coded / framed",
       "phase": "D",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "arinc429",
+          "extends": null,
+          "roles": [
+            "transmitter",
+            "receiver"
+          ],
+          "speeds": [
+            "12.5 kbps",
+            "100 kbps"
+          ],
+          "independent_oracle": "spec_oracles (W11, independent session)",
+          "oracle": "spec model (ARINC 429 Part 1, Electrical Characteristics and Word Formats)",
+          "fault_profile": [
+            "receiver rejects even parity"
+          ],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "arinc429"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "64",
@@ -1223,8 +3302,49 @@
       "family": "Line-coded / framed",
       "phase": "D",
       "oracle_target": "sigrok `spdif`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "spdif",
+          "extends": null,
+          "roles": [
+            "stereo transmitter"
+          ],
+          "speeds": [
+            "24 kHz sample rate",
+            "32 kHz sample rate"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok spdif + spec model (IEC 60958-1:2021 §4)",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "spdif"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "65",
@@ -1232,8 +3352,50 @@
       "family": "Line-coded / framed",
       "phase": "F C",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "smpte_ltc",
+          "extends": null,
+          "roles": [
+            "transmitter"
+          ],
+          "speeds": [
+            "24 fps",
+            "25 fps",
+            "30 fps"
+          ],
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "SMPTE ST 12-1:2014 sections 9.1-9.3 and tables 2-4",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "smpte_ltc"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "66",
@@ -1241,8 +3403,50 @@
       "family": "Line-coded / framed",
       "phase": "F",
       "oracle_target": "sigrok `dali`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "dali",
+          "extends": null,
+          "roles": [
+            "forward transmitter",
+            "backward receiver"
+          ],
+          "speeds": [
+            "1200 bps nominal",
+            "390 and 440 us half-cell sweep"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok dali on the forward and backward captures",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "dali"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "67",
@@ -1251,7 +3455,86 @@
       "phase": "F",
       "oracle_target": "sigrok `arm_tpiu`/`arm_itm`",
       "counted": false,
-      "profiles": []
+      "profiles": [
+        {
+          "yaml": "arm_swo",
+          "extends": "uart",
+          "roles": [
+            "NRZ receiver"
+          ],
+          "speeds": [
+            "1 and 3 Mbit/s"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok uart and arm_itm (direct unformatted ITM)",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "arm_swo"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle arm_tpiu"
+        },
+        {
+          "yaml": "arm_swo_manchester",
+          "extends": null,
+          "roles": [
+            "matched-clock Manchester receiver"
+          ],
+          "speeds": [
+            "250 and 500 kbit/s"
+          ],
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "Arm DDI0314H table 11.11, direct ITM software stimulus",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "arm_swo_manchester"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle arm_itm, arm_tpiu"
+        }
+      ]
     },
     {
       "number": "68",
@@ -1259,8 +3542,50 @@
       "family": "Parallel / display",
       "phase": "D",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "lcd_8080",
+          "extends": null,
+          "roles": [
+            "8080-I controller command write",
+            "data write",
+            "register read"
+          ],
+          "speeds": [
+            "24 and 48 core clocks per programmed phase at 60 MHz"
+          ],
+          "independent_oracle": "spec_oracles (W15, independent session)",
+          "oracle": "independent ILI9341 V1.13 timing and read/write model (sections 7.1.2 through 7.1.4 and 19.3.1)",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null,
+              "protocol": "lcd_8080"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "69",
@@ -1268,8 +3593,48 @@
       "family": "Parallel / display",
       "phase": "F",
       "oracle_target": "sigrok `parallel`",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "ieee1284_spp",
+          "extends": "_templates/parallel",
+          "roles": [
+            "host (compatibility-mode byte write)"
+          ],
+          "speeds": [
+            "48 and 96 core clocks per setup and strobe phase"
+          ],
+          "independent_oracle": null,
+          "oracle": "sigrok parallel and IEEE 1284 compatibility-mode printer model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "ieee1284_spp"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "70",
@@ -1277,8 +3642,48 @@
       "family": "Parallel / display",
       "phase": "F",
       "oracle_target": "own model",
-      "counted": false,
-      "profiles": []
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "hub75",
+          "extends": "_templates/parallel",
+          "roles": [
+            "controller (one ABC-selected row pair on a 32- or 64-column panel)"
+          ],
+          "speeds": [
+            "24 and 48 core clocks per programmed phase plus FIFO and inter-kit service"
+          ],
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "HUB75 shift-register and latch/blanking panel model",
+          "fault_profile": [],
+          "fault_coverage": null,
+          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null,
+              "protocol": "hub75"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
     },
     {
       "number": "S1",
