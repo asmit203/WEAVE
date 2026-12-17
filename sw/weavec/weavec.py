@@ -300,20 +300,35 @@ def _fault_lane(profile, lane, pool, control):
             raise WeavecError(f"{where}: seq_pins bypasses the pool line; use a timer fault")
         mux = dict(lane.get("mux") or {})
         mux_b = dict(lane.get("mux_b") or {})
-        routed = set()
-        for pin in lane["pins"].values():
-            if pin.get("dir") != "out":
-                continue
-            role = pin.get("from", "lane_out0")
-            if mux.get(role) in ("sout", "sout_b", "pool_line", "pool_line_b"):
-                mux[role] = "pool_line"
-                routed.add(role)
-            if mux_b.get(role) in ("sout", "sout_b", "pool_line", "pool_line_b"):
-                mux_b[role] = "pool_line"
-                routed.add(role)
+        pins = dict(lane["pins"])
+        out_roles = {pin.get("from", "lane_out0") for pin in pins.values() if pin.get("dir") == "out"}
+        line_sources = {"sout", "sout_b", "pool_line", "pool_line_b"}
+        routed = {role for role in out_roles if mux.get(role) in line_sources or mux_b.get(role) in line_sources}
         if not routed:
             raise WeavecError(f"{where}: no output driven by sout or pool_line")
-        lane = {**lane, "mux": mux, **({"mux_b": mux_b} if mux_b else {})}
+        # SMX11 cannot reach the pool line. Keep its pad and move its source
+        # to a free SMX12/13, both of which can select the pool line alias.
+        if "lane_out1" in routed:
+            config = lane.get("config") or {}
+            if "oe_all" not in misc and not (config.get("sync_mode") == 1 and config.get("sync_seq_oe")):
+                raise WeavecError(f"{where}: moving lane_out1 requires oe_all or synchronous sequencer OE")
+            if any(src.get("lane_out1") not in line_sources | {None} for src in (mux, mux_b)):
+                raise WeavecError(f"{where}: lane_out1 has another source in its alternate mux")
+            occupied_roles = out_roles | mux.keys() | mux_b.keys()
+            role = next((r for r in ("lane_out2", "lane_out3") if r not in occupied_roles), None)
+            if role is None:
+                raise WeavecError(f"{where}: lane_out1 needs a free pool-line output (lane_out2 or lane_out3)")
+            for src in (mux, mux_b):
+                if "lane_out1" in src:
+                    src[role] = src.pop("lane_out1")
+            pins = {name: {**pin, "from": role} if pin.get("from") == "lane_out1" else pin for name, pin in pins.items()}
+            routed.remove("lane_out1")
+            routed.add(role)
+        for src in (mux, mux_b):
+            for role in routed:
+                if src.get(role) in line_sources:
+                    src[role] = "pool_line"
+        lane = {**lane, "pins": pins, "mux": mux, **({"mux_b": mux_b} if mux_b else {})}
     actions = ["    nop", "    nop"] if control else ["    act fi_arm", "    act fi_fire"]
     program = _insert_fault_actions(lane["program"], profile.get("fire_at", "fault_fire"), actions,
                                     f"{where}.fire_at")

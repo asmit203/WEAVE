@@ -48,6 +48,9 @@ pool line in the corresponding output mux. `seq_pins` selects SETP directly, so
 those lanes can exercise timer faults. For a `seq_pins` lane that explicitly
 shifts via instructions, set `manual_shift: true` and leave the pulse codec free.
 The compiler uses its RX valid output to suppress the automatic pool-paced shift.
+`lane_out1` cannot select the pool line. For a fault campaign, the compiler can
+move its source to a free `lane_out2` or `lane_out3` while keeping the external
+pad. A sequencer that controls OE must use the new lane output's OE bit.
 
 Optional `params` supplies profile defaults that `-D` can override. Optional
 `test` adjusts the fixture in both runs. `expect` applies only to the faulted
@@ -89,3 +92,8 @@ belongs to the fixture.
 The RX sequencer computes parity and checks the stop bit. It pushes `0x100` for
 bad parity or `0x200` for a bad stop bit into its FIFO, and the control returns
 the received payload. The host reads those status words over SPI.
+
+| Protocol | Profile | Type | Expected reaction | Detected by |
+| --- | --- | --- | --- | --- |
+| `spi` | `mosi_bit_flip` | `flip` | MOSI byte changes from `0x55` to `0x15`. | SPI pin oracle and bench target |
+| `spi` | `mosi_sample_glitch` | `glitch` | MOSI byte changes from `0x55` to `0x75`. | SPI pin oracle and bench target |
