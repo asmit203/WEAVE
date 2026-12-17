@@ -325,3 +325,20 @@ def test_endat_mode7_position_and_crc():
     assert endat_22(cap, {"half": 3}) == [[4, 0, 1, 1]]
     serial[-13] ^= 1
     assert endat_22(cap, {"half": 3}) == [[4, 0, 1, 0]]
+
+
+def test_pic_icsp_lvp_key_and_table_4_1():
+    from spec_oracles import pic_icsp
+
+    # DS41390C §4.2 MCHP key LSB first, then Figure 4-2 load data
+    # and Table 4-1 increment address. Bit five of the command is ignored.
+    bits = [(0x4D434850 >> i) & 1 for i in range(32)]
+    bits.extend([0, 1, 0, 0, 0, 1])
+    bits.extend([0, 1] + [0] * 14)
+    bits.extend([0, 1, 1, 0, 0, 0])
+    cap = {"PGC": [1, 0] * len(bits), "MCLR": [0] * (2 * len(bits)),
+           "PGD": [bit for bit in bits for _ in range(2)]}
+    assert pic_icsp(cap, {}) == [[2, 1], [6]]
+    cap["PGD"][0] ^= 1
+    with pytest.raises(AssertionError, match="LVP key"):
+        pic_icsp(cap, {})

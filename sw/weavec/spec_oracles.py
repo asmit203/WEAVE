@@ -760,3 +760,46 @@ def endat_22(cap, params):
 
 
 ORACLES["endat_22"] = endat_22
+
+
+def pic_icsp(cap, params):
+    """Microchip DS41390C §§4.2–4.3, Table 4-1 and Figures 4-1–4-3, 8-8.
+
+    Observe LVP entry and write/address commands while MCLR is low.
+    """
+    clock, data, reset = (cap[pin] for pin in ("PGC", "PGD", "MCLR"))
+    result = []
+    sizes = {0x00: 14, 0x02: 14, 0x03: 8, 0x06: 0, 0x16: 0,
+             0x08: 0, 0x18: 0, 0x0A: 0, 0x09: 0, 0x0B: 0, 0x11: 0}
+    for begin, end, deasserted in _runs(reset):
+        if deasserted:
+            continue
+        edges = [i for i in range(max(1, begin), end) if clock[i - 1] and not clock[i]]
+        if not edges:
+            continue
+        bits = [data[i - 1] for i in edges]
+
+        def lsb(offset, width):
+            return sum(bit << i for i, bit in enumerate(bits[offset:offset + width]))
+
+        assert len(bits) >= 32 and lsb(0, 32) == 0x4D434850, "PIC ICSP LVP key"
+        index = 32
+        while index < len(bits):
+            assert index + 6 <= len(bits), "incomplete ICSP command"
+            opcode = lsb(index, 5)
+            index += 6
+            assert opcode in sizes, f"unsupported ICSP command {opcode:#04x}"
+            width = sizes[opcode]
+            if width:
+                assert index + 16 <= len(bits), "incomplete ICSP data word"
+                assert lsb(index, 1) == 0 and lsb(index + 1 + width, 15 - width) == 0, (
+                    "ICSP data word framing or reserved bits"
+                )
+                result.append([opcode, lsb(index + 1, width)])
+                index += 16
+            else:
+                result.append([opcode])
+    return result
+
+
+ORACLES["pic_icsp"] = pic_icsp
