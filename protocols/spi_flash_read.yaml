@@ -89,6 +89,22 @@ lanes:
           setp 1, 1, 1
           jmp next
 test:
+  sigrok:
+    # The installed spiflash supports 0xBB dual-I/O, but lacks 0x3B and 0x6B.
+    # SPI independently checks both single-lane command/address headers.
+    # spiflash identifies each unsupported opcode; the existing RX test checks payloads.
+    - pins: [SCK, IO0, CS]
+      when: {width: 2}
+      stack: spi:clk=0:mosi=1:cs=2,spiflash
+      ann: spi=mosi-transfer,spiflash
+      match: '^(3B [0-9A-F]{2} [0-9A-F]{2} [0-9A-F]{2}|Unknown command: 0x3b)'
+      expect: ['Unknown command: 0x3b', '3B 12 34 56', 'Unknown command: 0x3b', '3B D9 00 A5']
+    - pins: [SCK, IO0, CS]
+      when: {width: 4}
+      stack: spi:clk=0:mosi=1:cs=2,spiflash
+      ann: spi=mosi-transfer,spiflash
+      match: '^(6B [0-9A-F]{2} [0-9A-F]{2} [0-9A-F]{2}|Unknown command: 0x6b)'
+      expect: ['Unknown command: 0x6b', '6B 12 34 56', 'Unknown command: 0x6b', '6B D9 00 A5']
   data: [0x123456, 0xD900A5]
   send: {lane: clock, word: "((0x3B if width == 2 else 0x6B) << 24) | d", wait_rx: true}
   device: {model: spi_flash_read, cs: CS, sck: SCK, io0: IO0, data: [DQ0, DQ1, DQ2, DQ3], width: width, half: half, reply_delay: reply_delay, reply: "(d * 0x01020304 ^ 0xE19B4C27) & ((1 << (8 * width)) - 1)"}

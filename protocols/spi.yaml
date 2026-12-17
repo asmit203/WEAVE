@@ -55,6 +55,18 @@ lanes:
     pins:
       MISO: {dir: in, pin: uio2, to: lane_in2}
 test:
+  observe: [MISO]
+  sigrok:
+    - pins: [SCK, MOSI, CS]
+      when: {mode: 0, bits: 8, msb: 1}
+      stack: spi:clk=0:mosi=1:cs=2
+      ann: spi=mosi-data
+      expect: ['55', A3, '00', FF, '0F', '80', '01', '3C']
+    - pins: [SCK, MISO, CS]
+      when: {mode: 0, bits: 8, msb: 1}
+      stack: spi:clk=0:miso=1:cs=2
+      ann: spi=miso-data
+      expect: [F0, '06', A5, '5A', AA, '25', A4, '99']
   device: {model: spi_target, cs: CS, sck: SCK, mosi: MOSI, miso: MISO, reply: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)", reply_delay: reply_delay, mode: mode, bits: bits, msb: msb}
   data: ["0x55 & ((1 << bits) - 1)", "0xA3 & ((1 << bits) - 1)", 0,
          "(1 << bits) - 1", 0x0F, "1 << (bits - 1)", 1, "0x3C & ((1 << bits) - 1)"]
