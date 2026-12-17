@@ -1064,3 +1064,46 @@ def _ltc_address(bits, fps):
 
 
 ORACLES["smpte_ltc"] = smpte_ltc
+
+
+def j1850_vpw(cap, params):
+    """NXP AN1731 pp. 6–9, figures 2–3 and table 3, transmitter limits.
+
+    https://www.nxp.com/docs/en/application-note/AN1731.pdf
+    Decode VPW frames without an in-frame response and verify CRC residue.
+    """
+    clocks_per_us = 60 / params["sim_scale"]
+    runs = iter(_runs(cap["VPW"]))
+    a, b, level = next(runs)
+    assert not level, "J1850 capture starts with the bus active"
+    messages = []
+    for a, b, level in runs:
+        width = (b - a) / clocks_per_us
+        assert level and 182 <= width <= 218, f"J1850 SOF {width:.2f} us, expected 182–218 us"
+        octets, value, bits = [], 0, 0
+        for a, b, level in runs:
+            width = (b - a) / clocks_per_us
+            if not level and width >= 280:
+                break
+            short = 49 <= width <= 79
+            assert short or 112 <= width <= 145, f"J1850 data pulse {width:.2f} us"
+            value = value << 1 | int(bool(level) == short)
+            bits += 1
+            if bits == 8:
+                octets.append(value)
+                value, bits = 0, 0
+        else:
+            raise AssertionError("J1850 frame lacks the passive EOF/interframe interval")
+        assert not bits and len(octets) >= 2, "J1850 frame does not contain whole octets plus CRC"
+        crc = 0xFF
+        for octet in octets:
+            crc ^= octet
+            for _ in range(8):
+                crc = (crc << 1 & 0xFF) ^ (0x1D if crc & 0x80 else 0)
+        assert crc == 0xC4, f"J1850 CRC residue {crc:02X}, expected C4"
+        messages.append(octets[:-1])
+    assert messages, "no J1850 VPW frame"
+    return messages
+
+
+ORACLES["j1850_vpw"] = j1850_vpw

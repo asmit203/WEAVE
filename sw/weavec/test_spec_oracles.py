@@ -438,3 +438,23 @@ def test_smpte_ltc_sync_and_biphase():
     corrupt[-2] = 1
     with pytest.raises(AssertionError, match="forward LTC sync"):
         smpte_ltc(capture((0, sync), (1, corrupt)), params)
+
+
+def test_j1850_vpw_frame_and_crc():
+    from spec_oracles import j1850_vpw
+
+    def capture(octets):
+        signal = [0] * 300 + [1] * 200
+        index = 0
+        for octet in octets:
+            for bit in range(7, -1, -1):
+                level = index % 2
+                width = 64 if level == (octet >> bit & 1) else 128
+                signal.extend([level] * width)
+                index += 1
+        return {"VPW": signal + [0] * 300}
+
+    params = {"sim_scale": 60}
+    assert j1850_vpw(capture([0x68, 0x49, 0x6A, 0x01, 0xB8]), params) == [[0x68, 0x49, 0x6A, 0x01]]
+    with pytest.raises(AssertionError, match="CRC residue"):
+        j1850_vpw(capture([0x68, 0x49, 0x6A, 0x01, 0xB9]), params)

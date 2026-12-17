@@ -82,6 +82,8 @@ lanes:
           jmp idle
 pool: {}
 test:
+  spec_oracle: j1850_vpw
+  oracle_author: spec_oracles (W16, independent session)
   frames: {kind: j1850_vpw, list: [[0x68, 0x49, 0x6A, 0x01]]}
   send: {lane: tx, word: d}
   drain_cycles: "900 * quantum / sim_scale"
