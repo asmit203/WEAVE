@@ -237,7 +237,7 @@ def irda_sir(cap, params):
 
 
 def pdm(cap, params):
-    """TI PCMD3140 §7.3.5, Figure 7-15 and §6.9 PDM switching characteristics.
+    """TI PCMD3140 §7.3.5 and Figure 7-15, PDM sampling timing.
 
     Read the rising-edge channel of both digital paths. Packing each block
     MSB-first is the test interface's convention for streaming PDM bits.
@@ -293,7 +293,7 @@ def sgpio(cap, params):
 
 
 def psx(cap, params):
-    """PSX-SPX §§14.1–14.2, and Controllers – Communication Sequence.
+    """PSX-SPX §§14.1–14.2 and 14.4, Controller Communication Sequence.
 
     Read the console's CMD bytes on rising CLK while ATT is low.
     """
@@ -384,7 +384,7 @@ def iolink(cap, params):
 
 
 def updi(cap, params):
-    """Microchip AVR DA UPDI §§30.3.1–30.3.1.3 and 30.3.3.5–30.3.3.6.
+    """Microchip ATmega808/809/1608/1609 §§30.3.1–30.3.1.3, 30.3.3.5–30.3.3.6.
 
     Decode BREAK, SYNCH and the half-duplex LDCS / STCS exchange.
     """
