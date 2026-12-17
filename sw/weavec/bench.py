@@ -20,6 +20,7 @@ test.device section.
 
 from collections import deque
 from math import ceil
+import re
 
 import frames
 import uart
@@ -254,6 +255,57 @@ def run_oracle(dec, cap, params, vectors=None):
     if exp is None and vectors is not None:
         exp = vectors.messages if dec.get("check") else vectors.line
     return ORACLES[dec["oracle"]](cap, params, **kw), exp
+
+
+def fault_decode_errors(dec, cap, params, vectors, log):
+    """Check a decoder's rejection reason, or its usual decoded values."""
+    reject = dec.get("reject")
+    try:
+        got, expected = run_oracle({k: v for k, v in dec.items() if k != "reject"}, cap, params, vectors)
+    except AssertionError as exc:
+        if reject and re.search(reject, str(exc)):
+            log(f"{dec['oracle']} rejected the frame: {exc}")
+            return []
+        return [f"{dec['oracle']} rejected the frame: {exc}; expected rejection /{reject}/" if reject
+                else f"{dec['oracle']} rejected the frame: {exc}"]
+    if reject:
+        return [f"{dec['oracle']} accepted the frame; expected rejection /{reject}/"]
+    return [] if got == expected else [f"{dec['oracle']}: {got}, expected {expected}"]
+
+
+def rx_expected(spec, params, vectors, evaluate):
+    if spec.get("expect_list") is not None:
+        return spec["expect_list"]
+    if "expect" in spec:
+        return [evaluate(spec["expect"], {**params, "d": d}, "test.receive.expect") for d in vectors.line]
+    return list(vectors.line)
+
+
+def fault_rx_errors(rcv, got, invalid, expected):
+    errs = []
+    if got != expected:
+        errs.append(f"receive {rcv['lane']}: {got}, expected {expected}")
+    lo, hi = int(rcv.get("min_invalid", 0)), int(rcv.get("max_invalid", 0))
+    if not lo <= invalid <= hi:
+        errs.append(f"receive {rcv['lane']}: {invalid} invalid words, expected {lo}..{hi}")
+    return errs
+
+
+def fault_control_errors(comp, samples, vectors, received, invalid, device, evaluate, log):
+    """The normal control must pass and differ on at least one independent reaction."""
+    expect, test = comp.fault_expect, comp.fault_test
+    differences = []
+    if "decode" in expect:
+        differences.extend(fault_decode_errors(test["decode"], samples, comp.params, vectors, log))
+    if "receive" in expect:
+        rcv = test["receive"]
+        differences.extend(fault_rx_errors(rcv, received, invalid, rx_expected(rcv, comp.params, vectors, evaluate)))
+    if "device_expect" in expect and device.got != test["device_expect"]:
+        differences.append(f"device received {device.got}, expected fault reaction {test['device_expect']}")
+    if differences:
+        log("Unfaulted control differs from the fault reaction: " + "; ".join(differences))
+        return []
+    return ["Unfaulted control also satisfies all independent fault expectations"]
 
 
 class Vectors:
@@ -543,6 +595,32 @@ class I2cTarget:
                 self.t_sda = (self.cur[2][-1] >> (7 - self.idx)) & 1
         self.p_scl, self.p_sda = b_scl, b_sda
         return {self.scl: b_scl, self.sda: b_sda}
+
+
+class I2cTimedTarget(I2cTarget):
+    """I2C target with a configurable SCL watchdog during an addressed transfer."""
+
+    def __init__(self, spec):
+        super().__init__(spec["scl"], spec["sda"], spec["addr"], spec.get("reply", ()), spec.get("stretch", 0))
+        self.limits = (spec["max_low"], spec["max_high"])
+        self.scl_run = 0
+
+    def step(self, out):
+        prior_scl, prior_mode = self.p_scl, self.mode
+        bus = super().step(out)
+        self.scl_run = self.scl_run + 1 if self.p_scl == prior_scl and prior_mode else 1
+        if self.mode in ("addr", "read", "write") and self.scl_run > self.limits[self.p_scl]:
+            self.got.append(f"SCL {'high' if self.p_scl else 'low'} timeout")
+            self.mode, self.cur, self.matched, self.t_sda = "ignore", None, False, 1
+            bus[self.sda] = out[self.sda]
+        return bus
+
+
+def i2c_timed_target_device(spec, params, data, evaluate):
+    return I2cTimedTarget(spec)
+
+
+DEVICES["i2c_timed_target"] = i2c_timed_target_device
 
 
 class AsyncTarget:
@@ -1508,6 +1586,48 @@ def factory_can_oracle(cap, params, pin, **opts):
 
 
 ORACLES["factory_can"] = factory_can_oracle
+
+
+class CanReceiver:
+    """Single-frame bench CAN receiver. ACK only after stuffing and CRC validation."""
+
+    def __init__(self, period):
+        self.period = period
+        self.cycle = None
+        self.samples = []
+        self.previous = 1
+        self.ack = None
+        self.got = []
+
+    def initial(self):
+        return {"TX": 1, "ACK": 1}
+
+    def step(self, out):
+        bus = out["TX"] & out["ACK"]
+        if self.cycle is None and self.previous and not bus:
+            self.cycle = 0
+        self.previous = bus
+        if self.cycle is not None:
+            bit, phase = divmod(self.cycle, self.period)
+            if bit == self.ack:
+                bus = 0
+            if phase == self.period // 2 and self.ack is None:
+                self.samples.append(bus)
+                try:
+                    message, self.ack = decode_can_bits(self.samples)
+                except AssertionError:
+                    pass  # A partial or rejected frame receives no ACK.
+                else:
+                    self.got.append(message)
+            self.cycle += 1
+        return {"TX": bus, "ACK": bus}
+
+
+def can_receiver_device(spec, params, data, evaluate):
+    return CanReceiver(params["period"])
+
+
+DEVICES["can_receiver"] = can_receiver_device
 
 
 class CanPeer:

@@ -29,6 +29,7 @@ KIT_STATUS = C.REGS["kit"][("status", "r")][0]
 KIT_TXSTAGE = C.REGS["kit"][("tx_stage", "w")][0]
 KIT_RXWORD = C.REGS["kit"][("rx_word", "r")][0]
 KIT_RXPOP = C.REGS["kit"][("rx_pop", "w")][0]
+SEQ_IRQC = C.PAGES["seq"] + C.REGS["seq"][("irqc", "r")][0]
 SB = C.REG_BITS["kit_status"]
 TXF_FULL, RXF_EMPTY, TXF_EMPTY = 1 << SB["txf_full"], 1 << SB["rxf_empty"], 1 << SB["txf_empty"]
 
@@ -146,9 +147,9 @@ def run_device(b, sigs, dev):
         pending = dev.step(levels)
 
 
-def run(name, overrides=None, seed=1, log=print):
+def run(name, overrides=None, seed=1, log=print, *, fault=None, control=False):
     """Run protocols/<name>.yaml's test on the model. Returns (errors, bench)."""
-    comp = weavec.load(ROOT / "protocols" / f"{name}.yaml", overrides or {})
+    comp = weavec.load(ROOT / "protocols" / f"{name}.yaml", overrides or {}, fault, control=control)
     t = comp.spec.get("test") or {}
     params, sigs, lanes = comp.params, comp.pins, comp.lanes
     log(f"protocol {name}: " + "; ".join(comp.report))
@@ -195,6 +196,8 @@ def run(name, overrides=None, seed=1, log=print):
     snd, rcv = t.get("send"), t.get("receive")
 
     def rx_expect():
+        if fault is not None:
+            return bench.rx_expected(rcv, params, vec, ev)
         if rcv.get("expect_list"):
             return rcv["expect_list"]
         if "expect" in rcv:
@@ -307,11 +310,17 @@ def run(name, overrides=None, seed=1, log=print):
         yield from b.cycles(ev(t.get("drain_cycles", 2000), params, "test.drain_cycles"))
         if rcv:
             yield from pop_rx(rcv["lane"])
+        if t.get("fi_done"):
+            code = (yield from b.rd(SEQ_IRQC))[0]
+            if code != weavec.FAULT_DONE_CODE:
+                errs.append(f"fi_done was not reported (sequencer IRQ code {code:#x})")
 
     b.run(main())
     samples.update(input_samples)
     dec = t.get("decode")
-    if dec:
+    if dec and fault is not None:
+        errs += bench.fault_decode_errors(dec, samples, params, vec, log)
+    elif dec:
         try:
             got, exp = bench.run_oracle(dec, samples, params, vec)
             exp = data if exp is None else exp
@@ -328,7 +337,9 @@ def run(name, overrides=None, seed=1, log=print):
             errs.append(f"device {dev['model']} received {device.got}, expected {exp}")
         else:
             log(f"device {dev['model']}: received {len(device.got)} values, all match")
-    if rcv:
+    if rcv and fault is not None:
+        errs += bench.fault_rx_errors(rcv, got_rx, n_inv[0], rx_expect())
+    elif rcv:
         exp = rx_expect()
         max_inv = int(rcv.get("max_invalid", 0))
         if got_rx != exp:
@@ -338,6 +349,8 @@ def run(name, overrides=None, seed=1, log=print):
         else:
             log(f"receive {rcv['lane']}: {len(got_rx)} values match, {n_inv[0]} invalid")
     errs += bench.run_spec_oracle(t, samples, params, vec, log)
+    if control:
+        errs += bench.fault_control_errors(comp, samples, vec, got_rx, n_inv[0], device, ev, log)
     log(f"{name}: {b.chip.cycles} model clocks")
     return errs, b
 
@@ -347,12 +360,18 @@ def main(argv=None):
     ap.add_argument("proto")
     ap.add_argument("-D", action="append", default=[], help="param override, name=value")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--fault", metavar="NAME", help="run a fault profile and its unfaulted control")
     a = ap.parse_args(argv)
     ov = {}
     for d in a.D:
         k, _, v = d.partition("=")
         ov[k] = int(v, 0)
-    errs, _ = run(a.proto, ov, a.seed)
+    if a.fault is not None:
+        control_errs, _ = run(a.proto, ov, a.seed, fault=a.fault, control=True)
+        errs, _ = run(a.proto, ov, a.seed, fault=a.fault)
+        errs = [f"unfaulted control: {e}" for e in control_errs] + errs
+    else:
+        errs, _ = run(a.proto, ov, a.seed)
     for e in errs:
         print(f"FAIL {e}")
     print(f"{a.proto}: L1 (model) {'FAIL' if errs else 'PASS'}")

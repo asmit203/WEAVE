@@ -4,8 +4,8 @@
 is one rising clock edge. Outputs (uo_out, uio_out, uio_oe) are flop outputs, so
 they are read from the state before or after a step, as a bench would.
 
-Known gap: the sequencer readback (seq page reads, srd) is not modelled; reads of
-the seq page return 0."""
+Sequencer readback models the IRQ code used by fault campaigns. Other seq page
+reads return 0."""
 import pathlib
 import sys
 
@@ -19,6 +19,7 @@ from top_model import PG, TopModel  # noqa: E402
 from xpool_model import RouterModel, XPoolModel  # noqa: E402
 
 K, T = 4, 6
+SEQ_IRQC = C.REGS["seq"][("irqc", "r")][0]
 
 
 def pack(vals, w):
@@ -30,6 +31,7 @@ class ChipModel:
         self.seq = SeqModel(T=T, K=K)
         self.kits = [KitModel(kid=g) for g in range(K)]
         self.pool, self.xpool, self.rt, self.top = PoolModel(), XPoolModel(), RouterModel(), TopModel()
+        self.srd = 0
         self.cycles = 0
 
     # pins (flop outputs)
@@ -62,7 +64,7 @@ class ChipModel:
     def _top_in(self, ko=None, ui_in=0, rst_n=1):
         if ko is None:
             ko = self._kit_out()[0]
-        return {"rst_n": rst_n, "ui_in": ui_in, "srd": 0, "prd": self.pool.rdata, "xrd": self.xpool.rdata,
+        return {"rst_n": rst_n, "ui_in": ui_in, "srd": self.srd, "prd": self.pool.rdata, "xrd": self.xpool.rdata,
                 "krd": pack([o["rdata"] for o in ko], 8), "kpush": pack([o["rx_push"] for o in ko], 1),
                 "kmb": pack([o["mov_b"] for o in ko], 32), "kirq": pack([o["irq"] for o in ko], 1),
                 "sirq": self.seq.irq, "r_uo": self.rt.uo}
@@ -82,6 +84,7 @@ class ChipModel:
             kwr, ka, kwd = wr, a, wd
         kpage = ka >> 8
         ti = self._top_in(ko, ui_in, rst_n)
+        self.srd = s.irqc if a & 0x3F == SEQ_IRQC else 0
 
         s.step(rb, wr=int(wr and a >> 8 == PG["seq"]), waddr=a & 0x3F, wdata=wd,
                kit_flags=pack([o["flags"] for o in ko], 24), kit_rx=pack([o["mov_a"] for o in ko], 32),
