@@ -482,3 +482,8 @@ wire values, peer transactions and host RX values for profiles that receive.
   physical divider. Cassette filtering, recording leaders, block format and RX
   remain open.
   [Tarbell Cassette Interface, Kansas City format](https://www.bitsavers.org/pdf/tarbell/Tarbell_Cassette_Interface_Jan77.pdf#page=21)
+- **Commodore IEC.** The controller addresses and sends one EOI-marked byte
+  to a single listener in the fixture. The bench also checks the initial
+  listener hold-off. Talk turnaround, multiple devices, timeout recovery and
+  5 V electrical behavior remain open.
+  [Commodore 64 Programmer's Reference Guide, figure 6-4](https://www.commodore.ca/manuals/c64_programmers_reference/c64_programmers_reference_guide-06-input_output_guide.pdf#page=30)

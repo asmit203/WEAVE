@@ -145,6 +145,7 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 |---|---|---|---|---|
 | 33 | `i2c` | pass | pass | Nominal 100/400 kHz controller, sigrok `i2c`, repeated START, target stretch and absent-address NACK |
 | 33 | `i2c_target` | pass | pass | Standard/Fast-mode 7-bit target, sigrok `i2c`, same-slot ACK, writes, reads and repeated START on a wired-AND bus |
+| 39 | `commodore_iec` | Pass | Pass | Controller addresses one listener, changes ATN, sends an EOI-marked byte and unlistens at 30 and 50 us bit phases. Independent listener model, default trace matched. |
 
 Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is tracked in [B11](docs/backlog.md#b11-i2c-controller-rate-and-target-composition).
 

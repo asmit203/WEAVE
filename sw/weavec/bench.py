@@ -2690,3 +2690,94 @@ def factory_kansas_city_oracle(cap, params, pin, check):
 
 ORACLES["factory_kansas_city"] = factory_kansas_city_oracle
 # END factory hooks: kansas_city
+
+
+# BEGIN factory hooks: commodore_iec
+class CommodoreIecListener:
+    """LSB-first serial listener with ready, EOI and frame handshakes."""
+
+    def __init__(self):
+        self.got = []
+        self.clock = 0
+        self.scl = 1
+        self.sda = 1
+        self.state = "idle"
+        self.deadline = 0
+        self.bits = []
+        self.eoi = False
+        self.attention = False
+        self.rise = 0
+        self.bus = self.initial()
+        self.ready_after = 0
+
+    def initial(self):
+        return {"ATN": 1, "CLK": 1, "DATA": 1}
+
+    def step(self, out):
+        self.clock += 1
+        scl, sda, atn = (out[pin] for pin in ("CLK", "DATA", "ATN"))
+        rising, falling = scl > self.scl, scl < self.scl
+        self.scl = scl
+        drive = self.sda
+        if self.state == "idle":
+            if atn and scl and sda:
+                self.ready_after += 1
+            elif not atn and self.ready_after >= 16:
+                drive = 0
+                self.state = "holdoff"
+                self.ready_after = 0
+            elif self.ready_after < 16:
+                self.ready_after = 0
+        elif self.state == "holdoff" and rising:
+            if atn and self.got and self.got[-1] == 0x13F:
+                self.state = "idle"
+                drive = 1
+            else:
+                self.deadline = self.clock + 60 * 45
+                self.state = "ready"
+        elif self.state == "ready" and self.clock == self.deadline:
+            drive = 1
+            self.attention = not atn
+            self.eoi = False
+            self.deadline = self.clock + 60 * 220
+            self.state = "start"
+        elif self.state == "start":
+            if falling:
+                self.state = "bits"
+                self.bits.clear()
+            elif self.clock == self.deadline:
+                drive = 0
+                self.eoi = True
+                self.deadline = self.clock + 60 * 75
+                self.state = "eoi_ack"
+        elif self.state == "eoi_ack" and self.clock == self.deadline:
+            drive = 1
+            self.state = "start"
+        elif self.state == "bits":
+            if rising:
+                assert self.attention == (not atn), "IEC ATN changed inside a byte"
+                self.bits.append(sda)
+                self.rise = self.clock
+            elif falling:
+                assert self.clock - self.rise >= 60 * 20, "short IEC clock high"
+                if len(self.bits) == 8:
+                    self.got.append(lsb_value(self.bits) | (int(self.attention) << 8)
+                                    | (int(self.eoi) << 9))
+                    self.deadline = self.clock + 60 * 25
+                    self.state = "ack"
+        elif self.state == "ack" and self.clock == self.deadline:
+            self.state = "holdoff"
+            drive = 0
+        self.sda = drive
+        bus = {"DATA": drive & sda, "CLK": scl, "ATN": atn}
+        updates = {pin: level for pin, level in bus.items() if self.bus[pin] != level}
+        self.bus = bus
+        return updates
+
+
+def factory_commodore_iec_device(spec, params, data, evaluate):
+    return CommodoreIecListener()
+
+
+DEVICES["factory_commodore_iec"] = factory_commodore_iec_device
+# END factory hooks: commodore_iec
