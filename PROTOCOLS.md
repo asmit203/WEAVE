@@ -211,8 +211,10 @@ Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.co
 | 60 | `usb_pd_bmc` | 270.27, 300 and 329.67 kbps | 270.27, 300 and 329.67 kbps | 300 kbps | SOP transmit with the pool 4b5b LUT and host CRC-32; matched-clock RX delivers raw symbols. Sigrok `usb_power_delivery` plus a USB PD 3.2 model. |
 | 63 | `arinc429` | 12.5 and 100 kbps | 12.5 and 100 kbps | 100 kbps | Bipolar RZ TX and RX, reversed label byte, four-bit NULL gap, RX parity rejection. ARINC 429 Part 1 model (no sigrok decoder installed). |
 | 64 | `spdif` | 24 and 32 kHz | 24 and 32 kHz | 32 kHz | Stereo TX with B/M/W preambles, 24-bit audio, V/U/C/P bits, 192-frame blocks. Sigrok `spdif` plus an IEC 60958-1 model. TX only. |
+| 59 | `usb_ls` | 1.5 Mbit/s, phases 30 and 32 | 1.5 Mbit/s, phases 30 and 32 | Phase 32 | Address-zero EP0 IN-to-NAK, LS idle, SYNC, NRZI, receive stuffing, PID and CRC5, keep-alive, EOP and response timing. Includes bad-CRC and wrong-address token rejection. Upstream sigrok `usb_signalling`/`usb_packet` plus the [USB 1.1 timing and packet model](https://doksi.net/en/get.php?lid=1971). |
+| 61 | `tenbase_t` | 10 Mbit/s | 10 Mbit/s | 10 Mbit/s | Fixed 64-byte MAC frame from IMEM, Manchester, preamble, SFD and hardware CRC-32. Digital TX pair checked against [IEEE 802.3 clauses 3 and 14](https://www.my-wire.de/schnittstellenbeschreibung/ethernet.pdf#page=382). Packet SRAM TX, zero differential idle, NLP and RX remain open. |
 
-Both design-set rows still need L3. The HDLC oracle was written from RFC 1662
+These design-set rows still need L3. The HDLC oracle was written from RFC 1662
 in the implementation session, so the separate-author/session requirement
 remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
 ## 6. Parallel / display
@@ -222,6 +224,12 @@ remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
 | 68 | Intel 8080 / Motorola 6800 LCD bus (incl. HD44780 4-bit) | D | T SR x8 F PAR | 11-12 | – | 2-5 MHz | own model |
 | 69 | IEEE 1284 SPP (Centronics) | F | T SR x8 F E PAR | 10 | 5 V level shift | 150 kB/s | sigrok `parallel` |
 | 70 | HUB75 LED matrix (RGB x2, ABCD, CLK/LAT/OE) | F | T BC SR x6 F PAR | 13 | 5 V buffers | 10 MHz CLK | own model |
+
+### Parallel / display status
+
+| # | YAML | L1 | L2 | Trace | Profiles and coverage |
+|---|---|---|---|---|---|
+| 68 | `lcd_8080` | 24 and 48 clocks/phase | 24 and 48 clocks/phase | 24 clocks/phase | 8080-I controller, eight-bit command and data writes, register reads with dummy cycles, host RX, and turnaround checked against [ILI9341 sections 7.1.2-7.1.4 and 19.3.1](https://www.digikey.com/htmldatasheets/production/1640716/0/0/1/ILI9341-Datasheet.pdf#page=226). |
 
 ## 7. Stretch (only after 60 are counted)
 

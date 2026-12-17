@@ -1,0 +1,139 @@
+# Clause 14 digital Manchester transmit experiment. This fixed frame is
+# staged from IMEM because the packet SRAM has no transmit consumer.
+name: tenbase_t
+title: 10BASE-T digital Manchester transmit
+family: line_coded_framed
+roles: [fixed minimum-size MAC frame transmitter]
+speeds: [10 Mbit/s]
+oracle: independent IEEE 802.3 clauses 3.2 and 14 model
+faults: []
+params:
+  half: 3
+checks:
+  - {expr: "half == 3", msg: "the verified transmit schedule uses exactly three clocks per half cell"}
+# Park spare slots on halted thread 2. IDLE aliases thread 1's fetch index.
+slots: [1, 1, 1, 2, 1, 1, 1, 6]
+lanes:
+  tx:
+    thread: 1
+    config: {div: half * 256, bcn: 31, msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all]
+    mux: {lane_out2: pool_line, lane_out3: pool_line}
+    pins:
+      TXP: {dir: out, pin: uo0, from: lane_out2}
+      TXM: {dir: out, pin: uo1, from: lane_out3, mode: push_pull_inv}
+    program: |2
+          act tmr_stop
+          act coder_reset
+      idle:
+          wait !tx_empty
+          act sh_load_tx
+          act coder_reset
+          li r0, 0xAAAA
+          li r1, 0xAAAA
+          mov sh_load, r0
+          act tmr_restart, bc_clear
+          clrf bdone
+          ; BDone fires on bit 31. Clear after bit 32 has launched and load
+          ; the next word before the next first half-cell. The 32-bit
+          ; word period is a multiple of the slot-table length at 10 Mbit/s.
+          li r0, 0xAAAB
+          li r1, 0xAAAA
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x0000
+          li r1, 0x4000
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x4000
+          li r1, 0x0080
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x0040
+          li r1, 0x0000
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x0080
+          li r1, 0x11AD
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x20A0
+          li r1, 0x40C0
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x1090
+          li r1, 0x60E0
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x30B0
+          li r1, 0x50D0
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x0888
+          li r1, 0x70F0
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x28A8
+          li r1, 0x48C8
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x1898
+          li r1, 0x68E8
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x38B8
+          li r1, 0x58D8
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x0484
+          li r1, 0x78F8
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x24A4
+          li r1, 0x44C4
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x1494
+          li r1, 0x64E4
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          li r0, 0x34B4
+          li r1, 0x54D4
+          wait bdone
+          act bc_clear
+          mov sh_load, r0
+          wait bdone
+          act bc_clear
+          act crc_out
+          wait bdone
+          nop
+          act tmr_stop
+          halt
+pool:
+  # Seed is the inverse CRC state for the fixed preamble and SFD. After
+  # their 64 bits the register equals the MAC CRC initial value FFFFFFFF.
+  crc: {lane: tx, w: 32, poly: 0x04C11DB7, init: 0x13256D64, xo: 0xFFFFFFFF}
+  bp: {lane: tx, mode: 0, pol: 1, idle: 1}
+test:
+  data: [1]
+  send: {lane: tx, word: d}
+  decode:
+    oracle: factory_tenbase_t
+    expect_list:
+      - "02000000000102000000000288b5000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d"
+  drain_cycles: 1300 * half

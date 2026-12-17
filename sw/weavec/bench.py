@@ -993,6 +993,10 @@ def make_device(spec, params, data, evaluate):
         return factory_onewire_device(spec, params, data, evaluate)
     if m in DEVICES:                      # top-level registry (tools/new_proto.py)
         return DEVICES[m](spec, params, data, evaluate)
+    if m == "factory_lcd_8080":
+        return Lcd8080()
+    if m == "factory_usb_ls":
+        return UsbLsHost(params["period"])
     raise AssertionError(f"unknown device model {m}")
 
 
@@ -1993,3 +1997,204 @@ def factory_dshot_oracle(cap, params, pin):
 
 ORACLES["factory_dshot"] = factory_dshot_oracle
 # END factory hooks: dshot
+
+# BEGIN factory hooks: lcd_8080
+def factory_lcd_8080_oracle(cap, params, **opts):
+    """Decode ILI9341 8080-I strobes and check sections 7.1.2?4 and 19.3.1."""
+    got = []
+    if not cap["CS"]:
+        return got
+    # Minimum times in core clocks, rounded up from the datasheet's ns.
+    select_setup, hold = {"WR": 1, "RD": 22}, 1
+    low_width = {"WR": 1, "RD": 22}  # use the longer frame-memory read timing
+    cycle = {"WR": 4, "RD": 27}
+    high_width = {"WR": 1, "RD": 6}
+    fall, rise = {}, {}
+    select = -len(cap["CS"])
+    pending = None
+    prev = (1, 1, 1, 0, 0, 0)
+    pins = ("CS", "WR", "RD", "DC", *(f"D{j}" for j in range(8)),
+            *(f"R{j}" for j in range(8)))
+    for i, levels in enumerate(zip(*(cap[pin] for pin in pins))):
+        cs, wr, rd, dc = levels[:4]
+        bus = lsb_value(levels[4:12])
+        reply = lsb_value(levels[12:])
+        pcs, pwr, prd, pdc, pbus, preply = prev
+        if pcs and not cs:
+            select = i
+        if pending:
+            end, strobe, control, data = pending
+            if i <= end + hold:
+                assert not cs and dc == control, "LCD select/D-C hold violation"
+                if strobe == "WR":
+                    assert bus == data, "LCD write-data hold violation"
+            else:
+                pending = None
+        assert wr or rd, "LCD read and write strobes overlap"
+        assert not cs or (wr and rd), "LCD strobe active while deselected"
+        for strobe, active, prior in (("WR", wr, pwr), ("RD", rd, prd)):
+            if prior and not active:
+                assert i - select >= select_setup[strobe], "LCD select setup violation"
+                assert dc == pdc, "LCD D-C setup violation"
+                if strobe in fall:
+                    assert i - fall[strobe] >= cycle[strobe], "LCD cycle too short"
+                    assert i - rise[strobe] >= high_width[strobe], "LCD high pulse too short"
+                fall[strobe] = i
+            elif active and not prior:
+                assert i - fall[strobe] >= low_width[strobe], "LCD low pulse too short"
+                assert not cs and dc == pdc, "LCD control changed before sampling"
+                if strobe == "WR":
+                    assert bus == pbus, "LCD write-data setup violation"
+                    got.append(dc << 8 | bus)
+                else:
+                    assert dc, "LCD read requires data mode"
+                    assert reply == preply, "LCD read data changed at the sampling edge"
+                    got.append(0x200 | reply)
+                rise[strobe] = i
+                pending = (i, strobe, dc, bus)
+        prev = (cs, wr, rd, dc, bus, reply)
+    assert prev[1] and prev[2], "LCD capture ended with an active strobe"
+    return got
+
+
+ORACLES["factory_lcd_8080"] = factory_lcd_8080_oracle
+
+
+class Lcd8080:
+    """ILI9341 register subset with read dummy cycles and bidirectional OE checks."""
+
+    oe_signals = tuple(f"D{i}" for i in range(8))
+
+    def __init__(self):
+        self.got = []
+        self.command = 0
+        self.pixel_format = 0
+        self.read_index = 0
+        self.previous = (1, 1)
+        self.clock = 0
+        self.read_valid = None
+        self.release = 0
+        self.reply = 0
+        self.armed = False
+
+    def initial(self):
+        return {f"R{i}": 0 for i in range(8)}
+
+    def step(self, out):
+        self.clock += 1
+        if out["CS"] and out["WR"] and out["RD"]:
+            self.armed = True
+        if not self.armed:
+            return {}
+        wr, rd = out["WR"], out["RD"]
+        pwr, prd = self.previous
+        self.previous = wr, rd
+        selected = not out["CS"]
+        oes = [out[f"{pin}.oe"] for pin in self.oe_signals]
+        if self.clock < self.release or (selected and not rd):
+            assert not any(oes), "LCD bus contention during read or output-disable window"
+        if selected and not wr:
+            assert all(oes), "LCD controller did not drive every write-data bit"
+        if selected and wr and not pwr:
+            data = lsb_value(out[pin] for pin in self.oe_signals)
+            self.got.append(out["DC"] << 8 | data)
+            if not out["DC"]:
+                self.command, self.read_index = data, 0
+            elif self.command == 0x3A:
+                self.pixel_format = data
+        if selected and prd and not rd:
+            # Model the longer 340 ns access time and 80 ns output-disable limit.
+            self.read_valid = self.clock + 20
+            self.reply = {0x0A: 0x9C, 0x0C: self.pixel_format}[self.command] if self.read_index else 0
+        if selected and rd and not prd:
+            assert self.read_valid is not None and self.clock >= self.read_valid
+            self.got.append(0x200)
+            self.read_index += 1
+            self.release = self.clock + 5
+        if self.clock == self.read_valid:
+            return {f"R{i}": (self.reply >> i) & 1 for i in range(8)}
+        return {}
+# END factory hooks: lcd_8080
+
+
+# BEGIN factory hooks: usb_ls
+def factory_usb_ls_oracle(cap, params, **opts):
+    period = params["period"]
+    levels = [dp | dm << 1 for dp, dm in zip(cap["BUS_DP"], cap["BUS_DM"])]
+    got = []
+    last_end = None
+    for start, end, packet in frames.usb_ls_decode(levels, period):
+        if not packet:
+            got.append("keep-alive")
+        else:
+            pid = packet[0]
+            assert (pid ^ (pid >> 4)) & 15 == 15, "USB PID complement mismatch"
+            if pid == 0x69:
+                assert len(packet) == 3, "USB IN token length"
+                token = int.from_bytes(packet[1:], "little")
+                if frames.usb_crc5(token & 0x7FF) == token >> 11:
+                    got.append(f"IN {token & 127}:{(token >> 7) & 15}")
+                else:
+                    got.append("bad CRC5")
+            else:
+                assert packet == b"\x5a", "USB unexpected device packet"
+                assert last_end is not None and 2 * period <= start - last_end <= 7.5 * period, (
+                    f"USB turnaround {start - last_end} clocks")
+                got.append("NAK")
+        last_end = end
+    return got
+
+
+ORACLES["factory_usb_ls"] = factory_usb_ls_oracle
+
+
+class UsbLsHost:
+    """Drive low-speed keep-alive/IN and sample the target's enabled differential pins."""
+
+    oe_signals = ("DP", "DM")
+
+    def __init__(self, period):
+        self.period = period
+        self.wave = [2] * (5 * period)
+        for packet in (b"", frames.usb_token(0x69, 127, 0),
+                       frames.usb_token(0x69, 0, 0, corrupt=True),
+                       frames.usb_token(0x69, 0, 0)):
+            self.wave += [line for line in frames.usb_ls_symbols(packet) for _ in range(period)]
+            self.wave += [2] * (12 * period)
+        self.response_after = len(self.wave) - 13 * period
+        self.elapsed = None
+        self.reply = []
+
+    def start(self):
+        self.elapsed = 0
+
+    def initial(self):
+        return {"BUS_DP": 0, "BUS_DM": 1}
+
+    def step(self, out):
+        if self.elapsed is None:
+            return self.initial()
+        i = self.elapsed
+        self.elapsed += 1
+        line = self.wave[i] if i < len(self.wave) else 2
+        if out["DP.oe"] or out["DM.oe"]:
+            assert out["DP.oe"] and out["DM.oe"], "USB pair enabled asymmetrically"
+            assert i >= self.response_after, f"USB target drove at {i} before final host EOP at {self.response_after}"
+            line = out["DP"] | out["DM"] << 1
+        self.reply.append(line if i >= self.response_after else 2)
+        return {"BUS_DP": line & 1, "BUS_DM": line >> 1}
+
+    @property
+    def got(self):
+        return [p[0] for _, _, p in frames.usb_ls_decode(self.reply, self.period) if p]
+# END factory hooks: usb_ls
+
+
+# BEGIN factory hooks: tenbase_t
+def factory_tenbase_t_oracle(cap, params, **opts):
+    body = frames.ethernet_manchester_frame(cap["TXP"], cap["TXM"], params["half"], 72)
+    return [body.hex()]
+
+
+ORACLES["factory_tenbase_t"] = factory_tenbase_t_oracle
+# END factory hooks: tenbase_t
