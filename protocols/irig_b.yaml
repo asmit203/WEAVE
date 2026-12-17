@@ -45,15 +45,16 @@ pool:
   pc:
     lane: tx
     misc: {symw: 1}
-    # 200 us ticks, MSB tags per pc_seg are level and final segment.
-    seg: ["10 | 256", "40 | 512", 0, 0,
-          "25 | 256", "25 | 512", 0, 0,
-          "40 | 256", "10 | 512", 0, 0,
+    # 200 us ticks. Start each mark on a tick by first loading a low segment.
+    # Finish on the tick before the next mark so the thread can load the next
+    # symbol in the intervening 200 us, even when it needs another FIFO word.
+    seg: [1, "10 | 256", "39 | 512", 0,
+          1, "25 | 256", "24 | 512", 0,
+          1, "40 | 256", "9 | 512", 0,
           0, 0, 0, 0]
 test:
-  # Enable the W17 oracle after B006 year placement and pulse timing are corrected.
-  # spec_oracle: irig_b
-  # oracle_author: spec_oracles (W17, independent session)
+  spec_oracle: irig_b
+  oracle_author: spec_oracles (W17, independent session)
   drain_cycles: "225 * core_khz"
   frames:
     kind: irig_b

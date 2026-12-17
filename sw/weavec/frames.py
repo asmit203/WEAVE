@@ -1352,7 +1352,8 @@ def build_irig_b(spec, params):
                                     (30, 8, day % 100), (40, 2, day // 100), (50, 8, year)):
             bcd = int(str(value), 16)
             for bit in range(count):
-                slot = start + bit + int(bit >= 4 and start < 40)
+                # RCC 200-16 leaves an index marker between the BCD digits.
+                slot = start + bit + int(bit >= 4)
                 cells[slot] = (bcd >> bit) & 1
         tx.extend(sum(symbol << (2 * i) for i, symbol in enumerate(cells[start:start + 10]))
                   for start in range(0, 100, 10))
