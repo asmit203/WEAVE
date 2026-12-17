@@ -2358,3 +2358,141 @@ def factory_joybus_device(spec, params, data, evaluate):
 
 DEVICES["factory_joybus"] = factory_joybus_device
 # END factory hooks: joybus
+
+
+# BEGIN factory hooks: swim
+def factory_swim_oracle(cap, params, pin):
+    """UM0470 section 3.2 Figure 5 and section 3.3.2."""
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == 1, "SWIM pin must idle high"
+    lows = [duration for level, duration in runs if not level]
+    assert len(lows) >= 10 and lows[0] >= 16 * 60, "SWIM wake pulse"
+    for i, nominal in enumerate([500] * 4 + [250] * 4, 1):
+        low, high = lows[i], runs[2 * i][1]
+        assert abs(low - nominal * 60) <= nominal * 6, "SWIM entry cadence"
+        assert abs(high - nominal * 60) <= nominal * 6, "SWIM entry gap"
+    assert abs(lows[9] - 128 * params["swim_tick"]) <= 2, "SWIM target sync pulse"
+    return [1]
+
+
+ORACLES["factory_swim"] = factory_swim_oracle
+
+
+class SwimTarget:
+    def __init__(self, pin, tick):
+        self.pin, self.tick = pin, tick
+        self.got, self.bits = [], []
+        self.entry = 0
+        self.low = 0
+        self.remaining, self.level = 0, 1
+        self.pending = iter(())
+
+    def initial(self):
+        return {self.pin: 1}
+
+    def step(self, out):
+        host = out[self.pin]
+        if not host:
+            self.low += 1
+        elif self.low:
+            self._release()
+            self.low = 0
+        if not self.remaining:
+            self.level, ticks = next(self.pending, (1, 0))
+            self.remaining = ticks * self.tick
+        if self.remaining:
+            self.remaining -= 1
+        return {self.pin: host & self.level}
+
+    def _release(self):
+        if self.entry < 8:
+            if self.low >= 200 * 60:
+                self.entry += 1
+                if self.entry == 8:
+                    self.pending = iter([(1, 1100), (0, 128)])
+            return
+        bit = int(self.low < 11 * self.tick)
+        if len(self.got) == 5:
+            self.got.append(bit)
+            return
+        self.bits.append(bit)
+        count = 5 if not self.got else 10
+        if len(self.bits) != count:
+            return
+        assert self.bits[0] == 0, "SWIM host header"
+        assert sum(self.bits[1:]) % 2 == 0, "SWIM host parity"
+        value = lsb_value(reversed(self.bits[1:-1]))
+        self.got.append(value)
+        self.bits.clear()
+        response = [(1, 24 if bit else 6), (0, 2), (1, 20)]
+        if len(self.got) == 5:
+            response.append((1, 12))
+            reply = 0xA4
+            reply_bits = [1, *((reply >> i) & 1 for i in range(7, -1, -1)), reply.bit_count() & 1]
+            for bit in reply_bits:
+                response.extend(((0, 2 if bit else 20), (1, 20 if bit else 2)))
+        self.pending = iter(response)
+
+
+def factory_swim_device(spec, params, data, evaluate):
+    return SwimTarget(spec["pin"], params["swim_tick"])
+
+
+DEVICES["factory_swim"] = factory_swim_device
+
+
+def swim_sigrok_session(spec, cap):
+    """Supply capture metadata before start() in the upstream SWIM decoder."""
+    import os
+    import re
+    import subprocess
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from zipfile import ZipFile
+
+    import sigrok
+
+    stack = spec["stack"]
+    executable = os.environ.get("SIGROK_CLI")
+    if not executable:
+        assert not os.environ.get("SIGROK_REQUIRED"), "SIGROK_CLI is not set"
+        return f"sigrok {stack}: SKIPPED (set SIGROK_CLI)"
+    step = spec.get("resample", 1)
+    rate = sigrok.CLK_HZ // step
+    pin, = spec["pins"]
+    with TemporaryDirectory() as temp:
+        path = Path(temp) / "swim.sr"
+        with ZipFile(path, "w") as archive:
+            archive.writestr("version", "2")
+            archive.writestr("metadata", "[global]\nsigrok version=0.5.2\n\n[device 1]\n"
+                             f"capturefile=logic-1\ntotal probes=1\nsamplerate={rate} Hz\n"
+                             f"total analog=0\nprobe1={pin}\nunitsize=1\n")
+            archive.writestr("logic-1-1", bytes(cap[pin][::step]))
+        command = [executable, "-i", str(path), "-P", stack, "-A", spec["ann"]]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, f"sigrok-cli failed: {result.stderr.strip()}"
+    items = [line.partition(": ")[2].strip() for line in result.stdout.splitlines() if ": " in line]
+    assert not any(re.search(sigrok.FORBID, item) for item in items), f"decoder reported {items}"
+    selected = [item for item in items if re.fullmatch(spec["match"], item)]
+    assert selected == spec["expect"], f"decoded {items}, expected {spec['expect']}"
+    return f"sigrok {stack}: " + " | ".join(selected)
+
+
+_run_sigrok_binary = run_sigrok
+
+
+def run_sigrok(specs, cap, params, log=print, vectors=None):
+    """Use native sessions only for the SWIM decoder's startup metadata."""
+    errors = []
+    for spec in specs or ():
+        if not spec.get("session_archive"):
+            errors.extend(_run_sigrok_binary([spec], cap, params, log, vectors))
+            continue
+        if any(params[key] != value for key, value in spec.get("when", {}).items()):
+            continue
+        try:
+            log(swim_sigrok_session(spec, cap))
+        except AssertionError as exc:
+            errors.append(f"sigrok {spec['stack']}: {exc}")
+    return errors
+# END factory hooks: swim

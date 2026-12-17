@@ -153,6 +153,7 @@ Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is track
 | # | YAML and role | L1 | L2 | Trace | Coverage |
 |---|---|---|---|---|---|
 | 37 | `hdq`, HDQ8 controller | Pass | Pass | Pass | 200 and 210 us nominal bits (6 MHz core). TI timing model checks break, recovery, LSB-first write/read, target turnaround and missing response. |
+| 41 | `swim`, low-speed debug host | Pass | Pass | Pass | 15 and 16 core clocks per modeled SWIM clock. The pin model checks entry cadence at both settings. Sigrok `swim` checks synchronization, ROTF, address and reply at both, and entry detection at the default. |
 
 ## 4. Pulse-time coded (pulse codec block)
 

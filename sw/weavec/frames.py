@@ -1166,3 +1166,17 @@ def build_dht(spec, params):
 
 
 BUILDERS["dht"] = build_dht
+
+
+def build_swim(spec, params):
+    values = spec["list"]
+    words = []
+    for i, value in enumerate(values):
+        count = 5 if i == 0 else 10
+        parity = value.bit_count() & 1
+        word = ((value << 1) | parity) << (16 - count)
+        words.append(word | (count << 16) | (int(i == len(values) - 1) << 24))
+    return {"tx": words, "line": [], "messages": values, "device": None}
+
+
+BUILDERS["swim"] = build_swim
