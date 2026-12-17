@@ -458,3 +458,10 @@ wire values, peer transactions and host RX values for profiles that receive.
   backward reply. The fixture waits 12 half cells after the forward stop cells.
   Use `sim_scale=1` for the physical divider. Command pacing, contention, timeout
   reporting and the DALI transceiver remain open.
+- **MIL-STD-1553B.** One addressed BC-to-RT data word and one terminal status
+  word are checked, along with the Transmit Status Word mode command. The first
+  information bit is part of the configured sync pattern. The data sync relies
+  on the prior command parity ending high. General word sequences, full RX
+  Manchester validation, clock recovery and the differential transceiver remain
+  open.
+  [MIL-STD-1553B, sections 4.3.3.5 and 4.3.3.8](https://www.milstd1553.com/wp-content/uploads/2012/12/MIL-STD-1553B.pdf)

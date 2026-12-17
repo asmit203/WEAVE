@@ -2458,3 +2458,92 @@ def factory_dali_oracle(cap, params, analyzers):
 
 ORACLES["factory_dali"] = factory_dali_oracle
 # END factory hooks: dali
+
+
+# BEGIN factory hooks: mil1553
+def decode_1553_word(cells, data_sync=False):
+    """Decode the six sync cells, sixteen bits and odd parity per 1553B 4.3.3.5."""
+    sync = [0, 0, 0, 1, 1, 1] if data_sync else [1, 1, 1, 0, 0, 0]
+    assert cells[:6] == sync, "bad 1553 sync"
+    pairs = list(zip(cells[6::2], cells[7::2]))
+    assert len(pairs) == 17 and all(a != b for a, b in pairs), "bad 1553 Manchester pair"
+    bits = [a for a, _ in pairs]
+    assert sum(bits) & 1, "bad 1553 odd parity"
+    return int("".join(map(str, bits[:-1])), 2)
+
+
+class Mil1553Terminal:
+    """Return a clean status 8 us after the controller word."""
+
+    def __init__(self, with_data):
+        self.got = []
+        self.expected = [0x1861, 0xA631] if with_data else [0x1C02]
+        self.cells_in = 40 * len(self.expected)
+        self.clock = 0
+        self.started = None
+        self.cells = []
+        self.level = 0
+        self.previous = 0
+        self.rise = 0
+        word = 0x1800
+        bits = [(word >> i) & 1 for i in range(15, -1, -1)] + [1]
+        self.reply = [1, 1, 1, 0, 0, 0] + [level for bit in bits for level in (bit, 1 - bit)]
+
+    def initial(self):
+        return {"STATUS": 0}
+
+    def step(self, out):
+        self.clock += 1
+        command = out["COMMAND"]
+        if self.started is None:
+            if command and not self.previous:
+                self.rise = self.clock
+            if not command and self.previous and 88 <= self.clock - self.rise <= 92:
+                self.started = self.rise
+                self.cells = [1, 1, 1]
+            self.previous = command
+            return {}
+        cell, phase = divmod(self.clock - self.started, 30)
+        if cell < self.cells_in and phase == 15:
+            self.cells.append(command)
+            if len(self.cells) == 40:
+                self.got.append(decode_1553_word(self.cells, data_sync=cell >= 40))
+                self.cells.clear()
+        index = cell - self.cells_in - 16
+        level = self.reply[index] if 0 <= index < 40 and self.got == self.expected else 0
+        if level != self.level:
+            self.level = level
+            return {"STATUS": level}
+        return {}
+
+
+def factory_mil1553_device(spec, params, data, evaluate):
+    return Mil1553Terminal(params["with_data"])
+
+
+def factory_mil1553_oracle(cap, params, check):
+    decoded = []
+    starts = []
+    for signal in ("COMMAND", "STATUS"):
+        runs = list(pulse_runs(cap[signal]))
+        assert runs[0][0] == 0 and len(runs) > 2, f"no 1553 {signal} word"
+        start = runs[0][1]
+        starts.append(start)
+        elapsed = 0
+        for _, width in runs[1:-1]:
+            elapsed += width
+            assert abs(elapsed - 30 * round(elapsed / 30)) <= 2, "off-grid 1553 edge"
+        cells = cap[signal][start + 15:start + 1200:30]
+        decoded.append(decode_1553_word(cells))
+        if signal == "COMMAND" and params["with_data"]:
+            cells = cap[signal][start + 1215:start + 2400:30]
+            decoded.append(decode_1553_word(cells, data_sync=True))
+    # From the last controller parity midpoint to the status sync midpoint.
+    turnaround = starts[1] - starts[0] - (18 + 20 * params["with_data"]) * 60
+    assert 4 * 60 <= turnaround <= 12 * 60, f"1553 reply after {turnaround} clocks"
+    return decoded
+
+
+ORACLES["factory_mil1553"] = factory_mil1553_oracle
+DEVICES["factory_mil1553"] = factory_mil1553_device
+# END factory hooks: mil1553

@@ -1275,3 +1275,17 @@ def build_smpte_ltc(spec, params):
 
 
 BUILDERS["smpte_ltc"] = build_smpte_ltc
+
+
+def build_mil1553(spec, params):
+    """RT address 3, subaddress 3 receive, or mode code 2."""
+    words = [0x1861, 0xA631] if params["with_data"] else [0x1C02]
+    tx = []
+    for word in words:
+        parity = 1 ^ (word.bit_count() & 1)
+        payload = ((word << 1) | parity) & 0xFFFF
+        tx.append(payload << 16)
+    return {"tx": tx, "line": [0x1800], "messages": [*words, 0x1800], "device": words}
+
+
+BUILDERS["mil1553"] = build_mil1553

@@ -1,0 +1,109 @@
+# MIL-STD-1553B BC digital command/data/status interface. Queue the
+# low 15 information bits and parity, left aligned, for each TX word.
+# The configured violation includes the first address or data bit.
+name: mil1553
+title: MIL-STD-1553B command and status
+family: line_coded_framed
+roles: [bus controller one-word RT receive transfer, Transmit Status Word]
+speeds: ["1 Mbit/s"]
+oracle: "MIL-STD-1553B sections 4.3.3.2-4.3.3.5 and 4.3.3.8"
+faults: []
+params:
+  phase: 25
+  with_data: 1
+checks:
+  - {expr: "(with_data == 0) | (with_data == 1)", msg: "select mode command or one-word receive"}
+  - {expr: "(phase == 24) | (phase == 25) | (phase == 26)", msg: "select a verified status sampling phase"}
+slots: [2, 3, 3, 2, 3, 3, 6, 3]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "30 * 256", bcn: 16, msb: 1, len: 32, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all]
+    mux: {lane_out2: pool_line}
+    pins:
+      COMMAND: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop
+          act coder_reset
+      next:
+          wait !tx_empty
+          ldi r2, with_data
+          jz r2, guard_start
+          wait tx_full
+      guard_start:
+          ldi r1, 128
+      guard:
+          djnz r1, guard
+          act coder_reset
+          li r0, 0xC000
+          mov pool_in, r0
+          clrf bdone
+          act tmr_restart, bc_clear, sh_load_tx
+          wait bdone
+          jz r2, finish
+          ; The command's parity bit is zero and ends high. Starting
+          ; from high inverts the violation to data sync and a one bit.
+          mov pool_in, r0
+          act bc_clear, sh_load_tx
+          wait bdone
+      finish:
+          clrf tick
+          wait tick
+          wait tick
+          act tmr_stop
+          act coder_reset
+          jmp next
+  rx:
+    thread: 3
+    config: {div: "60 * 256", phase: phase, bcn: 20, emode0: 1,
+             rxdir: 1, msb: 1, len: 32, manual_rx_commit: 1}
+    misc: [tmr_on]
+    mux: {edge0_in: lane_in0, sampler_in: lane_in0}
+    pins:
+      STATUS: {dir: in, pin: ui0, to: lane_in0}
+    program: |2
+      next:
+          act tmr_stop
+          clrf edge0
+          wait edge0
+          clrf bdone
+          act tmr_restart, sh_clear, bc_clear
+          wait bdone
+          act tmr_stop
+          mov r1, sh_hi
+          mov r2, r1
+          andi r2, 14
+          cmpi r2, 8
+          jnf eq, next
+          mov r0, sh_lo
+          not r0, r0
+          not r1, r1
+          andi r1, 1
+          mov r2, r0
+          xor r2, r1
+          shr r3, r2, 8
+          xor r2, r3
+          shr r3, r2, 4
+          xor r2, r3
+          shr r3, r2, 2
+          xor r2, r3
+          shr r3, r2, 1
+          xor r2, r3
+          andi r2, 1
+          jf eq, next
+          wait !rx_full
+          mov rx_push, r0
+          jmp next
+pool:
+  # +++--- and zero (-+) from idle low; ---+++ and one (+-) from high.
+  bp: {lane: tx, mode: 0, vpat: 0x89}
+test:
+  frames: {kind: mil1553}
+  send: {lane: tx, word: d}
+  device: {model: factory_mil1553}
+  observe: [STATUS]
+  receive: {lane: rx, word: "w >> 1"}
+  decode: {oracle: factory_mil1553, check: mil1553}
+  timeout_cycles: 9000
+  drain_cycles: 200
