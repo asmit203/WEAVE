@@ -292,7 +292,7 @@ class SeqModel:
         pc, cf, rf_w = list(self.pc), list(self.cf), None
         if self.v3:
             pc[te] = npc
-            if redirect and te != tf:
+            if redirect and not (s0_thr and te == tf):
                 fpc[te] = npc
             if alu_set:
                 cf[te] = cf_n

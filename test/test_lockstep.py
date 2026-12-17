@@ -26,8 +26,8 @@ from kit_model import INPUTS as KIT_INPUTS, KitModel  # noqa: E402
 from pool_model import INPUTS as POOL_INPUTS, PoolModel  # noqa: E402
 from xpool_model import ROUTER_INPUTS, XPOOL_INPUTS, RouterModel, XPoolModel  # noqa: E402
 from top_model import TopModel  # noqa: E402
-from weave_asm import encode  # noqa: E402
-from test import POOL, ROUTER, XPOOL, SEQ, Pins, init_config, kit_page, rd, rd1, wr  # noqa: E402
+from weave_asm import assemble, encode  # noqa: E402
+from test import POOL, ROUTER, XPOOL, SEQ, Pins, R, init_config, kit_page, load_program, rd, rd1, start, wr  # noqa: E402
 
 PR, PBR, GR = C.REGS["pool"], C.REGS["pbuf"], C.REGS["global"]
 PBUF = C.PAGES["pbuf"]
@@ -74,8 +74,8 @@ XPOOL_STATE = {"cfg": "cfg", "rdata": "rdata", "u_t0.acc": "t0.acc", "u_t0.tick"
                "u_bc.count": "bc.count", "u_bc.done": "bc.done", "u_pm.window": "pm.window",
                "u_pm.match": "pm.match"}
 ROUTER_STATE = ("s1", "s2", "s3", "s4", "uo", "uio_out", "uio_oe", "lane_in", "warm")
-TOP_STATE = ("rst_s", "r_top", "gctl", "wsum", "rsel", "pbb", "pb_own", "pb_wp", "pb_ra", "pb_men", "pb_wen",
-             "pb_ren", "pb_addr", "pb_din", "pb_rd1", "pb_hold", "pb_q")
+TOP_STATE = ("rst_s", "r_top", "gctl", "wsum", "rsel", "pbb", "pb_own", "pb_capture", "pb_wp", "pb_ra",
+             "pb_men", "pb_wen", "pb_ren", "pb_addr", "pb_din", "pb_rd1", "pb_rpend", "pb_hold", "pb_q")
 HB_STATE = ("cs_s", "sck_s", "mosi_s", "sck_q", "bitcnt", "rx_sh", "tx_sh", "phase", "cmd", "addr", "rd_buf",
             "rd_wait", "pend_pop", "peek_req", "bus_addr", "bus_wdata", "bus_wr", "bus_rd", "bus_pop")
 
@@ -321,7 +321,7 @@ class Lockstep:
         up = self.dut.user_project
         i = {"rst_n": to_int(self.dut.rst_n.value)[0], "ui_in": to_int(self.dut.ui_in.value)[0],
              "krd": sum(to_int(h.rdata.value)[0] << (8 * k) for k, h in enumerate(self.kh))}
-        for n in ("srd", "prd", "xrd", "kpush", "kma", "kirq", "sirq", "r_uo"):
+        for n in ("srd", "prd", "xrd", "kpush", "kmb", "kirq", "sirq", "r_uo"):
             i[n] = to_int(getattr(up, n).value)[0]
         return i
 
@@ -332,7 +332,8 @@ class Lockstep:
             self.cmp(f"host.{n}", getattr(up.u_host, n), getattr(tm.hb, n))
         for n in TOP_STATE:
             self.cmp(f"top.{n}", getattr(up, n), getattr(tm, n))
-        for n, v in (("pb_write", tm.pb_men and tm.pb_wen), ("pb_read", tm.pb_rd1), ("host_rd", tm.hb.bus_rd)):
+        for n, v in (("pb_write", tm.pb_men and tm.pb_wen), ("pb_read", tm.pb_rd1),
+                     ("pb_collision", tm.pb_rpend), ("host_rd", tm.hb.bus_rd)):
             if v:
                 self.xcov[n] = self.xcov.get(n, 0) + 1
 
@@ -387,6 +388,56 @@ class Lockstep:
         self.kev[k] |= km.sticky              # sticky bits ever set (coverage)
 
 
+async def write_slots(pins, slots):
+    table, nbytes = C.REGS["seq"][("tbl", "rw")]
+    value = sum(slot << (3 * i) for i, slot in enumerate(slots))
+    await wr(pins, SEQ + table, value.to_bytes(nbytes, "little"))
+    await wr(pins, SEQ + R("seq", "commit"), 1)
+
+
+async def check_non_thread_slot_redirect(dut, thread, alias_slot, other_slot):
+    pins = await start(dut)
+    await init_config(pins)
+    await load_program(pins, 0, assemble("""
+    loop: jmp branch
+          halt
+          halt
+          halt
+    branch: jf one, loop
+    """))
+    # Either thread slot can fetch first. Both retire during the aliasing slot.
+    await write_slots(pins, [thread, other_slot, other_slot, alias_slot] * 2)
+    seq = dut.user_project.u_seq
+
+    async def retirements():
+        trace = []
+        for _ in range(400):
+            await RisingEdge(dut.clk)
+            await ReadOnly()
+            if int(seq.v3.value):
+                assert int(seq.t3.value) == thread
+                trace.append((int(seq.p3.value), int(seq.s0.value)))
+                if len(trace) == 6:
+                    break
+        return trace
+
+    trace = cocotb.start_soon(retirements())
+    await wr(pins, SEQ + R("seq", "halt", "rw"), ((1 << C.THREADS) - 1) ^ (1 << thread))
+    expected = [(0, alias_slot), (4, alias_slot)] * 3
+    actual = await trace
+    assert actual == expected, f"(execute PC, fetch slot) RTL {actual}, expected {expected}"
+
+
+@cocotb.test()
+async def test_host_slot_keeps_thread_zero_redirect(dut):
+    await check_non_thread_slot_redirect(dut, 0, C.THREADS, C.THREADS + 1)
+
+
+@cocotb.test()
+async def test_idle_slot_keeps_thread_one_redirect(dut):
+    await check_non_thread_slot_redirect(dut, 1, C.THREADS + 1, C.THREADS)
+
+
 async def host_traffic(pins, rng, rounds):
     for _ in range(rounds):
         await ClockCycles(pins.dut.clk, rng.randrange(50, 400))
@@ -398,9 +449,9 @@ async def host_traffic(pins, rng, rounds):
         elif k == "db":
             await wr(pins, SEQ + 0x0E, rng.randrange(64))
         elif k == "tbl":
-            slots = [rng.randrange(8) for _ in range(8)]
-            v = sum(x << (3 * i) for i, x in enumerate(slots))
-            await wr(pins, SEQ + 0x02, [v & 0xFF, (v >> 8) & 0xFF, v >> 16, 1])   # + commit
+            slots = [C.THREADS, C.THREADS + 1] + [rng.randrange(8) for _ in range(6)]
+            rng.shuffle(slots)
+            await write_slots(pins, slots)
         else:
             await wr(pins, SEQ + 0x10, rng.randrange(32))
 
@@ -616,7 +667,9 @@ async def xr_traffic(pins, rng, stop):
         elif op == "read":
             await rd1(pins, XPOOL + rng.choice([24, 25, 26, 0]))
         elif op == "pbo":                        # packet buffer owner kit
-            await wr(pins, PBUF + PBR[("owner", "w")][0], rng.randrange(4))
+            bits = C.REG_BITS["pbuf_owner"]
+            value = (rng.randrange(C.KITS) << bits["kit_lsb"]) | (rng.randrange(2) << bits["capture"])
+            await wr(pins, PBUF + PBR[("owner", "w")][0], value)
         elif op == "pbr":                        # read address, strobe, read the word back
             ra = rng.randrange(16)
             await wr(pins, PBUF + PBR[("raddr", "w")][0], [ra & 0xFF, ra >> 8])

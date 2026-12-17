@@ -2,7 +2,7 @@
 """Cycle-accurate model of the top-level glue in src/project.v and src/host_bridge.v:
 reset synchroniser + per-block reset flops, SPI host bridge, global control,
 write checksum, packet buffer (512x32 SRAM + its flopped port), readback mux
-and uo_out. The block outputs it consumes (srd, prd, xrd, krd, kpush, kma,
+and uo_out. The block outputs it consumes (srd, prd, xrd, krd, kpush, kmb,
 kirq, sirq, r_uo) are inputs here; their own models produce them."""
 import pathlib
 import sys
@@ -13,6 +13,7 @@ import weave_cfg as C  # noqa: E402
 PG = {n: a >> 8 for n, a in C.PAGES.items()}   # page numbers (address[15:8])
 GREG = C.REGS["global"]
 PREG = C.REGS["pbuf"]
+POWN = C.REG_BITS["pbuf_owner"]
 
 
 class HostBridge:
@@ -92,7 +93,7 @@ class HostBridge:
         self.cs_s, self.sck_s, self.mosi_s, self.sck_q = cs_s, sck_s, mosi_s, sck_q
 
 
-TOP_INPUTS = ("rst_n", "ui_in", "srd", "prd", "xrd", "krd", "kpush", "kma", "kirq", "sirq", "r_uo")
+TOP_INPUTS = ("rst_n", "ui_in", "srd", "prd", "xrd", "krd", "kpush", "kmb", "kirq", "sirq", "r_uo")
 
 
 class TopModel:
@@ -105,7 +106,7 @@ class TopModel:
         self.gctl = 0
         self.pb_own = self.pb_wp = self.pb_ra = 0
         self.pb_men = self.pb_wen = self.pb_ren = self.pb_addr = self.pb_din = 0
-        self.pb_hold = self.pb_rd1 = 0
+        self.pb_hold = self.pb_rd1 = self.pb_rpend = self.pb_capture = 0
         self.pb_mem = [0] * 512
         self.pb_q = 0                 # SRAM output register
         self.wsum = 0xFFFF
@@ -164,25 +165,29 @@ class TopModel:
             self.pb_mem[self.pb_addr] = self.pb_din
         pb_hold = self.pb_q if self.pb_rd1 else self.pb_hold
         pbw = wr and page == PG["pbuf"]
-        rstb = int(bool(pbw and off == PREG[("rd", "w")][0]))
+        pb_read = int(bool(self.pb_rpend or (pbw and off == PREG[("rd", "w")][0])))
         if not r_top:
             self.pb_own = self.pb_wp = self.pb_ra = 0
+            self.pb_capture = self.pb_rpend = 0
             self.pb_men = self.pb_wen = self.pb_ren = self.pb_addr = self.pb_din = self.pb_rd1 = 0
         else:
             own, ra = self.pb_own, self.pb_ra
+            append = self.pb_capture and (i["kpush"] >> own) & 1
             if pbw and off == PREG[("owner", "w")][0]:
-                self.pb_own = wd & 3
+                self.pb_own = (wd >> POWN["kit_lsb"]) & (self.K - 1)
+                self.pb_capture = (wd >> POWN["capture"]) & 1
             if pbw and off == PREG[("raddr", "w")][0]:
                 self.pb_ra = (self.pb_ra & 0x100) | wd
             if pbw and off == PREG[("raddr", "w")][0] + 1:
                 self.pb_ra = (self.pb_ra & 0xFF) | (wd & 1) << 8
-            self.pb_rd1 = rstb
-            if (i["kpush"] >> own) & 1:
+            self.pb_rd1 = self.pb_ren
+            self.pb_rpend = append and pb_read
+            if append:
                 self.pb_men, self.pb_wen, self.pb_ren, self.pb_addr = 1, 1, 0, self.pb_wp
-                self.pb_din = (i["kma"] >> (32 * own)) & 0xFFFFFFFF
+                self.pb_din = (i["kmb"] >> (32 * own)) & 0xFFFFFFFF
                 self.pb_wp = (self.pb_wp + 1) & 0x1FF
             else:
-                self.pb_men, self.pb_wen, self.pb_ren, self.pb_addr = rstb, 0, rstb, ra
+                self.pb_men, self.pb_wen, self.pb_ren, self.pb_addr = pb_read, 0, pb_read, ra
         self.pb_q, self.pb_hold = pb_q, pb_hold
 
         # write checksum

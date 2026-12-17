@@ -374,7 +374,8 @@ module weave_seq #(
       if (clr && cidx == FL_HOST) db[te] <= 1'b0;
       if (v3) begin
         pc[te*8 +: 8] <= npc;
-        if (redirect && te != tf) fpc[te*8 +: 8] <= npc;
+        // Only an actual same-thread fetch has already consumed the redirect.
+        if (redirect && !(s0_thr && te == tf)) fpc[te*8 +: 8] <= npc;
         if (alu_set) cf[te*2 +: 2] <= cf_n;
         case (op)
           OP_ACT:  act <= {22'd0, ir[`ISA_F_AMASK]} << (ir[`ISA_F_AGRP] * 10);
