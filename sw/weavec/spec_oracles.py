@@ -546,3 +546,33 @@ def rc_ppm(cap, params):
 
 
 ORACLES["rc_ppm"] = rc_ppm
+
+
+def ssi(cap, params):
+    """SICK SSI 8027422 §§2.2, 2.4 and Figures 2–3.
+
+    The first falling edge latches the position. Successive rising edges
+    launch bits MSB first. Sample toward the far end of each high phase.
+    """
+    clock, data = cap["CLK"], cap["DATA"]
+    half, width = params["half"], params["bits"]
+    word = []
+    positions = []
+    for start, end, level in _runs(clock):
+        if not start or not level:
+            continue
+        sample = min(end - 1, start + half - 1)
+        word.append(data[sample])
+        if end - start > 2 * half:
+            assert len(word) == width, "SSI timeout inside position"
+            binary = value = 0
+            for digit in word:
+                binary = binary ^ digit if params["gray"] else digit
+                value = (value << 1) | binary
+            positions.append(value)
+            word.clear()
+    assert not word, "SSI position capture lacks timeout"
+    return positions
+
+
+ORACLES["ssi"] = ssi

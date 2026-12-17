@@ -223,3 +223,20 @@ def test_rc_ppm_eight_channel_trainer_frame():
     assert rc_ppm({"PPM": line + marker}, {"frame_us": 22500}) == channels
     with pytest.raises(AssertionError, match="frame period"):
         rc_ppm({"PPM": line + [0] * 120 + marker}, {"frame_us": 22500})
+
+
+def test_ssi_figure_2_position_transfer():
+    from spec_oracles import ssi
+
+    # Gray position five is 0111. Idle data is high, and the final bit
+    # stays valid through the sample before the monoflop timeout.
+    clk, data = [1] * 20, [1] * 20
+    for bit in [0, 1, 1, 1]:
+        clk.extend([0] * 4 + [1] * 4)
+        data.extend([data[-1]] * 4 + [bit] * 4)
+    clk.extend([1] * 20)
+    data.extend([0] * 12 + [1] * 8)
+    params = {"half": 4, "bits": 4, "gray": 1}
+    assert ssi({"CLK": clk, "DATA": data}, params) == [5]
+    with pytest.raises(AssertionError, match="timeout inside"):
+        ssi({"CLK": clk, "DATA": data}, {**params, "bits": 5})
