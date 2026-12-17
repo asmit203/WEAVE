@@ -1332,3 +1332,73 @@ def joybus(cap, params):
 
 
 ORACLES["joybus"] = joybus
+
+
+def _irig_bcd(symbols, start, widths):
+    value = 0
+    for position, width in enumerate(widths):
+        digit = sum(symbols[start + bit] << bit for bit in range(width))
+        assert digit < 10, f"IRIG-B invalid BCD digit at index {start}"
+        value += digit * 10 ** position
+        start += 5
+    return value
+
+
+def irig_b(cap, params):
+    """RCC IRIG 200-16 section 5.3, Fig. 5-2 and Tables 5-4 to 5-6.
+
+    Decode DC level shift B006, with BCD time of year and year.
+    Appendix C Table C-1 gives the generator's pulse-to-pulse jitter.
+    https://www.trmc.osd.mil/wiki/download/attachments/113019842/200-16_IRIG_Serial_Time_Code_Formats.pdf?api=v2
+    """
+    khz = int(params["core_khz"])
+    signal = cap["IRIG"]
+    pulses = [(start, end) for start, end, value in _runs(signal) if value]
+    assert pulses and pulses[0][0] > 0 and pulses[-1][1] < len(signal), (
+        "IRIG-B capture must start and finish low"
+    )
+    assert len(pulses) >= 100 and len(pulses) % 100 in (0, 1), (
+        f"IRIG-B incomplete frame ({len(pulses)} pulses)"
+    )
+    frame_end = len(pulses) // 100 * 100
+    if frame_end < len(pulses):
+        start, end = pulses[-1]
+        width = end - start
+        assert abs(width - 8 * khz) <= 1, f"IRIG-B next-frame reference is {width / khz:.6f} ms"
+    # At most one capture clock of quantization plus the 200 ns jitter.
+    tolerance = 1 + khz / 5000
+    for (start, _), (next_start, _) in zip(pulses, pulses[1:]):
+        period = next_start - start
+        assert abs(period - 10 * khz) <= tolerance, f"IRIG-B cell {period / khz:.6f} ms"
+    fields = ((1, (4, 3)), (10, (4, 3)), (20, (4, 2)), (30, (4, 4, 2)), (50, (4, 4)))
+    data_indices = {
+        start + 5 * digit + bit
+        for start, widths in fields
+        for digit, width in enumerate(widths)
+        for bit in range(width)
+    }
+    markers = {0, *range(9, 100, 10)}
+    reserved = set(range(100)) - data_indices - markers
+    frames = []
+    for frame in range(0, frame_end, 100):
+        symbols = []
+        for index, (start, end) in enumerate(pulses[frame:frame + 100]):
+            width = end - start
+            if index in markers:
+                assert abs(width - 8 * khz) <= 1, f"IRIG-B marker {index} is {width / khz:.6f} ms"
+            else:
+                assert abs(width - 2 * khz) <= 1 or abs(width - 5 * khz) <= 1, (
+                    f"IRIG-B data pulse {index} is {width / khz:.6f} ms"
+                )
+            symbols.append(int(width > 3.5 * khz))
+        second, minute, hour, day, year = [_irig_bcd(symbols, start, widths) for start, widths in fields]
+        assert second <= 60 and minute < 60 and hour < 24 and 1 <= day <= 365 + (year % 4 == 0), (
+            f"IRIG-B invalid time {[second, minute, hour, day, year]}"
+        )
+        nonzero = sorted(i for i in reserved if symbols[i])
+        assert not nonzero, f"IRIG-B nonzero index marker(s) {nonzero}"
+        frames.append([second, minute, hour, day, year])
+    return frames
+
+
+ORACLES["irig_b"] = irig_b

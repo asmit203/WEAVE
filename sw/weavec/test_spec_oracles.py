@@ -542,3 +542,25 @@ def test_joybus_probe_and_stop_symbols(console, identity):
     assert joybus(capture(2), {"console": console}) == [0xFF, 0x55]
     with pytest.raises(AssertionError, match="Joybus controller stop low 1"):
         joybus(capture(1), {"console": console})
+
+
+def test_irig_b_b006_time_of_year():
+    from spec_oracles import irig_b
+
+    def capture(one_indices):
+        marker_indices = {0, *range(9, 100, 10), 100}
+        signal = [0] * 5
+        for index in range(101):
+            width = 8 if index in marker_indices else 5 if index in one_indices else 2
+            signal.extend([1] * (width * 10) + [0] * ((10 - width) * 10))
+        return {"IRIG": signal}
+
+    # 042 s, 18 min, 21 h, day 173, year 26.
+    ones = {2, 8, 13, 15, 20, 26, 30, 31, 35, 36, 37, 40, 51, 52, 56}
+    assert irig_b(capture(ones), {"core_khz": 10}) == [[42, 18, 21, 173, 26]]
+    with pytest.raises(AssertionError, match=r"nonzero index marker\(s\) \[54\]"):
+        irig_b(capture(ones | {54}), {"core_khz": 10})
+    bad_period = capture(ones)
+    bad_period["IRIG"][100:100] = [0, 0]
+    with pytest.raises(AssertionError, match="IRIG-B cell"):
+        irig_b(bad_period, {"core_khz": 10})
