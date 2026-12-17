@@ -414,3 +414,27 @@ def test_kansas_city_cycles_and_stop(rate):
     assert kansas_city(capture([1, 1]), params) == [0xA6]
     with pytest.raises(AssertionError, match="stop bits"):
         kansas_city(capture([0, 1]), params)
+
+
+def test_smpte_ltc_sync_and_biphase():
+    from spec_oracles import smpte_ltc
+
+    def capture(*words):
+        pin, level = [0] * 100, 0
+        for frame, sync in words:
+            bits = [frame] + [0] * 63 + sync
+            bits[27] = bits.count(0) % 2
+            for bit in bits:
+                level ^= 1
+                pin.extend([level] * 625)
+                level ^= bit
+                pin.extend([level] * 625)
+        return {"LTC": pin + [level] * 2000}
+
+    sync = [0, 0] + [1] * 12 + [0, 1]
+    params = {"fps": 30, "sim_scale": 20}
+    assert smpte_ltc(capture((0, sync), (1, sync)), params) == [[0, 0, 0, 0, 0], [0, 0, 0, 1, 0]]
+    corrupt = sync[:]
+    corrupt[-2] = 1
+    with pytest.raises(AssertionError, match="forward LTC sync"):
+        smpte_ltc(capture((0, sync), (1, corrupt)), params)

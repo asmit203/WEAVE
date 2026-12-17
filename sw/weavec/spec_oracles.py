@@ -1012,3 +1012,55 @@ def kansas_city(cap, params):
 
 
 ORACLES["kansas_city"] = kansas_city
+
+
+def smpte_ltc(cap, params):
+    """SMPTE ST 12-1:2014 §§8.2, 9.2–9.4, tables 2–5 and figure 1.
+
+    https://pub.smpte.org/pub/st12-1/st0012-1-2014.pdf#page=16
+    Decode a continuous forward LTC stream from bit boundaries and mid-bit edges.
+    """
+    fps = params["fps"]
+    half = 60_000_000 / (160 * fps * params["sim_scale"])
+    pin = cap["LTC"]
+    edges = [a for a, _, _ in _runs(pin) if a]
+    assert edges, "no LTC transitions"
+    # The digital transport quantizes the clock to an integer number of cycles.
+    cells = {0}
+    cell = 0
+    for a, b in zip(edges, edges[1:]):
+        elapsed = b - a
+        steps = round(elapsed / half)
+        assert steps in (1, 2) and abs(elapsed - steps * half) <= 2, (
+            f"LTC transition interval {elapsed} clocks, half-cell {half:.2f} clocks"
+        )
+        cell += steps
+        cells.add(cell)
+    words = []
+    for base in range(0, cell, 160):
+        assert all(base + pos in cells for pos in range(0, 160, 2)), "missing LTC bit boundary"
+        bits = [int(base + pos in cells) for pos in range(1, 160, 2)]
+        words.append(_ltc_address(bits, fps))
+    assert words and len(pin) >= edges[0] + round(160 * len(words) * half), "truncated LTC stream"
+    return words
+
+
+def _ltc_address(bits, fps):
+    assert bits[64:] == [0, 0] + [1] * 12 + [0, 1], "invalid forward LTC sync"
+    assert bits.count(0) % 2 == 0, "LTC biphase polarity correction check failed"
+
+    def field(start, width):
+        return sum(bit << i for i, bit in enumerate(bits[start:start + width]))
+
+    address = []
+    for pos, width, limit in ((48, 2, 24), (32, 3, 60), (16, 3, 60), (0, 2, fps)):
+        units = field(pos, 4)
+        value = field(pos + 8, width) * 10 + units
+        assert units <= 9 and value < limit, f"LTC address field out of range: {value}"
+        address.append(value)
+    assert not bits[10], "drop-frame LTC flag in integer-frame-rate profile"
+    groups = sum(field(4 + 8 * i, 4) << (4 * i) for i in range(8))
+    return [*address, groups]
+
+
+ORACLES["smpte_ltc"] = smpte_ltc
