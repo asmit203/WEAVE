@@ -1339,3 +1339,68 @@ def build_hub75(spec, params):
 
 
 BUILDERS["hub75"] = build_hub75
+def build_irig_b(spec, params):
+    """Pack BCD TOY and year fields into IRIG-B FIFO words."""
+    tx = []
+    for second, minute, hour, day, year in spec["list"]:
+        if not (0 <= second <= 59 and 0 <= minute <= 59 and 0 <= hour <= 23
+                and 1 <= day <= 366 and 0 <= year <= 99):
+            raise ValueError("invalid IRIG-B time fields")
+        cells = ([0] * 9 + [2]) * 10
+        cells[0] = 2
+        for start, count, value in ((1, 7, second), (10, 7, minute), (20, 6, hour),
+                                    (30, 8, day % 100), (40, 2, day // 100), (50, 8, year)):
+            bcd = int(str(value), 16)
+            for bit in range(count):
+                slot = start + bit + int(bit >= 4 and start < 40)
+                cells[slot] = (bcd >> bit) & 1
+        tx.extend(sum(symbol << (2 * i) for i, symbol in enumerate(cells[start:start + 10]))
+                  for start in range(0, 100, 10))
+    tx.append(2 | (3 << 2))
+    return {"tx": tx, "line": [], "messages": spec["list"], "device": None}
+
+
+BUILDERS["irig_b"] = build_irig_b
+
+
+def build_wiegand(spec, params):
+    """Expand a facility code and card number into a parity-framed pulse stream."""
+    payload_width = params["bits"] - 2
+    half = payload_width // 2
+    tx = []
+    for facility, card in spec["list"]:
+        if not (0 <= facility < 1 << (payload_width - 16) and 0 <= card < 65536):
+            raise ValueError("Wiegand facility or card number out of range")
+        payload = (facility << 16) | card
+        even = (payload >> half).bit_count() % 2
+        odd = 1 - (payload & ((1 << half) - 1)).bit_count() % 2
+        tx.append(even)
+        tx.extend((payload >> i) & 1 for i in range(payload_width - 1, -1, -1))
+        tx.extend((odd, 2))
+    return {"tx": tx, "line": [], "messages": spec["list"], "device": None}
+
+
+BUILDERS["wiegand"] = build_wiegand
+
+
+def build_dht(spec, params):
+    payload = spec["list"][params["sensor"] == 22]
+    checksum = sum(payload) & 255
+    return {"tx": [0], "line": [*payload, checksum], "messages": [payload], "device": None}
+
+
+BUILDERS["dht"] = build_dht
+
+
+def build_swim(spec, params):
+    values = spec["list"]
+    words = []
+    for i, value in enumerate(values):
+        count = 5 if i == 0 else 10
+        parity = value.bit_count() & 1
+        word = ((value << 1) | parity) << (16 - count)
+        words.append(word | (count << 16) | (int(i == len(values) - 1) << 24))
+    return {"tx": words, "line": [], "messages": values, "device": None}
+
+
+BUILDERS["swim"] = build_swim

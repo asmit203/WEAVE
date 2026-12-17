@@ -1,0 +1,183 @@
+# ST UM0470 Rev 4 sections 3.2 through 3.5. Low-speed ROTF of one SWIM register.
+# FIFO TX holds the MSB-aligned header/data/parity bits, their count in bits
+# 19:16, and bit 24 if the target sends a byte after ACK. Flags in RX bit 8
+# distinguish reply data from a normal ACK; 0x200 reports NACK or timeout.
+name: swim
+title: STM8 SWIM
+extends: _templates/pulse_time
+family: open_drain
+roles: [debug host with digital target]
+speeds: [low-speed 22-clock symbols at modeled 4 MHz SWIM clock]
+oracle: sigrok swim plus UM0470 entry and parity checks
+faults: []
+params:
+  swim_tick: 15
+checks:
+  - {expr: "(swim_tick - 15) * (swim_tick - 16) == 0", msg: "SWIM tick must be 15 or 16 core clocks"}
+slots: [2, 3, 3, 3, 2, 3, 6, 3]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "swim_tick * 256", bcn: 63, msb: 1, emode0: 2, emode1: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    mux: {edge0_in: lane_in0, edge1_in: lane_in0}
+    pins:
+      SWIM: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+      SWIM_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          setp 4, 4, 4
+          act tmr_stop
+          wait !tx_empty
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+          li r0, 160
+      wake:
+          wait tick
+          djnz r0, wake
+          setp 4, 4, 4
+          li r0, 8
+      entry:
+          setp 4, 4, 4
+          li r2, 2000
+          cmpi r0, 5
+          jnf lt, entry_wait_high
+          li r2, 1000
+      entry_wait_high:
+          wait tick
+          djnz r2, entry_wait_high
+          setp 4, 4, 0
+          li r2, 2000
+          cmpi r0, 5
+          jnf lt, entry_wait_low
+          li r2, 1000
+      entry_wait_low:
+          wait tick
+          djnz r2, entry_wait_low
+          djnz r0, entry
+          setp 4, 4, 4
+          clrf edge0
+          wait edge0
+          clrf edge1
+          wait edge1
+      next:
+          wait !tx_empty
+          act sh_load_tx
+          mov r0, sh_lo
+          mov r1, sh_hi
+          andi r1, 15
+      send_bit:
+          li r3, 0x8000
+          tst r0, r3
+          ldi r2, 19
+          ldi r3, 1
+          jf eq, mark
+          ldi r2, 1
+          ldi r3, 19
+      mark:
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+      low:
+          wait tick
+          djnz r2, low
+          setp 4, 4, 4
+          clrf edge0
+      high:
+          wait tick
+          djnz r3, high
+          shl r0, r0, 1
+          djnz r1, send_bit
+          clrf bdone
+          act tmr_restart, bc_clear
+          wait edge0 | bdone keep
+          jf bdone, nack
+          act tmr_restart
+          clrf tick
+          ldi r2, 9
+      ack_delay:
+          wait tick
+          djnz r2, ack_delay
+          jnf pin0, nack
+          mov r1, sh_hi
+          shr r1, r1, 8
+          jnz r1, receive
+          ldi r2, 14
+      ack_end:
+          wait tick
+          djnz r2, ack_end
+          ldi r0, 0
+          jmp report
+      receive:
+          ldi r0, 0
+          ldi r1, 10
+          ldi r3, 1
+          clrf edge0
+      recv_bit:
+          clrf bdone
+          act tmr_restart, bc_clear
+          wait edge0 | bdone keep
+          jf bdone, nack
+          clrf edge0
+          act tmr_restart
+          clrf tick
+          ldi r2, 9
+      rx_delay:
+          wait tick
+          djnz r2, rx_delay
+          shl r0, r0, 1
+          jnf pin0, rx_store
+          ori r0, 1
+          ldi r2, 1
+          xor r3, r2
+      rx_store:
+          djnz r1, recv_bit
+          cmpi r3, 0
+          jnf eq, nack
+          ldi r2, 12
+      reply_end:
+          wait tick
+          djnz r2, reply_end
+          setp 4, 4, 0
+          wait tick
+          wait tick
+          setp 4, 4, 4
+          shr r0, r0, 1
+          andi r0, 255
+          li r2, 0x100
+          or r0, r2
+          jmp report
+      nack:
+          li r0, 0x200
+      report:
+          ldi r1, 0
+          wait !rx_full
+          mov rx_push, r0
+          jmp next
+pool: {}
+test:
+  timeout_cycles: 550000
+  frames:
+    kind: swim
+    list: [1, 1, 0x00, 0x7F, 0x80]
+  send: {lane: tx, word: d}
+  receive: {lane: tx, word: w, expect_list: [0, 0, 0, 0, 0x1A4]}
+  device: {model: factory_swim, pin: SWIM}
+  device_expect: [1, 1, 0x00, 0x7F, 0x80, 1]
+  decode: {oracle: factory_swim, pin: SWIM, expect_list: [1]}
+  sigrok:
+    - &swim_capture
+      pins: [SWIM]
+      stack: swim
+      session_archive: true
+      when: {swim_tick: 15}
+      resample: 8
+      ann: "swim=protocol"
+      match: "^(enter sequence|synchronization frame|read on-the-fly|byte count 0x01|address 0x007f80|0xa4)$"
+      expect: ["enter sequence", "synchronization frame", "read on-the-fly", "byte count 0x01", "address 0x007f80", "0xa4"]
+    - <<: *swim_capture
+      when: {swim_tick: 16}
+      # At this preset the pin model checks entry cadence. Sigrok checks the
+      # sync and the full request/reply after its tight entry detector.
+      match: "^(synchronization frame|read on-the-fly|byte count 0x01|address 0x007f80|0xa4)$"
+      expect: ["synchronization frame", "read on-the-fly", "byte count 0x01", "address 0x007f80", "0xa4"]

@@ -155,6 +155,16 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 
 Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is tracked in [B11](docs/backlog.md#b11-i2c-controller-rate-and-target-composition).
 
+### Open-drain factory status
+
+| # | YAML and role | L1 | L2 | Trace | Coverage |
+|---|---|---|---|---|---|
+| 37 | `hdq`, HDQ8 controller | Pass | Pass | Pass | 200 and 210 us nominal bits (6 MHz core). TI timing model checks break, recovery, LSB-first write/read, target turnaround and missing response. |
+| 41 | `swim`, low-speed debug host | Pass | Pass | Pass | 15 and 16 core clocks per modeled SWIM clock. The pin model checks entry cadence at both settings. Sigrok `swim` checks synchronization, ROTF, address and reply at both, and entry detection at the default. |
+| 38 | `cec`, polling initiator | Pass | Pass | Pass | 2.3, 2.4 and 2.5 ms nominal data bits on the 600 kHz core preset. After an initially stuck bus clears, two contenders start together, the losing initiator retries, and sigrok `cec` checks the winning frame and both directed polls. |
+| 35 | `ps2`, device TX and host-command RX | Pass | Pass | Pass | 32 and 40 us nominal clock halves on the 6 MHz core preset. Sigrok `ps2` checks the device byte and its odd parity. The fixture checks a 120 us inhibit, a host command on rising edges and the device's ACK. |
+| 34 | `smbus`, controller | Pass | Pass | Pass | 47 and 94 kHz modal SCL rates on 6 and 12 MHz cores, respectively. Sigrok `i2c` checks Write Byte with PEC and a polled Alert Response. The fixture holds SCL low and checks release within 25–35 ms. |
+
 ## 4. Pulse-time coded (pulse codec block)
 
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
@@ -189,6 +199,11 @@ requires L2 in CI. Gate-level and physical fixtures are pending.
 | 44 | `rc_ppm`, transmitter | Pass | Pass | Pass | Eight 1 to 2 ms channel intervals with 300 us markers and a sync gap. Model and RTL passed at 20 and 22.5 ms nominal frame periods. |
 | 45 | `nec_ir`, envelope TX and demodulated RX | Pass (PyPy 3.11) | Pass | Pass (compact replay) | Tested 557.5, 562.5 and 567.5 us marks in RTL. NEC address and command with inverse bytes, trailing mark and repeat. The RX sequencer checks both mark and space widths with a kit timer. Sigrok `ir_nec` checks the envelope. The full-rate model ran 7,263,968 clocks. Compact replay matched 21,791,898 pin values. |
 | 50 | `sent`, sensor transmitter | Pass | Pass | Pass | SAE J2716 Fast Channel, 56-tick sync, status and six data nibbles, without a pause pulse. Tested recommended CRC-4 at 3.0 us and legacy at 3.6 us. The host packs the CRC and the independent pin decoder recomputes it. |
+| 52 | `irig_b`, DC level shift TX | Pass | Pass | Pass | 100 pulses/s at 600 kHz and 1 MHz core presets. RCC 200-16 model checks the 2/5/8 ms widths, reference and position markers, and the time-of-year and year fields. |
+| 55 | `morse`, baseband keyer | Pass | Pass | Pass | 5 and 40 WPM on the 60 kHz core preset. Sigrok `morse` decodes `E T / A`. The timing oracle checks dot, dash and 1/3/7-unit spaces. |
+| 54 | `wiegand`, reader TX | Pass | Pass | Pass | H10301 and H10306 with two open-drain lines, 350 us nominal cells, 50 us (26-bit) and 90 us (34-bit) low pulses and 24 ms inter-frame space on the 6 MHz core preset. Sigrok `wiegand` checks frame boundaries and bit order. |
+| 48 | `dht`, controller | Pass | Pass | Pass | DHT11 with a 20 ms start and DHT22 with a 1.2 ms start at 60 MHz. The peer supplies a 40-bit reply, sigrok `am230x` checks measurements and checksum, and the host receives all five octets. |
+| 49 | `joybus`, console host | Pass | Pass | Pass | 250 kbps probe and reset/probe, N64 at 4 us reply delay and GameCube at 6 us. Independent wire model checks both stop pulses and the three-byte identification reply. An unhandled command checks the host timeout. |
 
 Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.com/media/en/technical-documentation/data-sheets/ds18b20.pdf), [DS2431 Rev. 16](https://www.analog.com/media/en/technical-documentation/data-sheets/DS2431.pdf), [WS2812B-V5/W](https://www.world-semi.com/web/userfiles/productfile/WS2812B_V5WDatasheet_V6.1_EN.pdf), [SK6812](https://cdn-shop.adafruit.com/product-files/1138/SK6812%20LED%20datasheet%20.pdf), [Betaflight DShot](https://betaflight.com/docs/development/API/Dshot), [FlySky PPM](https://www.flysky-eu.com/manuals/pl18-ultra.pdf#page=63), [NEC timing, Microchip AN2933](https://ww1.microchip.com/downloads/en/Appnotes/AN2933-DC-Motor-Control-with-Touch-Interface-and-IR00002933A.pdf), [SAE J2716 APR2016](https://dokumen.pub/sent-single-edge-nibble-transmission-for-automotive-applications-j2716-2016-04.html).
 

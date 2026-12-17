@@ -1,0 +1,82 @@
+# HID H10301 (26-bit) and H10306 (34-bit) reader output.
+# FIFO commands 0/1 pulse D0/D1; 2 waits for the inter-frame interval.
+name: wiegand
+title: Wiegand 26/34
+extends: _templates/pulse_time
+family: pulse_time
+roles: [reader transmitter]
+speeds: [350 us bit cell with 50 to 90 us low pulse]
+oracle: sigrok wiegand and H10301/H10306 parity and timing checks
+faults: []
+params:
+  bits: 26
+  low_ticks: 10
+  core_mhz: 6
+checks:
+  - {expr: "(bits - 26) * (bits - 34) == 0", msg: "use a 26- or 34-bit frame"}
+  - {expr: "low_ticks == min(18, max(10, low_ticks))", msg: "low pulse must be 50 to 90 us in 5 us steps"}
+  - {expr: "(core_mhz - 6) * (core_mhz - 60) == 0", msg: "core presets are 6 and 60 MHz"}
+slots: [2, 3, 3, 3, 2, 3, 6, 3]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "5 * core_mhz * 256", msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      D0: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+      D1: {dir: out, pin: uio1, from: lane_out3, mode: open_drain}
+    program: |2
+          setp 12, 12, 12
+          act tmr_stop
+      next:
+          wait !tx_empty
+          act sh_load_tx
+          mov r0, sh_lo
+          cmpi r0, 2
+          jf eq, frame_gap
+          li r2, low_ticks
+          li r3, 70 - low_ticks
+          jz r0, zero
+          setp 12, 12, 4
+          jmp pulse
+      zero:
+          setp 12, 12, 8
+      pulse:
+          act tmr_restart
+          clrf tick
+      low:
+          wait tick
+          djnz r2, low
+          setp 12, 12, 12
+      high:
+          wait tick
+          djnz r3, high
+          jmp next
+      frame_gap:
+          li r3, 4800
+          act tmr_restart
+          clrf tick
+          jmp high
+pool: {}
+test:
+  drain_cycles: "25500 * core_mhz"
+  frames:
+    kind: wiegand
+    list: [[45, 5685], [160, 21930]]
+  send: {lane: tx, word: d}
+  decode: {oracle: factory_wiegand, check: fields}
+  device: {model: factory_wiegand_pullups, pins: [D0, D1]}
+  device_expect: []
+  sigrok:
+    - pins: [D0, D1]
+      when: {bits: 26}
+      stack: "wiegand:d0=0:d1=1:bitwidth_ms=1"
+      resample: 6
+      ann: "wiegand=state"
+      expect: ["26 bits 10010110100010110001101011", "26 bits 01010000001010101101010101"]
+    - pins: [D0, D1]
+      when: {bits: 34}
+      stack: "wiegand:d0=0:d1=1:bitwidth_ms=1"
+      resample: 6
+      ann: "wiegand=state"
+      expect: ["34 bits 0000000000010110100010110001101010", "34 bits 0000000001010000001010101101010101"]

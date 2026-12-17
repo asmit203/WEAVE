@@ -2778,3 +2778,750 @@ def factory_hub75_oracle(cap, params, **opts):
 
 ORACLES["factory_hub75"] = factory_hub75_oracle
 # END factory hooks: hub75
+
+# BEGIN factory hooks: irig_b
+def factory_irig_b_oracle(cap, params, pin, check):
+    """RCC 200-16 Figure 5-2 and Tables 5-4 through 5-6."""
+    clocks_ms = params["core_khz"]
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == runs[-1][0] == 0, "IRIG-B must start and end low"
+    marks = []
+    for i in range(1, len(runs), 2):
+        high = runs[i][1]
+        width = min((2, 5, 8), key=lambda ms: abs(high - ms * clocks_ms))
+        assert abs(high - width * clocks_ms) <= clocks_ms // 5, "IRIG-B invalid mark width"
+        marks.append(width)
+        if i + 2 < len(runs):
+            cell = high + runs[i + 1][1]
+            assert abs(cell - 10 * clocks_ms) <= clocks_ms // 5, "IRIG-B bit cell"
+    assert len(marks) > 1 and len(marks) % 100 == 1 and marks[-1] == 8, "IRIG-B frame count"
+
+    result = []
+    weights = (
+        dict(zip((1, 2, 3, 4, 6, 7, 8), (1, 2, 4, 8, 10, 20, 40))),
+        dict(zip((10, 11, 12, 13, 15, 16, 17), (1, 2, 4, 8, 10, 20, 40))),
+        dict(zip((20, 21, 22, 23, 25, 26), (1, 2, 4, 8, 10, 20))),
+        dict(zip((30, 31, 32, 33, 35, 36, 37, 38, 40, 41), (1, 2, 4, 8, 10, 20, 40, 80, 100, 200))),
+        dict(zip(range(50, 58), (1, 2, 4, 8, 10, 20, 40, 80))),
+    )
+    occupied = {slot for field in weights for slot in field}
+    positions = {0, *range(9, 100, 10)}
+    for offset in range(0, len(marks) - 1, 100):
+        frame = marks[offset:offset + 100]
+        assert {i for i, value in enumerate(frame) if value == 8} == positions, "IRIG-B marker positions"
+        assert all(value == 2 for i, value in enumerate(frame) if i not in positions | occupied), "IRIG-B reserved cells"
+        result.append([sum(weight for i, weight in field.items() if frame[i] == 5) for field in weights])
+    return result
+
+
+ORACLES["factory_irig_b"] = factory_irig_b_oracle
+# END factory hooks: irig_b
+
+
+# BEGIN factory hooks: morse
+def factory_morse_oracle(cap, params, pin):
+    """ITU-R M.1677-1 Annex 1 section 2, mark and gap durations."""
+    import sigrok
+
+    dit = params["core_khz"] * 1200 / params["wpm"]
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == runs[-1][0] == 0, "Morse line must idle low"
+    result = []
+    for i in range(1, len(runs), 2):
+        mark, gap = runs[i][1], runs[i + 1][1]
+        mark_units = round(mark / dit)
+        gap_units = round(gap / dit)
+        assert mark_units in (1, 3) and abs(mark - mark_units * dit) <= dit / 20, "Morse mark"
+        if i + 2 == len(runs):
+            assert gap >= 7 * dit, "Morse trailing word space"
+            gap_units = 7
+        else:
+            assert gap_units in (1, 3, 7) and abs(gap - gap_units * dit) <= dit / 20, "Morse gap"
+        result.append([mark_units, gap_units])
+    # The capture helper always labels samples as 60 MHz. The decoder's
+    # initial unit estimate must use that samplerate, even in a slow core run.
+    if params["core_khz"] != 60 or params["wpm"] not in (5, 40):
+        print(sigrok.check({
+            "pins": [pin],
+            "stack": f"morse:data=0:timeunit={dit / sigrok.CLK_HZ:.9f}",
+            "ann": "morse=letter",
+            "expect": ["e", "t", "a"],
+        }, cap, params))
+    return result
+
+
+ORACLES["factory_morse"] = factory_morse_oracle
+# END factory hooks: morse
+
+
+# BEGIN factory hooks: wiegand
+def factory_wiegand_oracle(cap, params, check):
+    """H10301/H10306: leading even and trailing odd parity."""
+    clocks_us = params["core_mhz"]
+    # Each decoded level is idle (3), D0 low (2), or D1 low (1).
+    runs = list(pulse_runs([d0 | (d1 << 1) for d0, d1 in zip(cap["D0"], cap["D1"])]))
+    assert runs and runs[0][0] == runs[-1][0] == 3, "Wiegand idle must release both wires"
+    packets, packet = [], []
+    for i in range(1, len(runs), 2):
+        active, width = runs[i]
+        assert active in (1, 2), "both Wiegand wires pulled low"
+        assert abs(width - 5 * params["low_ticks"] * clocks_us) <= 7 * clocks_us, "Wiegand pulse width"
+        packet.append("1" if active == 1 else "0")
+        gap = runs[i + 1][1]
+        if gap >= 24000 * clocks_us:
+            packets.append("".join(packet))
+            packet.clear()
+        else:
+            assert abs(gap + width - 350 * clocks_us) <= 20 * clocks_us, "Wiegand bit interval"
+    assert not packet, "Wiegand frame gap missing"
+    fields = []
+    for packet in packets:
+        assert len(packet) == params["bits"], "Wiegand frame width"
+        half = len(packet) // 2
+        assert packet[:half].count("1") % 2 == 0, "Wiegand leading parity"
+        assert packet[half:].count("1") % 2 == 1, "Wiegand trailing parity"
+        fields.append([int(packet[1:-17], 2), int(packet[-17:-1], 2)])
+    return fields
+
+
+ORACLES["factory_wiegand"] = factory_wiegand_oracle
+
+
+class WiegandPullups:
+    def __init__(self, pins):
+        self.pins = pins
+        self.got = []
+
+    def initial(self):
+        return dict.fromkeys(self.pins, 1)
+
+    def step(self, out):
+        return {pin: out[pin] for pin in self.pins}
+
+
+def factory_wiegand_pullups(spec, params, data, evaluate):
+    return WiegandPullups(spec["pins"])
+
+
+DEVICES["factory_wiegand_pullups"] = factory_wiegand_pullups
+# END factory hooks: wiegand
+
+
+# BEGIN factory hooks: dht
+class DhtSensor:
+    """Aosong AM2302 section 8.2 and DHT11 section 5 single-bus transaction."""
+
+    def __init__(self, pin, sensor, short, long):
+        self.pin = pin
+        self.minimum = 60 * (18000 if sensor == 11 else 1000)
+        # Fixed humidity/temperature frames from a virtual sensor.
+        payload = bytes.fromhex("370017004e" if sensor == 11 else "0229807b26")
+        self.reply = [(1, 30), (0, 80), (1, 80)]
+        for octet in payload:
+            for i in range(7, -1, -1):
+                self.reply.extend(((0, 50), (1, long if (octet >> i) & 1 else short)))
+        self.reply.append((0, 50))
+        self.got = []
+        self.low = 0
+        self.pending = iter(())
+        self.remaining = 0
+        self.level = 1
+
+    def initial(self):
+        return {self.pin: 1}
+
+    def step(self, out):
+        host = out[self.pin]
+        if not host:
+            self.low += 1
+        elif self.low:
+            if self.low >= self.minimum:
+                self.got.append(0)
+                self.pending = iter(self.reply)
+                self.remaining = 0
+            self.low = 0
+        if not self.remaining:
+            self.level, duration = next(self.pending, (1, 0))
+            self.remaining = duration * 60
+        self.remaining = max(0, self.remaining - 1)
+        return {self.pin: host & self.level}
+
+
+def factory_dht_device(spec, params, data, evaluate):
+    return DhtSensor(spec["pin"], params["sensor"], params["short_us"], params["long_us"])
+
+
+DEVICES["factory_dht"] = factory_dht_device
+# END factory hooks: dht
+
+
+# BEGIN factory hooks: hdq
+def factory_hdq_oracle(cap, params, pin):
+    """TI SLUA408A Figures 1-4 and Table 1 for bq2019."""
+    clocks_us = params["core_mhz"]
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == runs[-1][0] == 1, "HDQ must idle high"
+    packets, bits = [], []
+    for i in range(1, len(runs), 2):
+        low, high = runs[i][1] / clocks_us, runs[i + 1][1] / clocks_us
+        if low >= 190:
+            assert high >= 40, "HDQ break recovery"
+            bits = []
+            packets.append(bits)
+            continue
+        assert packets, "HDQ data before break"
+        if 32 <= low <= 50:
+            bits.append(1)
+        else:
+            assert 100 <= low <= 145, "HDQ invalid low pulse"
+            bits.append(0)
+        if i + 2 < len(runs) and runs[i + 2][1] < 190 * clocks_us:
+            assert 190 <= low + high <= 300, "HDQ cell or read turnaround"
+    assert all(len(packet) in (8, 16) for packet in packets), "HDQ incomplete transaction"
+    return [[sum(bit << i for i, bit in enumerate(packet[offset:offset + 8]))
+             for offset in range(0, len(packet), 8)] for packet in packets]
+
+
+ORACLES["factory_hdq"] = factory_hdq_oracle
+
+
+class HdqGauge:
+    def __init__(self, pin, address, clocks_us):
+        self.pin, self.address = pin, address
+        self.clocks_us = clocks_us
+        self.register = 0
+        self.got = []
+        self.bits = []
+        self.armed = False
+        self.low = 0
+        self.cycles = 0
+        self.reply_at = None
+
+    def initial(self):
+        return {self.pin: 1}
+
+    def step(self, out):
+        self.cycles += 1
+        host = out[self.pin]
+        if not host:
+            self.low += 1
+        elif self.low:
+            self._host_release()
+            self.low = 0
+        reply = 1
+        if self.reply_at is not None:
+            elapsed = self.cycles - self.reply_at
+            if elapsed >= 0:
+                bit, phase = divmod(elapsed, 200 * self.clocks_us)
+                if bit == 8:
+                    self.reply_at = None
+                else:
+                    reply = int(phase >= (40 if (self.register >> bit) & 1 else 120) * self.clocks_us)
+        return {self.pin: host & reply}
+
+    def _host_release(self):
+        if self.low >= 190 * self.clocks_us:
+            self.bits.clear()
+            self.armed = True
+            return
+        if not self.armed:
+            return
+        self.bits.append(int(self.low <= 50 * self.clocks_us))
+        count = len(self.bits)
+        if count == 8:
+            command = sum(bit << i for i, bit in enumerate(self.bits))
+            self.got.append([command])
+            if command < 128:
+                self.armed = False
+                if command == self.address:
+                    self.reply_at = self.cycles - self.low + 230 * self.clocks_us
+        elif count == 16:
+            value = sum(bit << i for i, bit in enumerate(self.bits[8:]))
+            self.got[-1].append(value)
+            if self.got[-1][0] & 127 == self.address:
+                self.register = value
+            self.armed = False
+
+
+def factory_hdq_device(spec, params, data, evaluate):
+    return HdqGauge(spec["pin"], spec["address"], params["core_mhz"])
+
+
+DEVICES["factory_hdq"] = factory_hdq_device
+# END factory hooks: hdq
+
+
+# BEGIN factory hooks: joybus
+def factory_joybus_oracle(cap, params, pin):
+    """Console Protocols Joybus Electrical Details (bits and transactions)."""
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == runs[-1][0] == 1, "Joybus must idle high"
+    pulses = [(runs[i][1], runs[i + 1][1]) for i in range(1, len(runs), 2)]
+    def wire_value(cells):
+        value = 0
+        for low, high in cells:
+            assert abs(low + high - 240) <= 28, "Joybus cell must be 4 us"
+            if 40 <= low <= 85:
+                value = (value << 1) | 1
+            else:
+                assert 150 <= low <= 205, "Joybus zero low pulse"
+                value <<= 1
+        return value
+
+    result, offset = [], 0
+    while offset < len(pulses):
+        assert offset + 9 <= len(pulses), "Joybus incomplete command"
+        command = wire_value(pulses[offset:offset + 8])
+        stop_low, stop_high = pulses[offset + 8]
+        assert 40 <= stop_low <= 85 and stop_high >= 180, "Joybus host stop"
+        result.append(command)
+        offset += 9
+        if command not in (0x00, 0xFF):
+            assert stop_high >= 8 * 60, "Joybus unhandled command should remain idle"
+            continue
+        assert stop_high <= 420, "Joybus controller turnaround"
+        assert offset + 25 <= len(pulses), "Joybus incomplete probe reply"
+        received = wire_value(pulses[offset:offset + 24])
+        pad_stop = pulses[offset + 24]
+        assert 40 <= pad_stop[0] <= 85 and pad_stop[1] >= 180, "Joybus controller stop"
+        expected = 0x050002 if params["console"] == 64 else 0x090003
+        assert received == expected, "Joybus controller identification"
+        offset += 25
+    return result
+
+
+ORACLES["factory_joybus"] = factory_joybus_oracle
+
+
+class JoybusPad:
+    def __init__(self, pin, console, delay_us):
+        self.pin, self.delay = pin, 60 * delay_us
+        self.low = 0
+        self.bits = []
+        self.got = []
+        self.remaining = 0
+        self.level = 1
+        self.pending = iter(())
+        identity = bytes.fromhex("050002" if console == 64 else "090003")
+        self.reply = []
+        for octet in identity:
+            for i in range(7, -1, -1):
+                mark = 60 if (octet >> i) & 1 else 180
+                self.reply.extend(((0, mark), (1, 240 - mark)))
+        self.reply.extend(((0, 60), (1, 180)))
+
+    def initial(self):
+        return {self.pin: 1}
+
+    def step(self, out):
+        host = out[self.pin]
+        if not host:
+            self.low += 1
+        elif self.low:
+            if self.low > 210:
+                self.bits.clear()
+            elif len(self.bits) == 8:
+                command = sum(bit << (7 - i) for i, bit in enumerate(self.bits))
+                self.got.append(command)
+                self.bits.clear()
+                if command in (0x00, 0xFF) and self.low <= 85:
+                    self.pending = iter([(1, self.delay), *self.reply])
+            else:
+                self.bits.append(int(self.low <= 85))
+            self.low = 0
+        if not self.remaining:
+            self.level, self.remaining = next(self.pending, (1, 0))
+        if self.remaining:
+            self.remaining -= 1
+        return {self.pin: host & self.level}
+
+
+def factory_joybus_device(spec, params, data, evaluate):
+    return JoybusPad(spec["pin"], params["console"], params["reply_delay_us"])
+
+
+DEVICES["factory_joybus"] = factory_joybus_device
+# END factory hooks: joybus
+
+
+# BEGIN factory hooks: swim
+def factory_swim_oracle(cap, params, pin):
+    """UM0470 section 3.2 Figure 5 and section 3.3.2."""
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == 1, "SWIM pin must idle high"
+    lows = [duration for level, duration in runs if not level]
+    assert len(lows) >= 10 and lows[0] >= 16 * 60, "SWIM wake pulse"
+    for i, nominal in enumerate([500] * 4 + [250] * 4, 1):
+        low, high = lows[i], runs[2 * i][1]
+        assert abs(low - nominal * 60) <= nominal * 6, "SWIM entry cadence"
+        assert abs(high - nominal * 60) <= nominal * 6, "SWIM entry gap"
+    assert abs(lows[9] - 128 * params["swim_tick"]) <= 2, "SWIM target sync pulse"
+    return [1]
+
+
+ORACLES["factory_swim"] = factory_swim_oracle
+
+
+class SwimTarget:
+    def __init__(self, pin, tick):
+        self.pin, self.tick = pin, tick
+        self.got, self.bits = [], []
+        self.entry = 0
+        self.low = 0
+        self.remaining, self.level = 0, 1
+        self.pending = iter(())
+
+    def initial(self):
+        return {self.pin: 1}
+
+    def step(self, out):
+        host = out[self.pin]
+        if not host:
+            self.low += 1
+        elif self.low:
+            self._release()
+            self.low = 0
+        if not self.remaining:
+            self.level, ticks = next(self.pending, (1, 0))
+            self.remaining = ticks * self.tick
+        if self.remaining:
+            self.remaining -= 1
+        return {self.pin: host & self.level}
+
+    def _release(self):
+        if self.entry < 8:
+            if self.low >= 200 * 60:
+                self.entry += 1
+                if self.entry == 8:
+                    self.pending = iter([(1, 1100), (0, 128)])
+            return
+        bit = int(self.low < 11 * self.tick)
+        if len(self.got) == 5:
+            self.got.append(bit)
+            return
+        self.bits.append(bit)
+        count = 5 if not self.got else 10
+        if len(self.bits) != count:
+            return
+        assert self.bits[0] == 0, "SWIM host header"
+        assert sum(self.bits[1:]) % 2 == 0, "SWIM host parity"
+        value = lsb_value(reversed(self.bits[1:-1]))
+        self.got.append(value)
+        self.bits.clear()
+        response = [(1, 24 if bit else 6), (0, 2), (1, 20)]
+        if len(self.got) == 5:
+            response.append((1, 12))
+            reply = 0xA4
+            reply_bits = [1, *((reply >> i) & 1 for i in range(7, -1, -1)), reply.bit_count() & 1]
+            for bit in reply_bits:
+                response.extend(((0, 2 if bit else 20), (1, 20 if bit else 2)))
+        self.pending = iter(response)
+
+
+def factory_swim_device(spec, params, data, evaluate):
+    return SwimTarget(spec["pin"], params["swim_tick"])
+
+
+DEVICES["factory_swim"] = factory_swim_device
+
+
+def swim_sigrok_session(spec, cap):
+    """Supply capture metadata before start() in the upstream SWIM decoder."""
+    import os
+    import re
+    import subprocess
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from zipfile import ZipFile
+
+    import sigrok
+
+    stack = spec["stack"]
+    executable = os.environ.get("SIGROK_CLI")
+    if not executable:
+        assert not os.environ.get("SIGROK_REQUIRED"), "SIGROK_CLI is not set"
+        return f"sigrok {stack}: SKIPPED (set SIGROK_CLI)"
+    step = spec.get("resample", 1)
+    rate = sigrok.CLK_HZ // step
+    pin, = spec["pins"]
+    with TemporaryDirectory() as temp:
+        path = Path(temp) / "swim.sr"
+        with ZipFile(path, "w") as archive:
+            archive.writestr("version", "2")
+            archive.writestr("metadata", "[global]\nsigrok version=0.5.2\n\n[device 1]\n"
+                             f"capturefile=logic-1\ntotal probes=1\nsamplerate={rate} Hz\n"
+                             f"total analog=0\nprobe1={pin}\nunitsize=1\n")
+            archive.writestr("logic-1-1", bytes(cap[pin][::step]))
+        command = [executable, "-i", str(path), "-P", stack, "-A", spec["ann"]]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, f"sigrok-cli failed: {result.stderr.strip()}"
+    items = [line.partition(": ")[2].strip() for line in result.stdout.splitlines() if ": " in line]
+    assert not any(re.search(sigrok.FORBID, item) for item in items), f"decoder reported {items}"
+    selected = [item for item in items if re.fullmatch(spec["match"], item)]
+    assert selected == spec["expect"], f"decoded {items}, expected {spec['expect']}"
+    return f"sigrok {stack}: " + " | ".join(selected)
+
+
+_run_sigrok_binary = run_sigrok
+
+
+def run_sigrok(specs, cap, params, log=print, vectors=None):
+    """Use native sessions only for the SWIM decoder's startup metadata."""
+    errors = []
+    for spec in specs or ():
+        if not spec.get("session_archive"):
+            errors.extend(_run_sigrok_binary([spec], cap, params, log, vectors))
+            continue
+        if any(params[key] != value for key, value in spec.get("when", {}).items()):
+            continue
+        try:
+            log(swim_sigrok_session(spec, cap))
+        except AssertionError as exc:
+            errors.append(f"sigrok {spec['stack']}: {exc}")
+    return errors
+# END factory hooks: swim
+
+
+# BEGIN factory hooks: cec
+def factory_cec_oracle(cap, params, pin):
+    """HDMI 1.3a CEC 5.2, 5.3 and 7.2 (single-header frames)."""
+    import sigrok
+
+    runs = list(pulse_runs(cap[pin]))
+    clocks_ms = params["core_khz"]
+    assert runs and runs[0][0] == 0 and runs[-1][0] == 1, "CEC stuck-low test and final idle"
+    assert runs[1][1] >= 16.8 * clocks_ms, "CEC must wait for a free bus after release"
+    runs = runs[1:]
+    pulses = [(runs[i][1] / clocks_ms, runs[i + 1][1] / clocks_ms)
+              for i in range(1, len(runs), 2)]
+    assert len(pulses) == 33, "CEC expects the winning frame and two device polls"
+    frames_seen = []
+    for offset in range(0, len(pulses), 11):
+        start, space = pulses[offset]
+        assert 3.5 <= start <= 3.9 and 4.3 <= start + space <= 4.7, "CEC start timing"
+        bits = []
+        for i, (mark, gap) in enumerate(pulses[offset + 1:offset + 11]):
+            assert 0.4 <= mark <= 0.8 or 1.3 <= mark <= 1.7, "CEC data pulse"
+            if i < 9:
+                assert 2.05 <= mark + gap <= 2.75, "CEC data period"
+            elif offset < 22:
+                assert mark + gap >= 5 * 2.4, "CEC bus-free interval"
+            bits.append(int(mark < 1))
+        header = lsb_value(reversed(bits[:8]))
+        assert bits[8] == 1 and bits[9] == int(header & 15 == 15), "CEC EOM or ACK"
+        frames_seen.append(header)
+    # Each sample corresponds to 1/600000 s. Present it to the 60 MHz
+    # capture helper at x100, then decimate to the original wire samples.
+    if clocks_ms == 600:
+        expanded = b"".join(bytes([level]) * (width * 100) for level, width in runs)
+        print(sigrok.check({
+            "pins": [pin],
+            "stack": "cec",
+            "resample": 100,
+            "match": "^(?:1f|40|41|ACK|NACK|EOM=Y)$",
+            "expect": ["EOM=Y", "ACK", "1f", "EOM=Y", "ACK", "40", "EOM=Y", "ACK", "41"],
+        }, {pin: expanded}, params))
+    return frames_seen
+
+
+ORACLES["factory_cec"] = factory_cec_oracle
+
+
+class CecContender:
+    def __init__(self, pin, bit_ticks, clocks_ms):
+        self.pin, self.clocks_ms = pin, clocks_ms
+        self.bit_clocks = bit_ticks * clocks_ms // 10
+        self.got = []
+        self.cycle = 0
+        self.previous = 1
+        self.fall = None
+        self.contender_start = None
+        self.frame = []
+        self.ack_until = 0
+        self.stuck_until = 110 * clocks_ms
+        header = 0x1F
+        self.winner = [((header >> i) & 1) for i in range(7, -1, -1)] + [1, 1]
+
+    def initial(self):
+        return {self.pin: 0}
+
+    def step(self, out):
+        self.cycle += 1
+        host = out[self.pin]
+        if self.cycle < self.stuck_until:
+            assert host, "CEC initiator must release a stuck-low bus"
+            return {self.pin: 0}
+        falling = self.previous and not host
+        rising = not self.previous and host
+        self.previous = host
+        if self.contender_start is None:
+            if not falling:
+                return {self.pin: 1}
+            self.contender_start = self.cycle
+        time = self.cycle - self.contender_start
+        start_cell = 45 * self.clocks_ms // 10
+        if time < start_cell:
+            return {self.pin: host & int(time >= 37 * self.clocks_ms // 10)}
+        index, phase = divmod(time - start_cell, self.bit_clocks)
+        if index < len(self.winner):
+            mark = (6 if self.winner[index] else 15) * self.clocks_ms // 10
+            return {self.pin: host & int(phase >= mark)}
+        if falling:
+            self.fall = self.cycle
+            if len(self.frame) == 9:
+                self.ack_until = self.cycle + 15 * self.clocks_ms // 10
+        elif rising and self.fall is not None:
+            width = self.cycle - self.fall
+            if width >= 35 * self.clocks_ms // 10:
+                self.frame.clear()
+            elif len(self.frame) == 9:
+                assert self.frame[-1] == 1, "CEC poll must set EOM"
+                self.got.append(lsb_value(reversed(self.frame[:8])))
+                self.frame.clear()
+            else:
+                self.frame.append(int(width < self.clocks_ms))
+        return {self.pin: host & int(self.cycle >= self.ack_until)}
+
+
+def factory_cec_device(spec, params, data, evaluate):
+    return CecContender(spec["pin"], params["bit_ticks"], params["core_khz"])
+
+
+DEVICES["factory_cec"] = factory_cec_device
+# END factory hooks: cec
+
+
+# BEGIN factory hooks: ps2
+def factory_ps2_oracle(cap, params, clk, dat):
+    """Chapweske, Device-to-Host and Host-to-Device Communication."""
+    clock, data = cap[clk], cap[dat]
+    falling = [i for i in range(1, len(clock)) if clock[i - 1] and not clock[i]]
+    rising = [i for i in range(1, len(clock)) if not clock[i - 1] and clock[i]]
+    assert len(falling) == len(rising) == 23, "PS/2 TX, inhibit, and host command clocks"
+    for i, (fall, rise) in enumerate(zip(falling, rising)):
+        low = rise - fall
+        if i == 11:
+            assert low >= 100 * 6 and not data[rise], "PS/2 request-to-send"
+        else:
+            assert 30 * 6 <= low <= 50 * 6, "PS/2 clock low time"
+        if i not in (10, 11, 22):
+            assert 30 * 6 <= falling[i + 1] - rise <= 50 * 6, "PS/2 clock high time"
+    command = [data[i] for i in rising[12:]]
+    assert command[9] == 1 and sum(command[:9]) % 2 == 1, "PS/2 host stop or odd parity"
+    assert not data[falling[-1]], "PS/2 device ACK"
+    return [lsb_value(command[:8])]
+
+
+ORACLES["factory_ps2"] = factory_ps2_oracle
+
+
+class Ps2Host:
+    def __init__(self, clk, dat, command):
+        self.clk, self.dat, self.command = clk, dat, command
+        self.got, self.frame = [], []
+        parity = 1 ^ (command.bit_count() & 1)
+        self.bits = deque([*((command >> i) & 1 for i in range(8)), parity, 1])
+        self.old_clock = 1
+        self.delay = 0
+        self.host_data = 1
+        self.phase = "receive"
+
+    def initial(self):
+        return {self.clk: 1, self.dat: 1}
+
+    def step(self, out):
+        clock, data = out[self.clk], out[self.dat]
+        falling = self.old_clock and not clock
+        self.old_clock = clock
+        host_clock = 1
+        if self.phase == "receive" and falling:
+            self.frame.append(data)
+            if len(self.frame) == 11:
+                assert self.frame[0] == 0 and self.frame[-1] == 1, "PS/2 device framing"
+                self.got.append(lsb_value(self.frame[1:9]))
+                self.delay = 120 * 6
+                self.phase = "interframe"
+        elif self.phase == "interframe":
+            self.delay -= 1
+            if not self.delay:
+                self.delay = 120 * 6
+                self.phase = "inhibit"
+        elif self.phase == "inhibit":
+            host_clock = 0
+            self.delay -= 1
+            if self.delay <= 10 * 6:
+                self.host_data = 0
+            if not self.delay:
+                self.phase = "send"
+        elif self.phase == "send" and falling:
+            if self.bits:
+                assert data, "PS/2 device drives data during host ownership"
+                self.host_data = self.bits.popleft()
+            else:
+                assert not data, "PS/2 device failed to drive ACK"
+                self.got.append(self.command)
+                self.phase = "idle"
+        return {self.clk: clock & host_clock, self.dat: data & self.host_data}
+
+
+def factory_ps2_device(spec, params, data, evaluate):
+    return Ps2Host(spec["clk"], spec["dat"], spec["command"])
+
+
+DEVICES["factory_ps2"] = factory_ps2_device
+# END factory hooks: ps2
+
+
+# BEGIN factory hooks: smbus
+def factory_smbus_oracle(cap, params, **opts):
+    """SMBus 3.3.1 section 6.4.1.3 and Appendix A.2."""
+    messages = i2c_oracle(cap, params, **opts)
+    assert len(messages) == 2, "SMBus Write Byte and ARA expected"
+    addr, read, octets = messages[0]
+    assert not read and len(octets) == 3, "SMBus Write Byte with PEC"
+    # The transmitted message including its PEC has a zero polynomial residue.
+    remainder = int.from_bytes(bytes([addr << 1, *octets]), "big")
+    while remainder.bit_length() > 8:
+        remainder ^= 0x107 << (remainder.bit_length() - 9)
+    assert remainder == 0, "SMBus incorrect PEC"
+    ara, read, data = messages[1]
+    assert (ara, read) == (0x0C, 1) and len(data) == 1 and data[0] >> 1 == addr, "SMBus ARA response"
+    return messages
+
+
+ORACLES["factory_smbus"] = factory_smbus_oracle
+
+
+class SmbusTarget(I2cTarget):
+    def __init__(self, scl, sda, clocks_us):
+        super().__init__(scl, sda, 0x50, [0xA0])
+        self.clocks_us = clocks_us
+        self.starts = 0
+        self.hold_from = None
+        self.released = False
+
+    def step(self, out):
+        scl, sda = out[self.scl], out[self.sda]
+        b_sda = sda & self.t_sda
+        if self.p_scl and self.p_sda and scl and not b_sda:
+            self.starts += 1
+        if self.starts == 3 and self.hold_from is None and self.p_scl and not scl:
+            self.hold_from = self.cyc
+            self.t_scl_until = self.cyc + 34000 * self.clocks_us
+        if self.hold_from is not None and not self.released and scl and sda:
+            elapsed = self.cyc - self.hold_from
+            assert 25000 * self.clocks_us <= elapsed <= 35000 * self.clocks_us, "SMBus release outside tTIMEOUT"
+            self.got.append([0x200])
+            self.released = True
+        # A target asserting SMBALERT also responds to read address 0x0C.
+        if self.mode == "addr" and self.idx == 8 and self.p_scl and not scl:
+            self.addr = 0x0C if self.byte == 0x19 else 0x50
+        return super().step(out)
+
+
+def factory_smbus_device(spec, params, data, evaluate):
+    return SmbusTarget(spec["scl"], spec["sda"], params["core_mhz"])
+
+
+DEVICES["factory_smbus"] = factory_smbus_device
+# END factory hooks: smbus

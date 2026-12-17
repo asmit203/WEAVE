@@ -1,0 +1,59 @@
+# RCC 200-16 section 5.3. Stream one two-bit symbol per cell, low pair first.
+# Ten cells per FIFO word. Symbol 3 ends a short word (e.g. a final reference).
+name: irig_b
+title: IRIG-B
+extends: _templates/pulse_time
+family: pulse_time
+roles: [DC level shift transmitter]
+speeds: [100 pulses/s]
+oracle: "RCC 200-16 section 5.3 pin timing and BCD time model"
+faults: []
+params:
+  core_khz: 600
+checks:
+  - {expr: "(core_khz - 600) * (core_khz - 1000) * (core_khz - 60000) == 0", msg: "core presets are 600 kHz, 1 MHz and 60 MHz"}
+slots: [2, 3, 3, 3, 2, 3, 6, 3]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "core_khz * 256 / 5", msb: 1, manual_rx_commit: 1}
+    pins:
+      IRIG: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act coder_reset
+          act tmr_restart
+      word:
+          wait !tx_empty
+          act sh_load_tx
+          mov r0, sh_lo
+          mov r1, sh_hi
+          ldi r3, 10
+      cell:
+          mov r2, r0
+          andi r2, 3
+          cmpi r2, 3
+          jf eq, word
+          mov pool_in, r2
+          shr r0, r0, 2
+          shl r2, r1, 14
+          or r0, r2
+          shr r1, r1, 2
+          wait pulse_done
+          djnz r3, cell
+          jmp word
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1}
+    # 200 us ticks, MSB tags per pc_seg are level and final segment.
+    seg: ["10 | 256", "40 | 512", 0, 0,
+          "25 | 256", "25 | 512", 0, 0,
+          "40 | 256", "10 | 512", 0, 0,
+          0, 0, 0, 0]
+test:
+  drain_cycles: "225 * core_khz"
+  frames:
+    kind: irig_b
+    list: [[42, 18, 21, 173, 26]]
+  send: {lane: tx, word: d}
+  decode: {oracle: factory_irig_b, pin: IRIG, check: fields}

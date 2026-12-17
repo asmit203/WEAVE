@@ -502,3 +502,25 @@ wire values, peer transactions and host RX values for profiles that receive.
 - **Evidence.** The model-only oracles were written from the cited sources
   during the profile implementation session. The catalogue's separate-author
   or separate-session oracle requirement and L3 remain open.
+
+### B18. Factory batch 1 limits (IRIG-B, Morse, Wiegand, DHT, HDQ, Joybus, SWIM, CEC, PS/2, SMBus)
+
+- **IRIG-B.** Keep the FIFO supplied for continuous second boundaries. Straight binary seconds, control functions, modulation and receive remain open. The 60 MHz configuration compiles, and the pin proofs use 600 kHz and 1 MHz cores. [RCC 200-16, section 5.3](https://www.irig106.org/docs/rcc/200-16_IRIG_Serial_Time_Code_Formats.pdf#page=35)
+
+- **Morse.** The host supplies mark and space lengths to the keyer. Adaptive receive speed, symbol decoding on chip and a keyed RF output remain open. The 60 MHz configuration compiles. [ITU-R M.1677-1, Annex 1](https://www.itu.int/rec/R-REC-M.1677-1-200910-I)
+
+- **Wiegand.** The host supplies parity-framed pulse commands. The profile covers the H10301 and H10306 field layouts, with receive and physical rise-time characterization still open. [Hikvision Wiegand format guide](https://ftp.distriseg.uy/HIKVISION/2021-24/06%20%20Access%20Control/05%20%20FAQ/Hikvision%20Access%20Control%20Wiegand%20Format.pdf#page=3)
+
+- **DHT11 / DHT22.** The host validates the checksum on the returned bytes and enforces the sensor's polling interval. Digital sweeps cover 22/78 us and 26/70 us zero/one high pulses. Timeout paths and physical pull-up behavior need separate proofs.
+
+- **HDQ.** The profile covers HDQ8 with one fixture address. HDQ16, fastest slave turnaround and physical pull-ups remain open. The 60 MHz configuration compiles. The fixture answers 230 us after the command R/W falling edge. [TI SLUA408A, Figures 1–4 and Table 1](https://www.ti.com/lit/an/slua408a/slua408a.pdf)
+
+- **Joybus.** The profile covers common three-byte probe replies. Controller state reports, accessory commands and the physical pull-up/turnaround budget remain open. [N64 Joybus transactions](https://sites.google.com/site/consoleprotocols/home/nintendo-joy-bus-documentation), [GameCube identification](https://docs.joypad.ai/protocols/GAMECUBE_JOYBUS/)
+
+- **SWIM.** The digital profile reads one register with fixed nominal clock timing. WOTF, a physical reset fixture, oscillator calibration, NACK retry and high-speed mode remain open. The upstream decoder needs a native session capture so it sees sample-rate metadata at startup. [ST UM0470, sections 3.2–3.5](https://www.st.com/content/ccc/resource/technical/document/user_manual/ca/89/41/4e/72/31/49/f4/CD00173911.pdf/files/CD00173911.pdf/jcr%3Acontent/translations/en.CD00173911.pdf#page=7)
+
+- **HDMI-CEC.** The bench covers a stuck bus at startup, one competing initiator and directed header-only polls with ACK. Multi-block messages, follower mode, NACK retry and stuck-low detection during a frame remain open. [HDMI 1.3, CEC arbitration](https://fpga.mit.edu/6205/_static/F24/default_files/CEC_HDMI_Specification.pdf#page=189)
+
+- **PS/2.** The device clocks an outbound byte and then accepts a host command after request-to-send. Host-mode emulation, in-flight inhibit/retransmit and command semantics remain open. [PS/2 device and host communications](https://www-ug.eecg.toronto.edu/msl/nios_devices/datasheets/PS2%20Protocol.htm)
+
+- **SMBus.** The host supplies PEC, checks returned data in software and polls one ARA responder. The 60 MHz configuration compiles. PEC NACK handling, SMBALERT# monitoring, competing responders and recovery with subsequent transactions remain open. [SMBus 3.3.1, sections 4.3, 6.4 and Appendix A.2](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf)

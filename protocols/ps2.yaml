@@ -1,0 +1,147 @@
+# PS/2 device: the device drives CLK in both directions. FIFO TX contains
+# 11 wire bits (start in bit 0, stop in bit 10). RX returns the command byte,
+# 0x100 on a bad stop or parity bit.
+name: ps2
+title: PS/2
+family: open_drain
+roles: [device transmitter, host command receiver]
+speeds: [32 and 40 us nominal clock halves]
+oracle: sigrok ps2 for device frames and PS/2 host turnaround model
+faults: []
+params:
+  half_ticks: 16
+checks:
+  - {expr: "(half_ticks - 16) * (half_ticks - 20) == 0", msg: "use 32 or 40 us clock halves at a 6 MHz core"}
+slots: [2, 3, 3, 3, 2, 3, 6, 3]
+lanes:
+  dev:
+    thread: 2
+    config: {div: "12 * 256", bcn: 50, msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      CLK: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+      DAT: {dir: out, pin: uio1, from: lane_out3, mode: open_drain}
+      CLK_IN: {dir: in, pin: uio0, to: lane_in2}
+      DAT_IN: {dir: in, pin: uio1, to: lane_in3}
+    program: |2
+          setp 12, 12, 12
+      idle:
+          act tmr_stop
+          jnf pin2, inhibit
+          jf tx_empty, idle
+          jnf pin3, idle
+          act sh_load_tx
+          mov r0, sh_lo
+          ldi r1, 11
+      tx:
+          ldi r2, half_ticks - 10
+          act tmr_restart
+          clrf tick
+      tx_pre:
+          wait tick
+          djnz r2, tx_pre
+          ldi r2, 1
+          tst r0, r2
+          jf eq, tx_zero
+          setp 8, 8, 8
+          jmp tx_setup
+      tx_zero:
+          setp 8, 8, 0
+      tx_setup:
+          ldi r2, 10
+      tx_high:
+          wait tick
+          djnz r2, tx_high
+          setp 4, 4, 0
+          ldi r2, half_ticks
+      tx_low:
+          wait tick
+          djnz r2, tx_low
+          setp 4, 4, 4
+          shr r0, r0, 1
+          djnz r1, tx
+          setp 8, 8, 8
+          jmp idle
+      inhibit:
+          clrf bdone
+          act tmr_restart, bc_clear
+          wait pin2 | bdone keep
+          jnf bdone, idle
+          wait pin2
+          jf pin3, idle
+          ldi r0, 0
+          ldi r1, 9                  ; eight data bits followed by parity
+          ldi r3, 0                  ; XOR of received data and parity
+      read:
+          setp 4, 4, 0
+          ldi r2, half_ticks
+          act tmr_restart
+          clrf tick
+      rx_low:
+          wait tick
+          djnz r2, rx_low
+          setp 4, 4, 4
+          ldi r2, 4
+      rx_sample:
+          wait tick
+          djnz r2, rx_sample
+          shr r0, r0, 1
+          jnf pin3, rx_hold
+          li r2, 0x100
+          or r0, r2
+          ldi r2, 1
+          xor r3, r2
+      rx_hold:
+          ldi r2, half_ticks - 4
+      rx_high:
+          wait tick
+          djnz r2, rx_high
+          djnz r1, read
+          ; The next clock carries stop. Only drive ACK after stop is released.
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+          ldi r2, half_ticks
+      stop_low:
+          wait tick
+          djnz r2, stop_low
+          setp 4, 4, 4
+          ldi r2, 6
+      stop_high:
+          wait tick
+          djnz r2, stop_high
+          jnf pin3, bad
+          cmpi r3, 1
+          jnf eq, bad
+          andi r0, 255
+          setp 8, 8, 0
+          ldi r2, half_ticks - 6
+      ack_setup:
+          wait tick
+          djnz r2, ack_setup
+          setp 4, 4, 0
+          ldi r2, half_ticks
+      ack_low:
+          wait tick
+          djnz r2, ack_low
+          setp 12, 12, 12
+      report:
+          wait !rx_full
+          mov rx_push, r0
+          jmp idle
+      bad:
+          li r0, 0x100
+          jmp report
+test:
+  timeout_cycles: 30000
+  data: [0x42A]  # 0x15 with odd parity
+  send: {lane: dev, word: d}
+  receive: {lane: dev, word: "w & 0x1FF", expect_list: [0xED]}
+  device: {model: factory_ps2, clk: CLK, dat: DAT, command: 0xED}
+  device_expect: [0x15, 0xED]
+  decode: {oracle: factory_ps2, clk: CLK, dat: DAT, expect_list: [0xED]}
+  sigrok:
+    - pins: [CLK, DAT]
+      stack: "ps2:clk=0:data=1"
+      ann: "ps2=word:parity-ok:parity-err"
+      expect: ["Data: 15", "Parity OK"]
