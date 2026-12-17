@@ -1229,3 +1229,20 @@ def ethernet_manchester_frame(positive, negative, half, octets):
     assert all(positive[stop:]), "Ethernet encoder did not end on positive polarity"
     assert data[:8] == b"\x55" * 7 + b"\xD5", "Ethernet preamble/SFD mismatch"
     return ethernet_mac_body(data[8:])
+
+
+
+def build_biss_c(spec, params):
+    """BiSS BP3, 12 position bits and active-low nE/nW, CRC per AN3."""
+    payloads = [0x0003, 0x1697, 0x2AAB, 0x3FFD, 0x2468]
+    words = []
+    for payload in payloads:
+        remainder = payload << 6
+        for bit in range(19, 5, -1):
+            if remainder & (1 << bit):
+                remainder ^= 0x43 << (bit - 6)
+        words.append((0b1010 << 20) | (payload << 6) | (0x3F ^ remainder))
+    return {"tx": words, "line": words, "messages": payloads, "device": words}
+
+
+BUILDERS["biss_c"] = build_biss_c

@@ -440,3 +440,10 @@ wire values, peer transactions and host RX values for profiles that receive.
   Vendor-specific diagnostic fields, deliberate repeated reads before timeout
   and the RS-422 fixture remain open.
   [SICK SSI interface description, §§2.2 and 2.4](https://cdn.sick.com/media/docs/9/79/079/technical_information_ssi_interface_description_en_im0100079.pdf#page=5)
+- **BiSS-C.** The single-encoder profile uses a fixed one-clock ACK,
+  active-low status bits and 25 µs timeout. It captures CDS and parks MA
+  high to send CDM zero. Variable ACK latency, CDM-one clock override,
+  register access, CRC rejection on chip and RS-422 cable timing remain open.
+  The 10 MHz result uses a ten-core-clock linked sample delay in simulation.
+  [BiSS C rev D2, Frame and Timeout](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/908/BiSS_5F00_C_5F00_protocol_5F00_D2en-_2800_1_2900_.pdf#page=6)
+  [BiSS AN3, sensor-data polynomials](https://biss-interface.com/wp-content/uploads/2025/07/BiSS_AN3_appnote_E3en.pdf)

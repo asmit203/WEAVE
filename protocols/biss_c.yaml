@@ -1,0 +1,50 @@
+# BiSS C rev D2 pp. 6–8, single point-to-point BP3 channel with fixed ACK.
+# One dummy FIFO word requests one frame. RX retains LAT through CRC.
+name: biss_c
+title: BiSS-C
+extends: spi
+roles: [master (single BP3 encoder, fixed ACK latency and CDM zero)]
+speeds: [5 MHz, 10 MHz]
+oracle: independent BiSS C rev D2 frame and AN3 CRC-6 model
+faults: []
+params: {half: 3, bits: 25, mode: 3, sample_delay: 10}
+checks:
+  - {expr: "(half == 3) | (half == 6)", msg: "BiSS clock half period must be 3 or 6 core clocks"}
+  - {expr: "(bits == 25) & (mode == 3) & (msb == 1) & (sample_delay == 10)", msg: "use the 25-clock MSB-first BiSS profile"}
+slots: [2, 3, 2, 2, 2, 3, 2, 2]
+lanes:
+  data:
+    thread: 2
+    pins:
+      MA: {dir: out, pin: uio3, from: lane_out3}
+    program: |2
+      read:
+          wait !tx_empty
+          act tmr_restart
+          wait bdone
+          sig 0
+          wait sig1
+          jmp read
+  capture:
+    thread: 3
+    config: {div: 1800 * 256}
+    misc: [tmr_on]
+    pins:
+      SLO: {dir: in, pin: uio2, to: lane_in2}
+    program: |2
+          act tmr_stop
+      pause:
+          wait sig0
+          clrf tick
+          act tmr_restart
+          wait tick
+          act tmr_stop
+          sig 1
+          jmp pause
+test:
+  frames: {kind: biss_c}
+  observe: [SLO]
+  send: {lane: data, word: 0, wait_rx: true}
+  receive: {lane: capture, word: "w >> 1"}
+  device: {model: factory_biss_c}
+  decode: {oracle: factory_biss_c, check: true}

@@ -2276,3 +2276,57 @@ def factory_ssi_oracle(cap, params, **opts):
 
 ORACLES["factory_ssi"] = factory_ssi_oracle
 # END factory hooks: ssi
+
+
+# BEGIN factory hooks: biss_c
+class BissEncoder(SsiEncoder):
+    """BiSS C D2 Figure 6. Launch LAT, ACK, STR, CDS, SCD, CRC and STP."""
+
+    def initial(self):
+        return {"SLO": 1}
+
+    def step(self, out):
+        return {"SLO": super().step({"CLK": out["MA"]})["DATA"]}
+
+
+def factory_biss_c_device(spec, params, data, evaluate):
+    return BissEncoder(data, 24, False)
+
+
+DEVICES["factory_biss_c"] = factory_biss_c_device
+
+
+def factory_biss_c_oracle(cap, params, **opts):
+    """BiSS C D2, Frame and Timeout; AN3, 6-bit CRC for sensor data."""
+    ma, slo = cap["MA"], cap["SLO"]
+    half = params["half"]
+    edges = [i for i in range(1, len(ma)) if ma[i] != ma[i - 1]]
+    if edges and ma[edges[0]]:
+        edges = edges[1:]
+    assert len(edges) % 50 == 0, "incomplete BiSS frame"
+    payloads = []
+    last = None
+    for start in range(0, len(edges), 50):
+        burst = edges[start:start + 50]
+        assert all(b - a == half for a, b in zip(burst, burst[1:])), "BiSS clock period"
+        if last is not None:
+            assert burst[0] - last > 1500, "BiSS clock restarted before timeout"
+        bits = [slo[rise + 3] for rise in burst[1::2]]
+        assert bits[:4] == [1, 0, 1, 0], "BiSS LAT/ACK/START/CDS"
+        assert bits[-1] == 0, "BiSS stop bit"
+        last = burst[-1]
+        assert not any(slo[last + 3:last + 1500]), "BiSS SLO changed during timeout"
+        assert slo[last + 1503] and ma[last + 1503], "BiSS timeout handshake or CDM"
+        payload = crc = 0
+        for bit in bits[4:-7]:
+            payload = (payload << 1) | bit
+            feedback = (crc >> 5) ^ bit
+            crc = ((crc << 1) & 0x3F) ^ (0x03 if feedback else 0)
+        wire_crc = int("".join(str(bit) for bit in bits[-7:-1]), 2)
+        assert wire_crc == (crc ^ 0x3F), "BiSS CRC-6"
+        payloads.append(payload)
+    return payloads
+
+
+ORACLES["factory_biss_c"] = factory_biss_c_oracle
+# END factory hooks: biss_c
