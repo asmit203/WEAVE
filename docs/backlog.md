@@ -331,3 +331,38 @@ wire values, peer transactions and host RX values for profiles that receive.
   grid acquired on the first flag edge. Add variable payload lengths, a
   receive clock or clock recovery, NRZ receive, and FCS-32 for broader use.
 - Both design-set profiles need the gate-level netlist for L3.
+
+### B14. LCD, USB low-speed and Ethernet profile limits
+
+- **8080-I LCD:** The controller uses two synchronized data nibbles and a
+  strobe kit, with programmable 24- or 48-clock phases at 60 MHz. The phase
+  timing excludes host SPI and inter-kit handshakes. Motorola 6800 E/R-W
+  timing, HD44780 command timing and physical display tests remain open.
+- **USB low-speed:** The profile compares a complete default-address endpoint
+  zero IN token, including PID complement and CRC5, and returns a fixed NAK.
+  SETUP/OUT, DATA0/1 with CRC16, ACK and the multi-packet device descriptor
+  transfer remain open. USB 1.1 section 7.1.18.1 gives the transmitter one
+  bit time to drive J after SE0 and requires at least two bit times from
+  SE0-to-J to the responder's SOP.
+  [USB 1.1 specification](https://doksi.net/en/get.php?lid=1971)
+- **10BASE-T:** The digital experiment uses the 20 MHz half-cell clock at
+  60 MHz core speed. The frame body comes from sequencer IMEM and the pool
+  computes the FCS in flight. The independent MAC-frame oracle checks the FCS.
+  The SRAM ports in `src/project.v` append RX words and read addressed words
+  back to the host. The four-clock half-cell trial passed with the debug
+  loader and lost framing with the normal host loader. The profile check
+  restricts operation to three clocks per half cell.
+  Add a host preload path and a kit TX refill engine with a word of lookahead
+  and an underflow indication. It must deliver at least one 32-bit word every
+  192 core clocks at 10 Mbit/s. Share the single SRAM port with the RX capture
+  path and retain host readback behavior. A generic timed TX output override
+  and idle gate would support positive TP_IDL, zero differential output and
+  16 ms link-test pulses. RX and the electrical fixture remain open.
+  [IEEE 802.3 clauses 3 and 14](https://www.my-wire.de/schnittstellenbeschreibung/ethernet.pdf#page=382)
+- **Sequencer:** The fetch thread index is slot number modulo six in
+  `src/seq.v`. In addition to HOST aliasing thread 0, IDLE aliases thread 1.
+  A redirect into a nonfetching slot can then suppress the redirected PC
+  write. Use a real enabled fetch match to decide whether to skip that write.
+  The USB and Ethernet programs park spare slots on a halted, unbound thread.
+- All three design-set rows still need L3. The reference models were written
+  from the cited specifications in the implementation session.

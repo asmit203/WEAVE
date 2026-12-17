@@ -190,8 +190,10 @@ Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is track
 |---|---|---|---|---|---|
 | 57 | `can` | 125 kbit/s (70%) and 500 kbit/s (60%) | 125 kbit/s (70%) and 500 kbit/s (60%) | 500 kbit/s | Standard and extended data frames, CRC-15, stuffing, ACK, EOF/IFS, and arbitration loss. Upstream sigrok `can` plus the [Bosch CAN 2.0 Part B](https://www.tekeye.uk/downloads/can2spec.pdf) frame checks. |
 | 58 | `hdlc` | 125 kbit/s (mark) and 312.5 kbit/s (flags) | 125 kbit/s (mark) and 312.5 kbit/s (flags) | 312.5 kbit/s | NRZ and NRZI TX, NRZI RX, flags and mark idle, two-octet body with FCS-16, abort and bad-FCS rejection, checked against [RFC 1662 section 5 and Appendix C.2](https://www.rfc-editor.org/rfc/rfc1662.html#section-5). |
+| 59 | `usb_ls` | 1.5 Mbit/s, phases 30 and 32 | 1.5 Mbit/s, phases 30 and 32 | Phase 32 | Address-zero EP0 IN-to-NAK, LS idle, SYNC, NRZI, receive stuffing, PID and CRC5, keep-alive, EOP and response timing. Includes bad-CRC and wrong-address token rejection. Upstream sigrok `usb_signalling`/`usb_packet` plus the [USB 1.1 timing and packet model](https://doksi.net/en/get.php?lid=1971). |
+| 61 | `tenbase_t` | 10 Mbit/s | 10 Mbit/s | 10 Mbit/s | Fixed 64-byte MAC frame from IMEM, Manchester, preamble, SFD and hardware CRC-32. Digital TX pair checked against [IEEE 802.3 clauses 3 and 14](https://www.my-wire.de/schnittstellenbeschreibung/ethernet.pdf#page=382). Packet SRAM TX, zero differential idle, NLP and RX remain open. |
 
-Both design-set rows still need L3. The HDLC oracle was written from RFC 1662
+These four design-set rows still need L3. The HDLC oracle was written from RFC 1662
 in the implementation session, so the separate-author/session requirement
 remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
 
@@ -202,6 +204,12 @@ remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
 | 68 | Intel 8080 / Motorola 6800 LCD bus (incl. HD44780 4-bit) | D | T SR x8 F PAR | 11-12 | – | 2-5 MHz | own model |
 | 69 | IEEE 1284 SPP (Centronics) | F | T SR x8 F E PAR | 10 | 5 V level shift | 150 kB/s | sigrok `parallel` |
 | 70 | HUB75 LED matrix (RGB x2, ABCD, CLK/LAT/OE) | F | T BC SR x6 F PAR | 13 | 5 V buffers | 10 MHz CLK | own model |
+
+### Parallel / display status
+
+| # | YAML | L1 | L2 | Trace | Profiles and coverage |
+|---|---|---|---|---|---|
+| 68 | `lcd_8080` | 24 and 48 clocks/phase | 24 and 48 clocks/phase | 24 clocks/phase | 8080-I controller, eight-bit command and data writes, register reads with dummy cycles, host RX, and turnaround checked against [ILI9341 sections 7.1.2-7.1.4 and 19.3.1](https://www.digikey.com/htmldatasheets/production/1640716/0/0/1/ILI9341-Datasheet.pdf#page=226). |
 
 ## 7. Stretch (only after 60 are counted)
 
