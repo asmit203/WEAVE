@@ -91,6 +91,6 @@ pool: {}
 test:
   data: [0x128, 0x160, 0x2A6, 0x53F]
   send: {lane: ctl, word: d}
-  device: {model: factory_commodore_iec}
+  device: {model: commodore_iec_external_listener}
   device_expect: [0x128, 0x160, 0x2A6, 0x13F]
   drain_cycles: 270000
