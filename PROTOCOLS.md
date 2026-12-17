@@ -229,7 +229,7 @@ Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.co
 | 64 | S/PDIF (biphase-mark, B/M/W preambles) | D | T S BP SR F M | 1 PP | optical or coax driver | 48 kHz frames | sigrok `spdif` |
 | 65 | SMPTE LTC timecode | F C | T S BP SR F M | 1 PP | – | 2.4 kbps | own model |
 | 66 | DALI (Manchester, 1200 bps) | F | T S BP SR F | 2 | DALI PHY | 1200 bps | sigrok `dali` |
-| 67 | ARM SWO (Manchester or NRZ) | F | T S BP SR F | 1 in | – | up to 6 Mbps | sigrok `arm_tpiu`/`arm_itm` |
+| 67 | ARM SWO (Manchester or NRZ) | F | T S BP SR F | 1 in | – | up to 6 Mbps | sigrok `arm_itm` (direct SWO bypasses the TPIU formatter, Arm DDI 0337H §11.2.3) |
 
 ### Line-coded / framed status
 
