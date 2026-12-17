@@ -2,7 +2,7 @@
 import pytest
 
 from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
-from spec_oracles import iolink, irda_sir, pdm, psx, sgpio
+from spec_oracles import iolink, irda_sir, pdm, psx, sgpio, updi
 
 
 def _iso_capture(*attempts):
@@ -146,3 +146,17 @@ def test_iolink_type0_write_with_Annex_A_checksum():
     capture = wake + _async_line([0x21, 0x16, 0x55], period, parity=1)
     with pytest.raises(AssertionError, match="CK6"):
         iolink({"CQ_OUT": capture}, {"period": period})
+
+
+def test_updi_break_synch_and_cs_command_formats():
+    period = 32
+    initial = [1] * period + [0] * (12 * period)
+    data = [0x55, 0xC2, 0x19, 0x55, 0x82, 0x19]
+    line = initial + _async_line(data, period, parity=1, stops=2)
+    assert updi({"UPDI": line}, {"period": period}) == [
+        "break", {"stcs": [2, 0x19]}, {"ldcs": 2, "value": 0x19}
+    ]
+    data[3] = 0x54
+    with pytest.raises(AssertionError, match="without SYNCH"):
+        updi({"UPDI": initial + _async_line(data, period, parity=1, stops=2)},
+             {"period": period})

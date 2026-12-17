@@ -372,3 +372,29 @@ def iolink(cap, params):
         assert ckt & 0x3F == _ck6(mc, ckt, od), "incorrect IO-Link CK6"
         values.append({"type": kind, "mc": mc, "od": od})
     return values
+
+
+def updi(cap, params):
+    """Microchip AVR DA UPDI §§30.3.1–30.3.1.3 and 30.3.3.5–30.3.3.6.
+
+    Decode BREAK, SYNCH and the half-duplex LDCS / STCS exchange.
+    """
+    period = params["period"]
+    stream = iter(_async_bytes(cap["UPDI"], period, parity=1, stops=2,
+                               break_range=(12 * period - 1, float("inf"))))
+    messages = []
+    for _, sync in stream:
+        if sync is None:
+            messages.append("break")
+            continue
+        assert sync == 0x55, f"UPDI instruction without SYNCH, got {sync:#04x}"
+        _, opcode = next(stream, (None, None))
+        assert opcode is not None and opcode >> 4 in (8, 12), "UPDI expected LDCS or STCS"
+        _, value = next(stream, (None, None))
+        assert value is not None, "UPDI CS exchange is missing an octet"
+        address = opcode & 15
+        if opcode >> 4 == 8:
+            messages.append({"ldcs": address, "value": value})
+        else:
+            messages.append({"stcs": [address, value]})
+    return messages
