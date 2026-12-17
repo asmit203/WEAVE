@@ -57,6 +57,9 @@ jobs:
           cd test
           for p in ../protocols/*.yaml; do make proto P=$(basename $p .yaml) || exit 1; done
 
+      - name: Check protocol scoreboard count
+        run: python tools/scoreboard.py --check --run
+
       - name: UART framing, clock mismatch, and 300 baud
         run: cd test && UART_SIGROK=sigrok-cli make uart-check uart-slow-check
 
