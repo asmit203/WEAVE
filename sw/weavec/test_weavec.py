@@ -18,12 +18,11 @@ PROTOS = sorted((ROOT / "protocols").glob("*.yaml"))
 UNFAULTED_IMAGES = json.loads(pathlib.Path(__file__).with_name("unfaulted_images.json").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("path", PROTOS, ids=[p.stem for p in PROTOS])
-def test_unfaulted_image_matches_pre_campaign_compiler(path):
+@pytest.mark.parametrize("name", UNFAULTED_IMAGES)
+def test_unfaulted_image_matches_pre_campaign_compiler(name):
     # Captured with the compiler and protocol YAMLs at 1b74a01 before adding profiles.
-    if path.stem in UNFAULTED_IMAGES:
-        image = json.dumps(W.load(path).image, separators=(",", ":")).encode()
-        assert hashlib.sha256(image).hexdigest() == UNFAULTED_IMAGES[path.stem]
+    image = json.dumps(W.load(ROOT / "protocols" / f"{name}.yaml").image, separators=(",", ":")).encode()
+    assert hashlib.sha256(image).hexdigest() == UNFAULTED_IMAGES[name]
 
 
 @pytest.mark.parametrize("path", PROTOS, ids=[p.stem for p in PROTOS])

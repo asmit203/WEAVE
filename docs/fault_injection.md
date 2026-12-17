@@ -84,3 +84,8 @@ stuffing decision. Its bench receiver withholds ACK for an invalid frame. The
 I²C target fixture has a configurable SCL watchdog. A high or low timeout aborts
 the address transaction and the controller observes a NACK. The watchdog limit
 belongs to the fixture.
+
+`make proto-fault P=uart_selftest` runs the on-chip UART loopback demonstration.
+The RX sequencer computes parity and checks the stop bit. It pushes `0x100` for
+bad parity or `0x200` for a bad stop bit into its FIFO, and the control returns
+the received payload. The host reads those status words over SPI.
