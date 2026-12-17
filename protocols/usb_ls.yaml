@@ -1,0 +1,114 @@
+# Device endpoint zero, default address. The RX chain acquires the first SYNC edge
+# and removes NRZI + stuffing. This profile answers IN with a fixed NAK.
+name: usb_ls
+title: USB 1.1 low-speed endpoint-zero NAK
+family: line_coded_framed
+roles: [default-address endpoint-zero IN responder]
+speeds: [1.5 Mbit/s]
+oracle: USB 1.1 sections 7.1 and 8.3, sigrok usb_signalling and usb_packet
+faults: [bad token CRC5, wrong address]
+params:
+  period: 40
+  phase: 32
+checks:
+  - {expr: "period == 40", msg: "USB low speed needs 40 clocks per bit at 60 MHz"}
+  - {expr: "(phase == 30) | (phase == 32)", msg: "use a verified SYNC sampling phase"}
+# Park spare slots on halted thread 2. IDLE aliases thread 1's fetch index.
+slots: [1, 2, 1, 2, 1, 2, 1, 6]
+lanes:
+  wire:
+    thread: 1
+    config: {div: period * 256, phase: phase, bcn: 32, msb: 1, rxdir: 1, emode0: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    mux: {sampler_in: lane_in0, edge0_in: lane_in0}
+    pins:
+      DP: {dir: out, pin: uio0, from: lane_out0}
+      DM: {dir: out, pin: uio1, from: lane_out1}
+      BUS_DP: {dir: in, pin: uio0, to: lane_in0}
+      BUS_DM: {dir: in, pin: uio1, to: lane_in1}
+    program: |2
+          setp 3, 0, 0
+          li r1, 0x0196
+      idle:
+          act tmr_stop
+          act coder_reset
+          wait !pin0
+          wait pin1
+          act stuff_on
+          clrf edge0
+          wait edge0
+          act sh_clear, bc_clear, tmr_restart
+          clrf bdone
+          clrf stuff_err
+          wait bdone | stuff_err keep
+          clrf tick
+          jf stuff_err, idle
+          ; Exact default-address EP0 IN token in wire bit order, including CRC5.
+          mov r0, sh_hi
+          cmp r0, r1
+          jnf eq, idle
+          mov r0, sh_lo
+          cmpi r0, 8
+          jnf eq, idle
+          wait tick
+          mov r0, pins
+          andi r0, 3
+          jnz r0, idle
+          wait tick
+          mov r0, pins
+          andi r0, 3
+          jnz r0, idle
+          wait tick
+          mov r0, pins
+          andi r0, 3
+          cmpi r0, 2
+          jnf eq, idle
+          ; A response starts at least two bit times after SE0-to-J.
+          wait tick
+          li r2, 0xAB39        ; NRZI K/J levels for SYNC 80h, NAK PID 5Ah, LSB first
+          li r3, 0x8000
+          ldi r1, 16
+      tx:
+          tst r2, r3
+          jf eq, tx_j
+          wait tick
+          setp 3, 3, 1
+          jmp next_bit
+      tx_j:
+          wait tick
+          setp 3, 3, 2
+      next_bit:
+          shl r2, r2, 1
+          djnz r1, tx
+          wait tick
+          setp 3, 3, 0
+          wait tick
+          wait tick
+          setp 3, 3, 2
+          wait tick
+          setp 3, 0, 0
+          ldi r0, 0x69
+          ldi r1, 0
+          mov rx_push, r0
+          li r1, 0x0196
+          jmp idle
+pool:
+  st: {lane: wire, rx: true, n: 6, val: 1}
+  nz: {lane: wire, rx: true, cfg: {toggle_on: 0, idle: 0}}
+test:
+  device: {model: factory_usb_ls}
+  device_expect: [0x5A]
+  observe: [BUS_DP, BUS_DM]
+  receive: {lane: wire, word: 'w & 255', expect_list: [0x69]}
+  decode:
+    oracle: factory_usb_ls
+    expect_list: [keep-alive, "IN 127:0", bad CRC5, "IN 0:0", NAK]
+  sigrok:
+    - pins: [BUS_DP, BUS_DM]
+      stack: "usb_signalling:dp=0:dm=1:signalling=low-speed,usb_packet"
+      ann: usb_packet
+      forbid: '(?i)sync error|invalid|crc16 error'
+      match: '^(PID: .+|CRC5 ERROR: .+)$'
+      expect: ['PID: IN', 'PID: IN', 'CRC5 ERROR: 0x03', 'PID: IN', 'PID: NAK']
+  timeout_cycles: 11000
+  drain_cycles: 1000

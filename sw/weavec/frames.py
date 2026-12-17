@@ -981,3 +981,119 @@ def build_hdlc(spec, params):
 
 
 BUILDERS["hdlc"] = build_hdlc
+
+
+
+def usb_crc5(token):
+    """USB 1.1 section 8.3.5.1, reflected x^5 + x^2 + 1."""
+    remainder = 0x1F
+    for index in range(11):
+        feedback = (token >> index ^ remainder) & 1
+        remainder >>= 1
+        if feedback:
+            remainder ^= 0x14
+    return remainder ^ 0x1F
+
+
+def usb_token(pid, address, endpoint, corrupt=False):
+    token = address | endpoint << 7
+    check = usb_crc5(token) ^ int(corrupt)
+    return bytes((pid,)) + (token | check << 11).to_bytes(2, "little")
+
+
+def usb_ls_symbols(packet):
+    """USB 1.1 sections 7.1.7, 7.1.8 and 8.2: J=2, K=1, SE0=0."""
+    if not packet:
+        return [0, 0, 2]
+    symbols = []
+    line, ones = 2, 0
+    for value in b"\x80" + packet:
+        for index in range(8):
+            bit = (value >> index) & 1
+            if not bit:
+                line ^= 3
+            symbols.append(line)
+            ones = ones + 1 if bit else 0
+            if ones == 6:
+                line ^= 3
+                symbols.append(line)
+                ones = 0
+    return symbols + [0, 0, 2]
+
+
+def usb_ls_decode(levels, period):
+    """Decode pin samples to (SOP, SE0-to-J, packet) using USB 1.1 sections 7?8."""
+    start = 0
+    while start < len(levels):
+        while start < len(levels) and levels[start] == 2:
+            start += 1
+        if start == len(levels):
+            break
+        sample = start + period // 2
+        packet = bytearray()
+        if levels[start] == 1:
+            prior, ones, bits = 2, 0, []
+            while sample < len(levels) and levels[sample]:
+                level = levels[sample]
+                assert level in (1, 2), "USB illegal SE1 state"
+                bit = int(level == prior)
+                prior = level
+                if ones == 6:
+                    assert bit == 0, "USB missing stuffed zero"
+                    ones = 0
+                else:
+                    bits.append(bit)
+                    ones = ones + 1 if bit else 0
+                sample += period
+            assert ones != 6, "USB missing final stuffed zero"
+            assert len(bits) % 8 == 0, "USB packet ends mid-byte"
+            packet.extend(sum(bit << i for i, bit in enumerate(bits[j:j+8]))
+                          for j in range(0, len(bits), 8))
+            assert packet and packet.pop(0) == 0x80, "USB SYNC mismatch"
+        else:
+            assert levels[start] == 0, "USB invalid start state"
+        assert sample + 2 * period < len(levels), "USB incomplete EOP"
+        assert levels[sample:sample + period + 1] == [0] * (period + 1), "USB SE0 interrupted"
+        end = sample + period
+        while end < len(levels) and levels[end] == 0:
+            end += 1
+        first_se0 = sample
+        while first_se0 > start and levels[first_se0 - 1] == 0:
+            first_se0 -= 1
+        assert abs(end - first_se0 - 2 * period) <= 2, "USB SE0 width"
+        assert levels[end:end + period] == [2] * period, "USB EOP missing J"
+        yield start, end, bytes(packet)
+        start = end + period
+
+
+
+def ethernet_mac_body(frame):
+    """IEEE 802.3 clause 3.2: validate the minimum frame length and FCS."""
+    from binascii import crc32
+
+    assert 64 <= len(frame) <= 1518, "Ethernet MAC frame length outside 64..1518"
+    body, fcs = frame[:-4], frame[-4:]
+    assert int.from_bytes(fcs, "little") == crc32(body), "Ethernet FCS mismatch"
+    return body
+
+
+def ethernet_manchester_frame(positive, negative, half, octets):
+    """IEEE 802.3 clause 14 differential Manchester signal, 1 is low-to-high."""
+    assert all(p != n for p, n in zip(positive, negative)), "Ethernet differential pair mismatch"
+    start = next((i for i in range(half + 1, len(positive))
+                  if not positive[i] and all(positive[i-half:i])), None)
+    assert start is not None, "Ethernet preamble missing"
+    stop = start + octets * 16 * half
+    assert stop <= len(positive), "truncated Ethernet frame"
+    bits = []
+    for i in range(start, stop, 2 * half):
+        first, second = positive[i], positive[i+half]
+        assert first != second, f"Ethernet missing mid-bit transition at bit {len(bits)}"
+        assert positive[i:i+half] == [first] * half and positive[i+half:i+2*half] == [second] * half, (
+            f"Ethernet half-cell timing mismatch at bit {len(bits)}")
+        bits.append(second)
+    data = bytes(sum(bit << k for k, bit in enumerate(bits[j:j+8]))
+                 for j in range(0, len(bits), 8))
+    assert all(positive[stop:]), "Ethernet encoder did not end on positive polarity"
+    assert data[:8] == b"\x55" * 7 + b"\xD5", "Ethernet preamble/SFD mismatch"
+    return ethernet_mac_body(data[8:])

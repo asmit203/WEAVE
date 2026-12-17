@@ -1,0 +1,319 @@
+# Three kits as in the parallel starter: two for data, one for strobes.
+# TX word bits [9:8] select command write (0), data write (1) or read (2).
+# A read returns the sampled byte in the low kit's RX FIFO.
+name: lcd_8080
+title: Intel 8080-I LCD controller
+family: parallel
+roles: [8080-I controller command write, data write, register read]
+speeds: [24 and 48 core clocks per programmed phase at 60 MHz]
+oracle: independent ILI9341 V1.13 timing and read/write model (sections 7.1.2 through 7.1.4 and 19.3.1)
+faults: []
+params:
+  phase_cycles: 24
+checks:
+  - {expr: "(phase_cycles == 24) | (phase_cycles == 48)", msg: "use a verified 24- or 48-clock phase"}
+slots: [1, 2, 3, 1, 2, 3, 1, 6]
+lanes:
+  low:
+    thread: 1
+    config: {msb: 1, manual_rx_commit: 1}
+    misc: [seq_pins]
+    pins:
+      D0: {dir: out, pin: uio0, from: lane_out0}
+      R0: {dir: in, pin: uio0, to: lane_in0}
+      D1: {dir: out, pin: uio1, from: lane_out1}
+      R1: {dir: in, pin: uio1, to: lane_in1}
+      D2: {dir: out, pin: uio2, from: lane_out2}
+      R2: {dir: in, pin: uio2, to: lane_in2}
+      D3: {dir: out, pin: uio3, from: lane_out3}
+      R3: {dir: in, pin: uio3, to: lane_in3}
+    program: |2
+      next:
+          wait !tx_empty
+          wait !rx_full
+          act sh_load_tx
+          nop
+          mov r0, sh_lo
+          shr r3, r0, 8
+          cmpi r3, 2
+          jf eq, release
+          jtab r0, 16, low_table
+      release:
+          setp 15, 0, 0
+          jmp send_high
+      low_table:
+          jmp low0
+          jmp low1
+          jmp low2
+          jmp low3
+          jmp low4
+          jmp low5
+          jmp low6
+          jmp low7
+          jmp low8
+          jmp low9
+          jmp low10
+          jmp low11
+          jmp low12
+          jmp low13
+          jmp low14
+          jmp low15
+      low0: setp 15, 15, 0
+          jmp send_high
+      low1: setp 15, 15, 1
+          jmp send_high
+      low2: setp 15, 15, 2
+          jmp send_high
+      low3: setp 15, 15, 3
+          jmp send_high
+      low4: setp 15, 15, 4
+          jmp send_high
+      low5: setp 15, 15, 5
+          jmp send_high
+      low6: setp 15, 15, 6
+          jmp send_high
+      low7: setp 15, 15, 7
+          jmp send_high
+      low8: setp 15, 15, 8
+          jmp send_high
+      low9: setp 15, 15, 9
+          jmp send_high
+      low10: setp 15, 15, 10
+          jmp send_high
+      low11: setp 15, 15, 11
+          jmp send_high
+      low12: setp 15, 15, 12
+          jmp send_high
+      low13: setp 15, 15, 13
+          jmp send_high
+      low14: setp 15, 15, 14
+          jmp send_high
+      low15: setp 15, 15, 15
+          jmp send_high
+      send_high:
+          ; sig0 = data, sig1 = ready. The receiver clears both after sampling.
+          ; Send read flag followed by D7..D4. Skip bit 8 (D/C).
+          mov r2, r0
+          shr r2, r2, 4
+          andi r2, 15
+          cmpi r3, 2
+          jnf eq, high_bits
+          ori r2, 16
+      high_bits:
+          ldi r1, 5
+      high_bit:
+          ldi r0, 16
+          tst r2, r0
+          jf eq, high_ready
+          sig 0
+      high_ready:
+          sig 1
+          wait !sig1
+          shl r2, r2, 1
+          djnz r1, high_bit
+          ; sig2 = data, sig3 = ready on the strobe link.
+          ldi r1, 2
+          mov r2, r3
+      op_bit:
+          ldi r0, 2
+          tst r2, r0
+          jf eq, op_ready
+          sig 2
+      op_ready:
+          sig 3
+          wait !sig3
+          shl r2, r2, 1
+          djnz r1, op_bit
+          cmpi r3, 2
+          jf eq, read_low
+          wait sig3
+          jmp next
+      read_low:
+          wait sig3 keep
+          mov r0, pins
+          andi r0, 15
+          ldi r1, 4
+          ldi r2, 0
+      read_high_bit:
+          wait sig3 keep
+          shl r2, r2, 1
+          jnf sig2, read_ack
+          ori r2, 1
+          wait sig2
+      read_ack:
+          wait sig3
+          djnz r1, read_high_bit
+          shl r2, r2, 4
+          or r0, r2
+          ldi r1, 0
+          mov rx_push, r0
+          wait sig3
+          jmp next
+  high:
+    thread: 2
+    misc: [seq_pins]
+    pins:
+      D4: {dir: out, pin: uio4, from: lane_out0}
+      D5: {dir: out, pin: uio5, from: lane_out1}
+      D6: {dir: out, pin: uio6, from: lane_out2}
+      D7: {dir: out, pin: uio7, from: lane_out3}
+    program: |2
+      next:
+          ldi r0, 0
+          ldi r1, 5
+      bit:
+          wait sig1 keep
+          shl r0, r0, 1
+          jnf sig0, got_bit
+          ori r0, 1
+          wait sig0
+      got_bit:
+          djnz r1, more
+          cmpi r0, 16
+          jnf lt, release
+          jtab r0, 16, high_table
+      more:
+          wait sig1
+          jmp bit
+      release:
+          setp 15, 0, 0
+          jmp ready
+      high_table:
+          jmp high0
+          jmp high1
+          jmp high2
+          jmp high3
+          jmp high4
+          jmp high5
+          jmp high6
+          jmp high7
+          jmp high8
+          jmp high9
+          jmp high10
+          jmp high11
+          jmp high12
+          jmp high13
+          jmp high14
+          jmp high15
+      high0: setp 15, 15, 0
+          jmp ready
+      high1: setp 15, 15, 1
+          jmp ready
+      high2: setp 15, 15, 2
+          jmp ready
+      high3: setp 15, 15, 3
+          jmp ready
+      high4: setp 15, 15, 4
+          jmp ready
+      high5: setp 15, 15, 5
+          jmp ready
+      high6: setp 15, 15, 6
+          jmp ready
+      high7: setp 15, 15, 7
+          jmp ready
+      high8: setp 15, 15, 8
+          jmp ready
+      high9: setp 15, 15, 9
+          jmp ready
+      high10: setp 15, 15, 10
+          jmp ready
+      high11: setp 15, 15, 11
+          jmp ready
+      high12: setp 15, 15, 12
+          jmp ready
+      high13: setp 15, 15, 13
+          jmp ready
+      high14: setp 15, 15, 14
+          jmp ready
+      high15: setp 15, 15, 15
+          jmp ready
+      ready:
+          wait sig1
+          jmp next
+  strobe:
+    thread: 3
+    config: {div: phase_cycles * 256}
+    misc: [tmr_on, seq_pins]
+    pins:
+      CS: {dir: out, pin: uo0, from: lane_out0}
+      WR: {dir: out, pin: uo1, from: lane_out1}
+      RD: {dir: out, pin: uo2, from: lane_out2}
+      DC: {dir: out, pin: uo3, from: lane_out3}
+      R4: {dir: in, pin: uio4, to: lane_in0}
+      R5: {dir: in, pin: uio5, to: lane_in1}
+      R6: {dir: in, pin: uio6, to: lane_in2}
+      R7: {dir: in, pin: uio7, to: lane_in3}
+    program: |2
+          setp 15, 15, 7
+          act tmr_stop
+      next:
+          ldi r0, 0
+          ldi r1, 2
+      op_bit:
+          wait sig3 keep
+          shl r0, r0, 1
+          jnf sig2, op_ack
+          ori r0, 1
+          wait sig2
+      op_ack:
+          wait sig3
+          djnz r1, op_bit
+          jz r0, command
+          setp 8, 8, 8
+          jmp select
+      command:
+          setp 8, 8, 0
+      select:
+          setp 1, 1, 0
+          act tmr_restart
+          clrf tick
+          wait tick
+          act tmr_stop
+          cmpi r0, 2
+          jf eq, read
+          setp 2, 2, 0
+          act tmr_restart
+          clrf tick
+          wait tick
+          act tmr_stop
+          setp 2, 2, 2
+          jmp hold
+      read:
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+          wait tick
+          act tmr_stop
+          mov r2, pins
+          ldi r1, 4
+          ldi r3, 8
+      read_bit:
+          tst r2, r3
+          jf eq, read_ready
+          sig 2
+      read_ready:
+          sig 3
+          wait !sig3
+          shl r2, r2, 1
+          djnz r1, read_bit
+          setp 4, 4, 4
+      hold:
+          act tmr_restart
+          clrf tick
+          wait tick
+          act tmr_stop
+          setp 1, 1, 1
+          sig 3
+          wait !sig3
+          jmp next
+test:
+  data: [0x03A, 0x155, 0x00A, 0x200, 0x200, 0x00C, 0x200, 0x200]
+  send: {lane: low, word: d}
+  device: {model: factory_lcd_8080}
+  receive: {lane: low, word: 'w & 255', expect_list: [0x00, 0x9C, 0x00, 0x55]}
+  observe: [R0, R1, R2, R3, R4, R5, R6, R7]
+  decode:
+    oracle: factory_lcd_8080
+    expect_list: [0x03A, 0x155, 0x00A, 0x200, 0x29C, 0x00C, 0x200, 0x255]
+  timeout_cycles: 9000
+  drain_cycles: 2000
