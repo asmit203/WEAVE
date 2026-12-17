@@ -1,0 +1,54 @@
+# NXP UM11732 sections 3.1 and 3.2. Queue words MSB first, left channel first.
+# Each FIFO word carries the preceding LSB followed by the next sample's upper
+# 31 bits. Queue the final LSB in bit 31 of an extra word before stopping.
+# Preload two words, then keep the TX FIFO supplied until the stream ends.
+name: i2s
+title: I2S stereo transmitter with generated clocks
+extends: spi
+roles: [controller transmitter]
+speeds: [48 kHz stereo with 3.072 MHz BCLK, 32 kHz stereo with 2.048 MHz BCLK]
+oracle: sigrok i2s and UM11732 pin timing
+faults: []
+params:
+  bits: 32
+  div: 2500
+  sample_delay: 1
+checks:
+  - {expr: "(div == 2500) | (div == 3750)", msg: "I2S supports the verified 48 and 32 kHz sample rates"}
+  - {expr: "(bits == 32) & (mode == 0) & (msb == 1) & (sample_delay == 1)", msg: "I2S uses fixed 32-bit MSB-first rising-edge capture"}
+slots: [3, 2, 3, 3, 3, 2, 3, 6]
+lanes:
+  data:
+    thread: 2
+    config: {div: div}
+    pins:
+      SD:   {dir: out, pin: uio1, from: lane_out1}
+      BCLK: {dir: out, pin: uio3, from: lane_out3}
+    program: |2
+          wait tx_full
+          act tmr_restart
+          wait sig3
+  capture:
+    thread: 3
+    config: {manual_rx_commit: 1}
+    misc: [seq_pins]
+    pins:
+      WS: {dir: out, pin: uio0, from: lane_out0}
+    program: |2
+      left:
+          setp 1, 1, 0
+          wait bdone
+          setp 1, 1, 1
+          wait bdone
+          jmp left
+test:
+  frames: {kind: i2s, words: [0x96A53C77, 0xE182D940]}
+  send: {lane: data, word: d}
+  device: {model: factory_i2s, bclk: BCLK, ws: WS, sd: SD}
+  decode: {oracle: factory_i2s, bclk: BCLK, ws: WS, sd: SD}
+  sigrok:
+    - pins: [BCLK, WS, SD]
+      stack: "i2s:sck=0:ws=1:sd=2"
+      match: "^(?:Left|Right) channel: [0-9a-f]{8}$"
+      expect: ["Left channel: 96a53c77", "Right channel: e182d940"]
+  drain_cycles: "div * 200 / 256"

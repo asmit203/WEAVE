@@ -1,0 +1,46 @@
+# Single phase PDM (one raw bit at each rising CLK, TI PCMD3140 Figure 7-15).
+# Queue two 32-bit TX words to start the clock and refill continuously.
+# Read capture words MSB first. The word boundaries are for host transport.
+name: pdm
+title: Single-phase PDM capture and drive
+extends: spi
+roles: [clock controller, PDM transmitter, PDM receiver]
+speeds: [3.072 MHz, 2.048 MHz]
+oracle: TI PCMD3140 Figure 7-15 pin model
+faults: []
+params: {bits: 32, div: 2500, sample_delay: 1}
+checks:
+  - {expr: "(div == 2500) | (div == 3750)", msg: "PDM supports the verified 3.072 and 2.048 MHz clocks"}
+  - {expr: "(bits == 32) & (mode == 0) & (msb == 1) & (sample_delay == 1)", msg: "PDM uses fixed 32-bit MSB-first rising-edge capture"}
+slots: [2, 2, 2, 2, 2, 2, 2, 6]
+lanes:
+  data:
+    thread: 2
+    config: {div: div}
+    pins:
+      CLK: {dir: out, pin: uio3, from: lane_out3}
+      DOUT: {dir: out, pin: uio1, from: lane_out1}
+    program: |2
+          wait tx_full
+          act tmr_restart
+          halt
+  capture:
+    config: {manual_rx_commit: 1}
+    pins: {}
+  microphone:
+    config: {sync_mode: 3, bcn: 32, len: 32, msb: 1}
+    pins:
+      CLK_IN: {dir: in, pin: uio3, to: lane_in0}
+      SELECT_N: {dir: in, pin: ui0, to: lane_in1, doc: Tie to ground}
+      DIN: {dir: in, pin: uio2, to: lane_in2}
+test:
+  loopback: {CLK: CLK_IN}
+  loopback_jitter: 1
+  observe: [DIN]
+  frames: {kind: pdm}
+  send: {lane: data, word: d}
+  receive: {lane: microphone, word: w}
+  device: {model: factory_pdm, clock: CLK, dout: DOUT, din: DIN}
+  decode: {oracle: factory_pdm, clock: CLK, dout: DOUT, din: DIN, check: true}
+  timeout_cycles: 5000
+  drain_cycles: 100

@@ -1,0 +1,147 @@
+# ARM IHI 0031G B4, SWD v1 controller, default one-clock turnaround.
+# TX low half carries chronological bits in LSB-first order. TX high half
+# 1..16 selects a raw drive sequence (no RX). A zero high half sends the
+# low byte as a read request, followed by automatic turnaround and ACK.
+# RX reports ACK in bits 3:1 in wire order (ACK OK = 4, WAIT = 2, FAULT = 1)
+# and read parity in bit 0. An OK status is followed by 32 data bits,
+# bit 31 arriving first (reverse all bits to recover the SW-DP register).
+# Keep overrun detection disabled, so WAIT and FAULT have no data phase.
+name: swd
+title: ARM SWD v1 read controller
+family: sync
+roles: [controller (SWJ entry and DP read)]
+speeds: [937.5 kHz SWCLK within a packet, 468.75 kHz SWCLK within a packet]
+oracle: sigrok swd and Arm ADIv5 SW-DP model
+faults: [AP WAIT, AP FAULT]
+params: {half: 32}
+checks:
+  - {expr: "(half == 32) | (half == 64)", msg: "SWD SWCLK half-period must be 32 or 64 clocks"}
+slots: [2, 2, 2, 2, 2, 2, 2, 6]
+lanes:
+  host:
+    thread: 2
+    config: {div: "half * 256", msb: 1, manual_rx_commit: 1}
+    misc: [seq_pins, tmr_on]
+    pins:
+      SWCLK: {dir: out, pin: uio3, from: lane_out3}
+      SWDIO: {dir: out, pin: uio0, from: lane_out0}
+      BUS: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+      .define IO 1
+      .define CLK 8
+      .define PINS 9
+          setp PINS, PINS, CLK
+          act tmr_stop
+      command:
+          wait !tx_empty
+          wait rx_empty
+          act sh_load_tx
+          ldi r2, 1
+          ldi r1, 8
+          mov r0, sh_lo
+          mov r3, sh_hi
+          jz r3, begin
+          mov r1, r3
+      begin:
+          clrf tick
+          act tmr_restart
+      drive:
+          tst r0, r2
+          jf eq, low
+          wait tick
+          setp PINS, PINS, IO
+          jmp driven
+      low:
+          wait tick
+          setp PINS, PINS, 0
+      driven:
+          wait tick
+          setp CLK, CLK, CLK
+          shr r0, r0, 1
+          djnz r1, drive
+          jz r3, turnaround
+          act tmr_stop
+          jmp command
+      turnaround:
+          wait tick
+          setp PINS, CLK, 0
+          wait tick
+          setp CLK, CLK, CLK
+          ldi r2, 0
+          ldi r3, 3
+      ack:
+          wait tick
+          setp CLK, CLK, 0
+          shl r2, r2, 1
+          jnf pin0, ack_sampled
+          ori r2, 1
+      ack_sampled:
+          wait tick
+          setp CLK, CLK, CLK
+          djnz r3, ack
+          cmpi r2, 4
+          jnf eq, no_data
+          ldi r1, 0
+          ldi r3, 16
+      first:
+          wait tick
+          setp CLK, CLK, 0
+          shl r1, r1, 1
+          jnf pin0, first_sampled
+          ori r1, 1
+      first_sampled:
+          wait tick
+          setp CLK, CLK, CLK
+          djnz r3, first
+          ldi r0, 0
+          ldi r3, 16
+      second:
+          wait tick
+          setp CLK, CLK, 0
+          shl r0, r0, 1
+          jnf pin0, second_sampled
+          ori r0, 1
+      second_sampled:
+          wait tick
+          setp CLK, CLK, CLK
+          djnz r3, second
+          wait tick
+          setp CLK, CLK, 0
+          shl r2, r2, 1
+          jnf pin0, parity_sampled
+          ori r2, 1
+      parity_sampled:
+          wait tick
+          setp CLK, CLK, CLK
+          mov rx_push, r2
+          mov rx_push, r0
+          jmp finish
+      no_data:
+          shl r2, r2, 1
+          mov rx_push, r2
+      finish:
+          wait tick
+          setp CLK, CLK, 0
+          wait tick
+          setp CLK, CLK, CLK
+          ldi r3, 8
+      idle:
+          wait tick
+          setp PINS, PINS, 0
+          wait tick
+          setp CLK, CLK, CLK
+          djnz r3, idle
+          act tmr_stop
+          jmp command
+test:
+  frames: {kind: swd}
+  observe: [BUS]
+  send: {lane: host, word: d}
+  receive: {lane: host, word: w}
+  device: {model: factory_swd, clock: SWCLK, drive: SWDIO, bus: BUS}
+  decode: {oracle: factory_swd, clock: SWCLK, bus: BUS, check: true}
+  sigrok:
+    - pins: [SWCLK, BUS]
+      stack: "swd:swclk=0:swdio=1"
+      expect: [LINERESET, JTAG->SWD, LINERESET, IDCODE, OK, "0x2ba01477", R AP0, WAIT, R AP0, FAULT]
+  drain_cycles: "120 * half + 1000"
