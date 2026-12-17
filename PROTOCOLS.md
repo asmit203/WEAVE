@@ -180,7 +180,7 @@ Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is track
 | 48 | DHT11 / DHT22 | F C | PC SR OD | 1 OD | pull-up | – | own model |
 | 49 | N64 / GameCube Joybus | F | PC SR F OD | 1 OD | pull-up | 250 kbps | own model |
 | 50 | SENT (SAE J2716, CRC-4 nibbles) | D | PC F CRC | 1 PP | – | 3 µs tick | own model |
-| 51 | SAE J1850 VPW | F | PC SR F CRC | 1 | J1850 xcvr | 10.4 kbps | sigrok `sae_j1850` |
+| 51 | SAE J1850 VPW | F | PC SR F CRC | 1 | J1850 xcvr | 10.4 kbps | sigrok `sae_j1850_vpw` |
 | 52 | IRIG-B (DC level shift) | F C | PC F | 1 PP | – | 100 pps | own model |
 | 53 | DCF77 time code (from receiver module) | F | PC SR | 1 in | DCF77 module | 1 bps | sigrok `dcf77` |
 | 54 | Wiegand 26/34 | F | PC SR F | 2 OD | pull-ups | – | sigrok `wiegand` |
