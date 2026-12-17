@@ -11,6 +11,7 @@ params:
   half: 2
   sample_delay: 8
   reply_delay: 1            # bench clocks before the flash data reaches input pads
+  io0_oe: 2                 # fault routing moves IO0 from lane_out1 to lane_out2
 checks:
   - {expr: "(width == 2) | (width == 4)", msg: "flash data width must be 2 or 4"}
   - {expr: "half >= 2", msg: "SCK half period must be at least two core clocks"}
@@ -36,16 +37,17 @@ lanes:
           ldi r1, 0
           ldi r2, 0x24                      ; bcn 32, MSB first
           ldi r3, 0x22                      ; bcn 16, MSB first
-          setp 10, 8, 0                     ; drive SCK, release IO0
+          setp 8 | io0_oe, 8, 0             ; drive SCK, release IO0
       next:
           wait !tx_empty
           cfg KIT[6], r2
-          setp 2, 2, 0                      ; drive IO0 for command/address
+          setp io0_oe, io0_oe, 0             ; drive IO0 for command/address
           sig 0                             ; request CS and command setup
           wait sig1
+      fault_fire:
           act tmr_restart
           wait bdone
-          setp 2, 0, 0                      ; release IO0 before any dummy clocks
+          setp io0_oe, 0, 0                  ; release IO0 before any dummy clocks
           wait sig2                         ; receive side is ready for data
           cfg KIT[6], r3
           mov tx_push, r0                    ; clocks only: eight dummy, eight data
@@ -109,3 +111,23 @@ test:
   send: {lane: clock, word: "((0x3B if width == 2 else 0x6B) << 24) | d", wait_rx: true}
   device: {model: spi_flash_read, cs: CS, sck: SCK, io0: IO0, data: [DQ0, DQ1, DQ2, DQ3], width: width, half: half, reply_delay: reply_delay, reply: "(d * 0x01020304 ^ 0xE19B4C27) & ((1 << (8 * width)) - 1)"}
   receive: {lane: data, word: "w & ((1 << (8 * width)) - 1)", expect: "(d * 0x01020304 ^ 0xE19B4C27) & ((1 << (8 * width)) - 1)"}
+fault_profiles:
+  - name: address_msb_flip
+    type: flip
+    lane: clock
+    pos: 16
+    params: {half: 24, io0_oe: 4}
+    test: &single_read
+      data: [0x123456]
+      sigrok: []
+    expect:
+      device_expect: [0x923456]
+  - name: address_low_byte_glitch
+    type: glitch
+    lane: clock
+    pos: 48
+    mag: half
+    params: {half: 24, io0_oe: 4}
+    test: *single_read
+    expect:
+      device_expect: [0x1234D6]

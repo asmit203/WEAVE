@@ -97,6 +97,8 @@ the received payload. The host reads those status words over SPI.
 | --- | --- | --- | --- | --- |
 | `spi` | `mosi_bit_flip` | `flip` | MOSI byte changes from `0x55` to `0x15`. | SPI pin oracle and bench target |
 | `spi` | `mosi_sample_glitch` | `glitch` | MOSI byte changes from `0x55` to `0x75`. | SPI pin oracle and bench target |
+| `spi_flash_read` | `address_msb_flip` | `flip` | Flash observes address `0x923456` in place of `0x123456`. | Bench flash target |
+| `spi_flash_read` | `address_low_byte_glitch` | `glitch` | Flash observes address `0x1234D6` in place of `0x123456`. | Bench flash target |
 
 `spi_target` has no L4 profiles. In `src/kit.v`, synchronous target mode drives
 MISO from `sbit` and clocks the shifter from external `target_sample`. The pool
