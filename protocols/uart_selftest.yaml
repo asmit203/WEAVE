@@ -1,0 +1,78 @@
+# The UART receive kit checks parity and stop in its own sequencer thread.
+name: uart_selftest
+extends: uart
+title: UART
+roles: [transmitter, receiver]
+speeds: [1.25 Mbaud (8E1)]
+oracle: UART pin decoder and receiver-generated status words
+params: {period: 48, parity: 1}
+checks:
+  - {expr: "(data_bits == 8) & (parity == 1) & (stop_half_bits == 2)", msg: "the on-chip checker uses 8E1"}
+lanes:
+  rx:
+    config: {manual_rx_commit: 1}
+    program: |2
+      next:
+          wait bdone
+          mov r0, sh_lo
+          li r2, 0x200
+          tst r0, r2
+          jf eq, bad_stop
+          mov r1, r0
+          andi r1, 255
+          mov r2, r1
+          shr r2, r2, 4
+          xor r2, r1
+          mov r3, r2
+          shr r3, r3, 2
+          xor r2, r3
+          mov r3, r2
+          shr r3, r3, 1
+          xor r2, r3
+          shr r0, r0, 8
+          xor r2, r0
+          andi r2, 1
+          jnz r2, bad_parity
+          mov r0, r1
+          mov rx_push, r0
+          jmp next
+      bad_stop:
+          li r0, 0x200
+          mov rx_push, r0
+          jmp next
+      bad_parity:
+          li r0, 0x100
+          mov rx_push, r0
+          jmp next
+test:
+  loopback: {TXD: RXD}
+  loopback_idle_high: true
+  loopback_idle: (data_bits + 4) * period
+  data: [0x55]
+  send: {lane: tx, codec: uart}
+  receive: {lane: rx, word: w & 0x3FF}
+  decode: {oracle: uart, pin: TXD}
+  sigrok:
+    - {pins: [TXD], uart_format: true}
+  timeout_cycles: 3000
+fault_profiles:
+  - name: parity_flag
+    type: flip
+    lane: tx
+    pos: data_bits + 1
+    done_at: fault_complete
+    expect:
+      receive: {expect_list: [0x100]}
+      decode: {reject: "UART: bad parity"}
+      sigrok: []
+      fi_done: true
+  - name: framing_flag
+    type: flip
+    lane: tx
+    pos: data_bits + 2
+    done_at: fault_complete
+    expect:
+      receive: {expect_list: [0x200]}
+      decode: {reject: "UART: short or low stop"}
+      sigrok: []
+      fi_done: true

@@ -52,10 +52,12 @@ lanes:
           mov sh_load, r0             ; line idles high
       next:
           wait !tx_empty              ; wait for a word
+      fault_fire:
           act tmr_restart, bc_clear, sh_load_tx
           clrf bdone
           wait bdone
           act tmr_stop
+      fault_complete:
           jmp next
   rx:
     config:
@@ -119,3 +121,32 @@ test:
   receive: {lane: rx, codec: uart}
   sigrok:
     - {pins: [TXD], uart_format: true}
+
+fault_profiles:
+  - name: parity_flip
+    type: flip
+    lane: tx
+    pos: data_bits + 1
+    mag: 1
+    done_at: fault_complete
+    params: {parity: 1, period: 48}
+    test: {data: [0x55], timeout_cycles: 3000}
+    expect:
+      decode: {reject: "UART: bad parity"}
+      receive: {expect_list: [], min_invalid: 1, max_invalid: 1}
+      sigrok: []
+      fi_done: true
+  - name: stop_flip
+    type: flip
+    lane: tx
+    pos: data_bits + 1 + (parity != 0)
+    mag: 1
+    injector: fi2
+    done_at: fault_complete
+    params: {period: 48}
+    test: {data: [0x55], timeout_cycles: 3000}
+    expect:
+      decode: {reject: "UART: short or low stop"}
+      receive: {expect_list: [], min_invalid: 1, max_invalid: 1}
+      sigrok: []
+      fi_done: true

@@ -37,6 +37,7 @@ lanes:
           mov r1, sh_lo
           sig 0
           clrf tick
+      fault_fire:
           act tmr_restart
       bit:
           cmpi r2, 0
@@ -133,6 +134,7 @@ lanes:
           wait tick
           djnz r0, intermission
           act tmr_stop
+      fault_complete:
           wait sig0
           jmp idle
       lost:
@@ -324,3 +326,35 @@ test:
         - End of frame
   timeout_cycles: 300 * period
   drain_cycles: 30 * period
+
+fault_profiles:
+  - name: crc_window_stretch
+    type: stretch
+    manual_shift: true
+    lane: tx
+    pos: 31
+    mag: period
+    done_at: fault_complete
+    test: &single_frame_fixture
+      frames: {single_frame: true}
+      device: {model: can_receiver}
+      sigrok: []
+      drain_cycles: 70 * period    # include the entire frame and the completion hook without RX words
+    expect:
+      decode: {reject: "invalid CAN CRC-15"}
+      receive: {expect_list: []}
+      device_expect: []
+      fi_done: true
+  - name: stuff_window_stretch
+    type: stretch
+    manual_shift: true
+    lane: tx
+    pos: 6
+    mag: period
+    done_at: fault_complete
+    test: *single_frame_fixture
+    expect:
+      decode: {reject: "CAN stuffing violation"}
+      receive: {expect_list: []}
+      device_expect: []
+      fi_done: true

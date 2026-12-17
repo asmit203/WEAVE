@@ -46,6 +46,7 @@ import ast
 import json
 import operator
 import pathlib
+import re
 import sys
 
 import yaml
@@ -70,6 +71,9 @@ POOL_UNITS = {
 }
 # pool field prefix per unit (unit fields are written without it)
 POOL_PREFIX = {"crc": "crc_", "st": "st_", "nz": "nz_", "bp": "bp_", "pc": "pc_", "fi": "fi_", "lt": "lut_"}
+FAULT_TYPES = ("flip", "glitch", "skew", "stretch", "shorten", "nostuff", "drop", "dup")
+FAULT_LINE_TYPES = {"flip", "glitch", "skew", "drop"}
+FAULT_DONE_CODE = 0xF1
 
 
 class WeavecError(Exception):
@@ -176,12 +180,163 @@ def _check_keys(d, allowed, where):
         raise WeavecError(f"{where}: unknown key(s) {sorted(bad)}; allowed {sorted(allowed)}")
 
 
-def compile_protocol(spec, overrides=None):
+def fault_profiles(spec):
+    profiles = spec.get("fault_profiles", [])
+    if not isinstance(profiles, list):
+        raise WeavecError("fault_profiles: expected a list")
+    named = {}
+    for profile in profiles:
+        name = profile.get("name") if isinstance(profile, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+            raise WeavecError("fault_profiles: each profile needs a name with letters, digits, _ or -")
+        if name in named:
+            raise WeavecError(f"fault_profiles: duplicate name '{name}'")
+        named[name] = profile
+    return named
+
+
+def _test_overlay(test, overrides):
+    return {**test, **{key: {**test[key], **value}
+                       if isinstance(value, dict) and isinstance(test.get(key), dict) else value
+                       for key, value in overrides.items()}}
+
+
+def _select_fault(spec, name):
+    profile = fault_profiles(spec).get(name)
+    where = f"fault_profiles.{name}"
+    if profile is None:
+        raise WeavecError(f"{where}: unknown profile")
+    _check_keys(profile, {"name", "type", "lane", "pos", "mag", "len", "repeat", "rand", "idle",
+                          "injector", "fire_at", "done_at", "params", "test", "expect", "manual_shift"}, where)
+    expect = profile.get("expect")
+    if not isinstance(expect, dict) or not (set(expect) & {"receive", "decode", "device_expect"}):
+        raise WeavecError(f"{where}.expect: requires a receive, decode or device_expect reaction")
+    _check_keys(expect, {"receive", "decode", "device_expect", "sigrok", "fi_done"}, f"{where}.expect")
+    if "fi_done" in expect and (expect["fi_done"] is not True or not profile.get("done_at")):
+        raise WeavecError(f"{where}: fi_done requires true and a done_at label")
+    for key in ("params", "test"):
+        if key in profile and not isinstance(profile[key], dict):
+            raise WeavecError(f"{where}.{key}: expected a mapping")
+    # Signal capture, stimulus and decoder identity must be identical in the control.
+    base = _test_overlay(spec.get("test") or {}, profile.get("test", {}))
+    for key, fields in (("receive", {"expect", "expect_list", "min_invalid", "max_invalid"}),
+                        ("decode", {"expect_list", "reject"})):
+        if key in expect:
+            if not base.get(key) or not isinstance(expect[key], dict) or not expect[key]:
+                raise WeavecError(f"{where}.expect.{key}: requires a mapping and an existing test.{key}")
+            _check_keys(expect[key], fields, f"{where}.expect.{key}")
+    if "reject" in (expect.get("decode") or {}):
+        pattern = expect["decode"]["reject"]
+        if not isinstance(pattern, str) or not pattern:
+            raise WeavecError(f"{where}.expect.decode.reject: expected a nonempty regex")
+        try:
+            re.compile(pattern)
+        except re.error as error:
+            raise WeavecError(f"{where}.expect.decode.reject: {error}") from None
+    if "device_expect" in expect and not base.get("device"):
+        raise WeavecError(f"{where}.expect.device_expect: requires test.device")
+    return profile, base
+
+
+def _insert_fault_actions(program, label, instructions, where):
+    if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z_]\w*", label):
+        raise WeavecError(f"{where}: expected a program label")
+    lines = program.splitlines()
+    for i, line in enumerate(lines):
+        code = re.split(r"[;#]", line, maxsplit=1)[0]
+        match = re.match(r"\s*(?:[A-Za-z_]\w*\s*:\s*)*?" + re.escape(label) + r"\s*:(?!:)", code)
+        if match:
+            lines[i:i + 1] = [line[:match.end()], *instructions, line[match.end():]]
+            return "\n".join(lines) + "\n"
+    raise WeavecError(f"{where}: label '{label}' not found in the owning lane")
+
+
+def _fault_config(profile, lanes, params):
+    where = f"fault_profiles.{profile['name']}"
+    kind, lane = profile.get("type"), profile.get("lane")
+    injector = profile.get("injector", "fi")
+    if kind not in FAULT_TYPES or injector not in ("fi", "fi2"):
+        raise WeavecError(f"{where}: expected type {', '.join(FAULT_TYPES)} and injector fi or fi2")
+    if not isinstance(lane, str) or lane not in lanes or not lanes[lane].get("program"):
+        raise WeavecError(f"{where}.lane: must name a lane with a sequencer program")
+    if not any(pin.get("dir") == "out" for pin in lanes[lane].get("pins", {}).values()):
+        raise WeavecError(f"{where}.lane: lane {lane} has no output pins")
+    random = profile.get("rand")
+    if "rand" in profile and (not isinstance(random, dict) or set(random) != {"mask", "seed"}):
+        raise WeavecError(f"{where}.rand: expected mask and seed")
+    values = {"type": FAULT_TYPES.index(kind), "rand": int(random is not None), "byp": 0}
+    for key, value, limit in (("pos", profile.get("pos", 0), 255), ("mag", profile.get("mag", 1), 255),
+                              ("len", profile.get("len", 1), 255), ("rep", profile.get("repeat", 0), 15),
+                              ("idle", profile.get("idle", 1), 1),
+                              ("rmask", (random or {}).get("mask", 0), 255),
+                              ("seed", (random or {}).get("seed", 0), 65535)):
+        v = evaluate(value, params, f"{where}.{key}")
+        if key == "mag" and kind == "skew" and -8 <= v < 0:
+            v &= 15
+        if not 0 <= v <= limit:
+            raise WeavecError(f"{where}.{key}: expected 0..{limit}, got {v}")
+        values[key] = v
+    return injector, lane, values
+
+
+def _fault_lane(profile, lane, pool, control):
+    where = f"fault_profiles.{profile['name']}"
+    kind = profile["type"]
+    misc = lane.get("misc") or []
+    if profile.get("manual_shift"):
+        if "pc" in pool or "seq_pins" not in misc:
+            raise WeavecError(f"{where}.manual_shift: requires seq_pins and a free pulse codec")
+        # The fault injector asserts pool TX pacing even for an otherwise software-
+        # shifted kit. Select RX pacing from a pulse classifier that emits no valid
+        # symbols (min > max), retaining explicit sh_load_tx and sh_step actions.
+        lane = {**lane, "config": {**(lane.get("config") or {}), "rxdir": 1}}
+    elif "tx_shift_tick" in misc and lane.get("mux", {}).get("bc_inc") == "tick" and not any(
+            unit.get("lane") == profile["lane"] and not unit.get("rx") for unit in pool.values()):
+        # Pool adv replaces the raw timer as the TX count source. The muxed tick
+        # is registered a cycle later, so keeping it would count each bit twice.
+        lane = {**lane, "misc": [flag for flag in misc if flag != "bc_smx14"]}
+    if kind in FAULT_LINE_TYPES:
+        if "seq_pins" in lane.get("misc", ()):
+            raise WeavecError(f"{where}: seq_pins bypasses the pool line; use a timer fault")
+        mux = dict(lane.get("mux") or {})
+        mux_b = dict(lane.get("mux_b") or {})
+        routed = set()
+        for pin in lane["pins"].values():
+            if pin.get("dir") != "out":
+                continue
+            role = pin.get("from", "lane_out0")
+            if mux.get(role) in ("sout", "sout_b", "pool_line", "pool_line_b"):
+                mux[role] = "pool_line"
+                routed.add(role)
+            if mux_b.get(role) in ("sout", "sout_b", "pool_line", "pool_line_b"):
+                mux_b[role] = "pool_line"
+                routed.add(role)
+        if not routed:
+            raise WeavecError(f"{where}: no output driven by sout or pool_line")
+        lane = {**lane, "mux": mux, **({"mux_b": mux_b} if mux_b else {})}
+    actions = ["    nop", "    nop"] if control else ["    act fi_arm", "    act fi_fire"]
+    program = _insert_fault_actions(lane["program"], profile.get("fire_at", "fault_fire"), actions,
+                                    f"{where}.fire_at")
+    if profile["expect"].get("fi_done"):
+        skip = "__weavec_fi_done_skip"
+        program = _insert_fault_actions(program, profile["done_at"],
+                                        [f"    jnf fi_done, {skip}", f"    irq {FAULT_DONE_CODE}",
+                                         "    clrf fi_done", f"{skip}:"], f"{where}.done_at")
+    return {**lane, "program": program}
+
+
+def compile_protocol(spec, overrides=None, fault=None, *, control=False):
     """Compile a parsed protocol dict. Raises WeavecError on any static-check failure."""
     out = Compiled()
     out.spec = spec
     _check_keys(spec, {"name", "title", "family", "doc", "params", "checks", "lanes", "pool", "irq",
-                       "slots", "test", "roles", "speeds", "oracle", "faults", "extends"}, "protocol")
+                       "slots", "test", "roles", "speeds", "oracle", "faults", "extends", "fault_profiles"}, "protocol")
+    if fault is not None:
+        profile, test = _select_fault(spec, fault)
+        overrides = {**profile.get("params", {}), **(overrides or {})}
+        out.fault_expect = profile["expect"]
+        out.fault_test = _test_overlay(test, out.fault_expect)
+        out.spec = {**spec, "test": test if control else out.fault_test}
     params = {k: evaluate(v, {}, f"params.{k}") for k, v in (spec.get("params") or {}).items()}
     for k, v in (overrides or {}).items():
         if k not in params:
@@ -197,6 +352,19 @@ def compile_protocol(spec, overrides=None):
         raise WeavecError("protocol has no lanes")
     if len(lanes) > C.KITS:
         raise WeavecError(f"{len(lanes)} lanes, the chip has {C.KITS} kits")
+
+    fi2_fields = {}
+    if fault is not None:
+        injector, owner, fi_fields = _fault_config(profile, lanes, params)
+        if (spec.get("pool") or {}).get("fi"):
+            raise WeavecError("fault profiles require the primary injector to be free in the base image")
+        lanes = {**lanes, owner: _fault_lane(profile, lanes[owner], spec.get("pool") or {}, control)}
+        mode = "unfaulted control" if control else "fault"
+        out.report.append(f"{mode} {fault}: {injector} {profile['type']} on {owner}")
+        if profile["type"] == "dup":
+            out.warnings.append("dup pulses are not connected to the kit FIFO in this RTL")
+        if profile["type"] == "nostuff" and injector == "fi2":
+            out.warnings.append("fi2 stuff inhibit is not connected to the pool stuffer in this RTL")
 
     # ---- kit / thread allocation
     kits_used, threads_used = {}, {}
@@ -373,6 +541,13 @@ def compile_protocol(spec, overrides=None):
 
     # ---- pool
     pool_f = {}
+    if fault is not None:
+        if profile.get("manual_shift"):
+            pool_f.update(pc_o=lane_kit[owner], pc_rxc=1, pc_min=1, pc_max=0)
+        if injector == "fi":
+            pool_f.update({f"fi_{key}": value for key, value in fi_fields.items()}, fi_en=1, fi_o=lane_kit[owner])
+        else:
+            fi2_fields = dict(fi_fields, en=1, owner=lane_kit[owner])
     chains = {}
     for unit, u in (spec.get("pool") or {}).items():
         if unit not in POOL_UNITS:
@@ -461,7 +636,7 @@ def compile_protocol(spec, overrides=None):
     P = C.PAGES
     for k in range(C.KITS):
         out.write(C.KIT_PAGES[k], kit_blobs[k])
-    fi2 = C.pack("fi2")
+    fi2 = C.pack("fi2", **fi2_fields)
     lut_a, lut_n = C.REGS["pool"][("lut", "w")]
     fi2_a, _ = C.REGS["pool"][("fi2", "w")]
     pool_page = pool + [0] * (lut_a - len(pool))          # fills 0x3B..0x3F (0x3F loads FI seed)
@@ -472,6 +647,10 @@ def compile_protocol(spec, overrides=None):
     out.write(P["router"], router)
     out.blobs = {"kit": kit_blobs, "pool": pool_page, "xpool": xpool, "router": router}
     out.image.append({"op": "reset"})
+    if fault is not None and fi_fields["rand"]:
+        # Reset clears both LFSRs. Reload the seed before starting the threads.
+        seed_addr = C.REGS["pool"][("fi_seed_load", "w")][0] if injector == "fi" else fi2_a + len(fi2) - 1
+        out.write(P["pool"] + seed_addr, [pool_page[seed_addr]])
     seq = P["seq"]
     R = C.REGS["seq"]
     if slots is not None:
@@ -492,7 +671,7 @@ def compile_protocol(spec, overrides=None):
     return out
 
 
-def load(path, overrides=None):
+def read_spec(path):
     path = pathlib.Path(path)
     try:
         spec = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -500,7 +679,11 @@ def load(path, overrides=None):
         raise WeavecError(f"YAML: {e}") from None
     if spec.get("name") != path.stem:
         raise WeavecError(f"{path.name}: name '{spec.get('name')}' must match the file stem")
-    return compile_protocol(resolve_extends(spec, path.parent), overrides)
+    return resolve_extends(spec, path.parent)
+
+
+def load(path, overrides=None, fault=None, *, control=False):
+    return compile_protocol(read_spec(path), overrides, fault, control=control)
 
 
 def resolve_extends(spec, folder, depth=0):
@@ -571,6 +754,7 @@ def main(argv=None):
     ap.add_argument("proto", help="protocols/<name>.yaml or <name>")
     ap.add_argument("-o", "--outdir", help="write <name>.json and <name>.h here")
     ap.add_argument("-D", action="append", default=[], metavar="NAME=VALUE", help="override a param")
+    ap.add_argument("--fault", metavar="NAME", help="compile one fault profile")
     a = ap.parse_args(argv)
     p = pathlib.Path(a.proto)
     if not p.exists():
@@ -580,7 +764,7 @@ def main(argv=None):
         k, _, v = d.partition("=")
         ov[k] = int(v, 0)
     try:
-        c = load(p, ov)
+        c = load(p, ov, a.fault)
     except WeavecError as e:
         print(f"weavec: {p.name}: error: {e}", file=sys.stderr)
         return 1

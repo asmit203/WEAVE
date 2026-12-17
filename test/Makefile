@@ -62,6 +62,13 @@ proto:
 	$(MAKE) -B COCOTB_TEST_MODULES=test_proto COCOTB_RESULTS_FILE=results_proto.xml PROTO=$(P) PROTO_D="$(D)"
 	python3 -m cocotb_tools.check_results results_proto.xml
 
+# One serial simulation for all selected profiles and their unfaulted controls.
+#   make proto-fault P=uart [F=parity_flip] [D="period=48"] [GATES=yes]
+FAULT_PYTHON ?= python3
+.PHONY: proto-fault
+proto-fault:
+	+$(FAULT_PYTHON) fault_campaign.py "$(P)" --profile "$(F)" --params "$(D)" --make "$(MAKE)" --gates "$(GATES)"
+
 # Python whole-chip model only (L1), and RTL vs model pin trace (every pin, every clock).
 #   make proto-model P=spi      make proto-trace P=spi
 .PHONY: proto-model proto-trace

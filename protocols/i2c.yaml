@@ -62,6 +62,7 @@ lanes:
           clrf tick
           wait tick
           setp SDA, SDA, 0              ; START
+      fault_high:
           act tmr_restart, bc_clear
           clrf tick
           wait tick
@@ -95,6 +96,7 @@ lanes:
           jmp b1
       b0: setp SDA, SDA, 0              ; 0: pull low
       b1: act tmr_restart
+      fault_low:
           clrf tick
           wait tick                     ; SCL low half (data setup)
           setp SCL, SCL, SCL
@@ -128,6 +130,7 @@ lanes:
           act tmr_restart, bc_clear
           clrf tick
           wait tick                     ; bus free time
+      fault_complete:
           jmp next
 
 # Bench: wired-AND bus with pull-ups, an I2C target at 0x50 (ACKs its address,
@@ -163,3 +166,37 @@ test:
       expect: [Start, "Address write: 50", ACK, "Data write: 12", ACK, "Data write: 34", ACK,
                "Data write: A5", ACK, "Start repeat", "Address read: 50", ACK, "Data read: C3", ACK,
                "Data read: 5A", NACK, Stop, Start, "Address write: 51", NACK, "Data write: 00", NACK, Stop]
+
+fault_profiles:
+  - name: high_timeout
+    type: stretch
+    manual_shift: true
+    lane: ctl
+    fire_at: fault_high
+    done_at: fault_complete
+    mag: 240
+    params: {half: 60}
+    test: &watchdog_fixture
+      data: [0x3A0]
+      device: {model: i2c_timed_target, stretch: 0, max_high: 220, max_low: 220}
+      device_expect: [[0x50, 0, []]]
+      receive: {expect_list: [0x140]}
+      decode: {expect_list: [[0x50, 0, []]]}
+      sigrok: []
+    expect:
+      device_expect: [SCL high timeout]
+      receive: {expect_list: [0x141]}
+      fi_done: true
+  - name: low_timeout
+    type: stretch
+    manual_shift: true
+    lane: ctl
+    fire_at: fault_low
+    done_at: fault_complete
+    mag: 240
+    params: {half: 60}
+    test: *watchdog_fixture
+    expect:
+      device_expect: [SCL low timeout]
+      receive: {expect_list: [0x141]}
+      fi_done: true

@@ -19,6 +19,12 @@
 #   receive: {lane, word: expr(w), expect: expr(d) | expect_list: [...]}  host pops RX words;
 #            optional valid: expr(w) (0 = drop and count, e.g. framing error), max_invalid (default 0)
 # Run: make proto P=uart [D="period=48"]  (PROTO / PROTO_D env for cocotb)
+# Fault profiles: [{name, type, lane, pos, mag, len, repeat, rand: {mask, seed},
+#                   injector, fire_at, expect: {receive: {min_invalid, max_invalid},
+#                   decode: {reject: REGEX}, device_expect, fi_done}}]
+# fire_at defaults to fault_fire. Optional params and test overrides are shared
+# with the unfaulted control. fi_done: true requires a done_at program label.
+# Run: make proto-fault P=uart [F=parity_flip] [GATES=yes]
 
 import collections
 import os
@@ -43,6 +49,7 @@ KIT_STATUS = C.REGS["kit"][("status", "r")][0]
 KIT_TXSTAGE = C.REGS["kit"][("tx_stage", "w")][0]
 KIT_RXWORD = C.REGS["kit"][("rx_word", "r")][0]
 KIT_RXPOP = C.REGS["kit"][("rx_pop", "w")][0]
+SEQ_IRQC = C.PAGES["seq"] + C.REGS["seq"][("irqc", "r")][0]
 SB = C.REG_BITS["kit_status"]
 TXF_FULL, RXF_EMPTY, TXF_EMPTY = 1 << SB["txf_full"], 1 << SB["rxf_empty"], 1 << SB["txf_empty"]
 
@@ -124,7 +131,7 @@ async def test_proto(dut):
     await run_proto(dut)
 
 
-async def run_proto(dut, name=None, overrides=None):
+async def run_proto(dut, name=None, overrides=None, *, fault=None, control=False):
     if name is None:
         name = os.environ.get("PROTO", "uart")
     if overrides is None:
@@ -132,7 +139,7 @@ async def run_proto(dut, name=None, overrides=None):
         for d in os.environ.get("PROTO_D", "").split():       # "period=48 lat=12"
             k, _, v = d.partition("=")
             overrides[k] = int(v, 0)
-    comp = weavec.load(ROOT / "protocols" / f"{name}.yaml", overrides)
+    comp = weavec.load(ROOT / "protocols" / f"{name}.yaml", overrides, fault, control=control)
     t = comp.spec.get("test") or {}
     params, sigs, lanes = comp.params, comp.pins, comp.lanes
     dut._log.info(f"protocol {name}: " + "; ".join(comp.report))
@@ -209,6 +216,8 @@ async def run_proto(dut, name=None, overrides=None):
     snd, rcv = t.get("send"), t.get("receive")
 
     def rx_expect():
+        if fault is not None:
+            return bench.rx_expected(rcv, params, vec, weavec.evaluate)
         if rcv.get("expect_list"):
             return rcv["expect_list"]
         if "expect" in rcv:
@@ -290,12 +299,18 @@ async def run_proto(dut, name=None, overrides=None):
     await ClockCycles(dut.clk, weavec.evaluate(t.get("drain_cycles", 2000), params, "test.drain_cycles"))
     if rcv:
         await pop_rx(rcv["lane"])
+    if t.get("fi_done"):
+        code = await rd1(pins, SEQ_IRQC)
+        assert code == weavec.FAULT_DONE_CODE, f"fi_done was not reported (sequencer IRQ code {code:#x})"
 
     if redraws:
         dut._log.info(f"loopback: delay redrawn {dict(redraws)} times (jitter {jit}, idle {idle})")
     samples.update(input_samples)
     dec = t.get("decode")
-    if dec:
+    if dec and fault is not None:
+        errors = bench.fault_decode_errors(dec, samples, params, vec, dut._log.info)
+        assert not errors, "; ".join(errors)
+    elif dec:
         got, exp = bench.run_oracle(dec, samples, params, vec)
         exp = data if exp is None else exp
         assert got == exp, f"{dec['oracle']} oracle: {got}, expected {exp}"
@@ -307,7 +322,11 @@ async def run_proto(dut, name=None, overrides=None):
         exp = t.get("device_expect", vec.device if vec.device is not None else data)
         assert dev_got == exp, f"{dev['model']} received {dev_got}, expected {exp}"
         dut._log.info(f"device {dev['model']}: received {len(dev_got)} values, all match")
-    if rcv:
+    if rcv and fault is not None:
+        errors = bench.fault_rx_errors(rcv, got_rx, n_invalid, rx_expect())
+        assert not errors, "; ".join(errors)
+        dut._log.info(f"receive {rcv['lane']}: {len(got_rx)} values match, {n_invalid} invalid")
+    elif rcv:
         exp = rx_expect()
         assert got_rx == exp, f"RX lane {rcv['lane']}: {[hex(x) for x in got_rx]}, expected {[hex(x) for x in exp]}"
         max_inv = int(rcv.get("max_invalid", 0))
@@ -315,3 +334,7 @@ async def run_proto(dut, name=None, overrides=None):
         dut._log.info(f"receive {rcv['lane']}: {len(got_rx)} values match, {n_invalid} invalid")
     spec_errs = bench.run_spec_oracle(t, samples, params, vec, dut._log.info)
     assert not spec_errs, "; ".join(spec_errs)
+    if control:
+        errors = bench.fault_control_errors(comp, samples, vec, got_rx, n_invalid,
+                                           device if dev else None, weavec.evaluate, dut._log.info)
+        assert not errors, "; ".join(errors)

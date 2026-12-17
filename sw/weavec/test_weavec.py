@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """weavec: compile every protocol + static-check unit tests."""
 import copy
+import hashlib
+import json
 import pathlib
 import sys
 
@@ -13,6 +15,14 @@ import weavec as W  # noqa: E402
 from weavec import C, WeavecError  # noqa: E402
 
 PROTOS = sorted((ROOT / "protocols").glob("*.yaml"))
+UNFAULTED_IMAGES = json.loads(pathlib.Path(__file__).with_name("unfaulted_images.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("name", UNFAULTED_IMAGES)
+def test_unfaulted_image_matches_pre_campaign_compiler(name):
+    # Captured with the compiler and protocol YAMLs at 1b74a01 before adding profiles.
+    image = json.dumps(W.load(ROOT / "protocols" / f"{name}.yaml").image, separators=(",", ":")).encode()
+    assert hashlib.sha256(image).hexdigest() == UNFAULTED_IMAGES[name]
 
 
 @pytest.mark.parametrize("path", PROTOS, ids=[p.stem for p in PROTOS])
@@ -26,6 +36,29 @@ def test_protocol_compiles(path):
 
 def uart():
     return yaml.safe_load((ROOT / "protocols" / "uart.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("profile, block, seed_addr", [("parity_flip", "pool", 0x3F), ("stop_flip", "fi2", 0x67)])
+def test_fault_config_and_seed_survive_image_reset(profile, block, seed_addr):
+    spec = uart()
+    next(p for p in spec["fault_profiles"] if p["name"] == profile)["rand"] = {"mask": 0x10, "seed": "period * 2"}
+    comp = W.compile_protocol(spec, {"period": 40}, fault=profile)
+    base = 0 if block == "pool" else 0x60
+    prefix = "fi_" if block == "pool" else ""
+    data = int.from_bytes(comp.blobs["pool"][base:], "little")
+    for field, value in {"en": 1, "rand": 1, "rmask": 0x10, "seed": 80, "mag": 1}.items():
+        lsb, width, *_ = C.BLOCKS[block]["fields"][prefix + field]
+        assert data >> lsb & ((1 << width) - 1) == value
+    reset = comp.image.index({"op": "reset"})
+    assert comp.image[reset + 1] == {"op": "write", "addr": C.PAGES["pool"] + seed_addr,
+                                    "data": [comp.blobs["pool"][seed_addr]]}
+    control = W.compile_protocol(spec, {"period": 40}, fault=profile, control=True)
+    assert control.blobs == comp.blobs
+    assert len(control.image) == len(comp.image)
+    differs = [(injected, clean) for injected, clean in zip(comp.image, control.image) if injected != clean]
+    assert len(differs) == 2
+    assert all(injected["addr"] == clean["addr"] == C.PAGES["seq"] + C.REGS["seq"][("imem_a", "w")][0]
+               and injected["data"][:2] == clean["data"][:2] for injected, clean in differs)
 
 
 def compile_mod(fn):

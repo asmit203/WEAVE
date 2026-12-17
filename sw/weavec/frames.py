@@ -920,6 +920,8 @@ def can_test_messages():
 
 def build_can(spec, params):
     sent, contender = can_test_messages()
+    if spec.get("single_frame"):
+        sent = sent[:1]
     tx = []
     for message in sent:
         bits = can_bits(*message)
@@ -927,7 +929,7 @@ def build_can(spec, params):
             chunk = bits[pos:pos + 16]
             word = int("".join(map(str, chunk)), 2) << (32 - len(chunk))
             tx.append(Raw(word | len(chunk) | (32 if pos + 16 >= len(bits) else 0)))
-    messages = sent[:2] + [contender]
+    messages = sent if spec.get("single_frame") else sent[:2] + [contender]
     received = [item for identifier, _, data in messages
                 for item in (identifier, int.from_bytes(bytes(data), "big"))]
     return {"tx": tx, "line": received, "messages": messages, "device": messages}

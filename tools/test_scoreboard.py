@@ -92,11 +92,50 @@ def test_l1_fault_or_failed_and_empty_junit_do_not_count(tmp_path):
     assert profile["evidence"]["L1"]["status"] == "PASS"
     assert profile["evidence"]["L2"]["detail"] == "CRC mismatch"
     assert profile["evidence"]["L3"]["status"] == "-"
-    assert profile["fault_coverage"] == ["bad CRC"]
+    assert profile["fault_coverage"] is None
     (results / "results_gl_modbus_rtu.xml").write_text("<testsuites/>", encoding="utf-8")
     assert scoreboard.scoreboard(tmp_path, results)["counted_total"] == 0
     junit(results, "gl_modbus_rtu")
     assert scoreboard.scoreboard(tmp_path, results)["counted_total"] == 1
+
+
+def test_fault_coverage_uses_only_passing_yaml_profiles(tmp_path):
+    fixture(tmp_path)
+    results = tmp_path / "test"
+    protocol(tmp_path, "uart", fault_profiles=[{"name": name} for name in
+                                             ("parity", "stop", "stretch", "unrun", "skew")])
+    (results / "results_fault_uart.xml").write_text("""<testsuite weave_commit="abc123">
+        <testcase name="parity"/><testcase name="stop"><failure message="missed"/></testcase>
+        <testcase name="stretch"><skipped/></testcase><testcase name="skew"><error/></testcase>
+        <testcase name="undeclared"/>
+    </testsuite>""", encoding="utf-8")
+    entry = scoreboard.scoreboard(tmp_path, results)["protocols"][0]["profiles"][0]
+    assert entry["evidence"]["L4"] == scoreboard.result("FAIL", "abc123", "missed")
+    assert entry["fault_coverage"] == ["parity"]
+
+
+def test_run_protocols_runs_configured_fault_campaign(tmp_path, monkeypatch):
+    fixture(tmp_path)
+    results = tmp_path / "test"
+    protocol(tmp_path, "uart", fault_profiles=[{"name": "parity"}])
+    commands = []
+
+    def simulate(command, *, cwd, env, stdout, stderr):
+        assert cwd == results
+        commands.append(command)
+        if command[1] == "proto":
+            print("uart: L1 (model) PASS", file=stdout)
+            junit(cwd, "proto")
+        else:
+            assert env["WEAVE_COMMIT"] == "abc123"
+            (cwd / "results_fault_uart.xml").write_text(
+                '<testsuite weave_commit="abc123"><testcase name="parity"/></testsuite>', encoding="utf-8")
+
+    monkeypatch.setattr(scoreboard.subprocess, "run", simulate)
+    scoreboard.run_protocols(tmp_path, "abc123", ["uart"])
+    assert [command[1] for command in commands] == ["proto", "proto-fault"]
+    entry = scoreboard.scoreboard(tmp_path, results)["protocols"][0]["profiles"][0]
+    assert entry["fault_coverage"] == ["parity"]
 
 
 def test_baseline_check_and_update(tmp_path, monkeypatch):
