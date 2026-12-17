@@ -1,0 +1,1384 @@
+{
+  "counted_total": 11,
+  "target": 60,
+  "design_set": {
+    "l2_and_l3": 0,
+    "total": 20
+  },
+  "families": {
+    "Async NRZ family (UART core)": 11,
+    "Synchronous clocked serial": 0,
+    "Open-drain / multi-drop": 0,
+    "Pulse-time coded (pulse codec block)": 0,
+    "Line-coded / framed": 0,
+    "Parallel / display": 0,
+    "Stretch": 0
+  },
+  "protocols": [
+    {
+      "number": "1",
+      "name": "UART (5-9 bits, parity, 1/1.5/2 stop)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "D",
+      "oracle_target": "sigrok `uart`",
+      "counted": false,
+      "profiles": [
+        {
+          "yaml": "uart",
+          "extends": null,
+          "roles": [
+            "transmitter",
+            "receiver"
+          ],
+          "speeds": [
+            "3 Mbaud"
+          ],
+          "oracle": "own model",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "uart"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle uart"
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "name": "Modbus RTU (RS-485, 3.5-char gap, CRC-16)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "sigrok `modbus`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "modbus_rtu",
+          "extends": "uart",
+          "roles": [
+            "client (request)",
+            "server receive path"
+          ],
+          "speeds": [
+            "19.2 kbaud"
+          ],
+          "oracle": "sigrok modbus + own model (frames.decode_modbus, DE timing)",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "modbus_rtu"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "name": "LIN 2.x (break, sync, PID, checksum)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "sigrok `lin`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "lin",
+          "extends": "uart",
+          "roles": [
+            "commander (header + response)",
+            "receiver"
+          ],
+          "speeds": [
+            "19.2 kbaud"
+          ],
+          "oracle": "sigrok lin + own model (frames.decode_lin)",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "lin"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "name": "DMX512 (break, MAB, 513 slots)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "sigrok `dmx512`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "dmx512",
+          "extends": "uart",
+          "roles": [
+            "controller",
+            "receiver"
+          ],
+          "speeds": [
+            "250 kbaud"
+          ],
+          "oracle": "sigrok dmx512 + own model (frames.decode_dmx)",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "dmx512"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "name": "MIDI 1.0 (running status)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "sigrok `midi`",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "midi",
+          "extends": "uart",
+          "roles": [
+            "transmitter",
+            "receiver"
+          ],
+          "speeds": [
+            "31.25 kbaud"
+          ],
+          "oracle": "sigrok midi",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "midi"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "name": "IrDA SIR (3/16 RZ pulses)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "irda_sir",
+          "extends": "uart",
+          "roles": [
+            "transmitter"
+          ],
+          "speeds": [
+            "115.2 kbaud"
+          ],
+          "oracle": "own model (bench.irda_oracle: pulse width and bit grid)",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "irda_sir"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "7",
+      "name": "ISO 7816-3 T=0 smart card (error signal + retransmit)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "8",
+      "name": "Futaba SBUS (inverted 8E2, 25-byte frame)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "sbus",
+          "extends": "uart",
+          "roles": [
+            "transmitter",
+            "receiver"
+          ],
+          "speeds": [
+            "100 kbaud"
+          ],
+          "oracle": "own model (frames.decode_sbus) + sigrok uart (inverted)",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "sbus"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "9",
+      "name": "PROFIBUS DP FDL telegrams (SD1-SD4, FCS)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "profibus_dp",
+          "extends": "modbus_rtu",
+          "roles": [
+            "master (requests",
+            "token)",
+            "receive path"
+          ],
+          "speeds": [
+            "500 kbaud"
+          ],
+          "oracle": "own model (frames.decode_profibus, DE timing) + sigrok uart",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "profibus_dp"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "10",
+      "name": "IO-Link (COM2, wake-up pulse, M-sequence)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "iolink",
+          "extends": "uart",
+          "roles": [
+            "master (wake-up",
+            "M-sequences)",
+            "receive path"
+          ],
+          "speeds": [
+            "COM2 38.4 kbaud"
+          ],
+          "oracle": "own model (frames.decode_iolink)",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "iolink"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "11",
+      "name": "AVR UPDI (half-duplex, break + 0x55 sync)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "updi",
+          "extends": "uart",
+          "roles": [
+            "programmer (host side)"
+          ],
+          "speeds": [
+            "225 kbaud"
+          ],
+          "oracle": "own model (frames.decode_updi on the bus) + target model",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "updi"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "12",
+      "name": "AVR debugWIRE",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "debugwire",
+          "extends": "uart",
+          "roles": [
+            "debugger (host side)"
+          ],
+          "speeds": [
+            "f/128: 62.5 kbaud for 8 MHz"
+          ],
+          "oracle": "own model (frames.decode_dwire on the bus) + target model",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "debugwire"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "13",
+      "name": "CRSF / ExpressLRS (CRC-8 DVB-S2)",
+      "family": "Async NRZ family (UART core)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": true,
+      "profiles": [
+        {
+          "yaml": "crsf",
+          "extends": "uart",
+          "roles": [
+            "transmitter",
+            "receiver"
+          ],
+          "speeds": [
+            "420 kbaud"
+          ],
+          "oracle": "own model (frames.decode_crsf) + sigrok uart",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "crsf"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "number": "14",
+      "name": "SPI controller, modes 0-3",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `spi`",
+      "counted": false,
+      "profiles": [
+        {
+          "yaml": "spi",
+          "extends": null,
+          "roles": [
+            "controller (mode 0)"
+          ],
+          "speeds": [
+            "15 MHz SCK"
+          ],
+          "oracle": "own model",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "spi"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle spi"
+        }
+      ]
+    },
+    {
+      "number": "15",
+      "name": "SPI target, modes 0-3",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `spi`",
+      "counted": false,
+      "profiles": [
+        {
+          "yaml": "spi_target",
+          "extends": null,
+          "roles": [
+            "target (mode 0)"
+          ],
+          "speeds": [
+            "5 MHz SCK"
+          ],
+          "oracle": "own model",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "spi_target"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle spi"
+        }
+      ]
+    },
+    {
+      "number": "16",
+      "name": "Dual/Quad SPI (1-1-2 and 1-1-4 flash reads, 1-4-4 goal)",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `spiflash`",
+      "counted": false,
+      "profiles": [
+        {
+          "yaml": "spi_flash_read",
+          "extends": null,
+          "roles": [
+            "controller (1-1-4 read)"
+          ],
+          "speeds": [
+            "15 MHz SCK"
+          ],
+          "oracle": "own model",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "spi_flash_read"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle spiflash"
+        }
+      ]
+    },
+    {
+      "number": "17",
+      "name": "Microwire (93Cxx EEPROM)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `microwire`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "18",
+      "name": "SSI absolute encoder",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "19",
+      "name": "BiSS-C (CRC-6)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "20",
+      "name": "EnDat 2.2 (CRC-5)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "21",
+      "name": "I2S (controller + target)",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `i2s`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "22",
+      "name": "TDM / DSP-mode audio (up to 8 slots)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `tdm_audio`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "23",
+      "name": "PDM mic in / PDM out",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "24",
+      "name": "SGPIO (storage backplane)",
+      "family": "Synchronous clocked serial",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "25",
+      "name": "XY2-100 galvo (20-bit, parity)",
+      "family": "Synchronous clocked serial",
+      "phase": "F C",
+      "oracle_target": "sigrok `xy2-100`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "26",
+      "name": "PlayStation (PSX) controller",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "27",
+      "name": "NES / SNES controller",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `nes_gamepad`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "28",
+      "name": "MDIO (Clause 22 + 45)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `mdio`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "29",
+      "name": "JTAG (TAP walk, IR/DR scan)",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `jtag`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "30",
+      "name": "ARM SWD",
+      "family": "Synchronous clocked serial",
+      "phase": "D",
+      "oracle_target": "sigrok `swd`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "31",
+      "name": "Atmel PDI",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "sigrok `avr_pdi`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "32",
+      "name": "Microchip ICSP (PIC, 2-wire)",
+      "family": "Synchronous clocked serial",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "33",
+      "name": "I2C controller + target (stretching, repeated start)",
+      "family": "Open-drain / multi-drop",
+      "phase": "D",
+      "oracle_target": "sigrok `i2c`",
+      "counted": false,
+      "profiles": [
+        {
+          "yaml": "i2c",
+          "extends": null,
+          "roles": [
+            "controller"
+          ],
+          "speeds": [
+            "400 kHz nominal SCL"
+          ],
+          "oracle": "own model",
+          "fault_profile": null,
+          "fault_coverage": null,
+          "commit_verified": "019f17172c23df71f25fdb3cee4876eec1021345",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null,
+              "protocol": "i2c"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "019f17172c23df71f25fdb3cee4876eec1021345",
+              "detail": null
+            },
+            "L3": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            },
+            "L4": {
+              "status": "-",
+              "commit": null,
+              "detail": null
+            }
+          },
+          "reason": "Missing upstream oracle i2c"
+        }
+      ]
+    },
+    {
+      "number": "34",
+      "name": "SMBus (PEC CRC-8, timeouts, ARA)",
+      "family": "Open-drain / multi-drop",
+      "phase": "F",
+      "oracle_target": "sigrok `i2c` + own PEC check",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "35",
+      "name": "PS/2 (device + host)",
+      "family": "Open-drain / multi-drop",
+      "phase": "F",
+      "oracle_target": "sigrok `ps2`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "36",
+      "name": "1-Wire (standard + overdrive, CRC-8)",
+      "family": "Open-drain / multi-drop",
+      "phase": "D",
+      "oracle_target": "sigrok `onewire_link`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "37",
+      "name": "TI HDQ (battery gauge)",
+      "family": "Open-drain / multi-drop",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "38",
+      "name": "HDMI-CEC",
+      "family": "Open-drain / multi-drop",
+      "phase": "F",
+      "oracle_target": "sigrok `cec`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "39",
+      "name": "Commodore IEC serial bus",
+      "family": "Open-drain / multi-drop",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "40",
+      "name": "Apple Desktop Bus (ADB)",
+      "family": "Open-drain / multi-drop",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "41",
+      "name": "STM8 SWIM",
+      "family": "Open-drain / multi-drop",
+      "phase": "F",
+      "oracle_target": "sigrok `swim`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "42",
+      "name": "WS2812 / SK6812",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "D",
+      "oracle_target": "sigrok `rgb_led_ws281x`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "43",
+      "name": "DShot150/300/600 (CRC-4)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "44",
+      "name": "RC PPM (CPPM, 8 ch)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "45",
+      "name": "NEC IR (TX + RX)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "D",
+      "oracle_target": "sigrok `ir_nec`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "46",
+      "name": "Philips RC-5",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F",
+      "oracle_target": "sigrok `ir_rc5`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "47",
+      "name": "Sony SIRC (12/15/20-bit)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F",
+      "oracle_target": "sigrok `ir_sirc`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "48",
+      "name": "DHT11 / DHT22",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "49",
+      "name": "N64 / GameCube Joybus",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "50",
+      "name": "SENT (SAE J2716, CRC-4 nibbles)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "D",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "51",
+      "name": "SAE J1850 VPW",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F",
+      "oracle_target": "sigrok `sae_j1850`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "52",
+      "name": "IRIG-B (DC level shift)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "53",
+      "name": "DCF77 time code (from receiver module)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F",
+      "oracle_target": "sigrok `dcf77`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "54",
+      "name": "Wiegand 26/34",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F",
+      "oracle_target": "sigrok `wiegand`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "55",
+      "name": "Morse (CW keyer + auto-speed decoder)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F C",
+      "oracle_target": "sigrok `morse`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "56",
+      "name": "Kansas City Standard (cassette FSK)",
+      "family": "Pulse-time coded (pulse codec block)",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "57",
+      "name": "CAN 2.0A/B (arbitration, ACK, error frames)",
+      "family": "Line-coded / framed",
+      "phase": "D",
+      "oracle_target": "sigrok `can`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "58",
+      "name": "HDLC / SDLC (flags, 0-bit stuffing, CRC-16/X.25)",
+      "family": "Line-coded / framed",
+      "phase": "D",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "59",
+      "name": "USB 1.1 low-speed (NRZI, stuffing, CRC5/16, SYNC/EOP)",
+      "family": "Line-coded / framed",
+      "phase": "D",
+      "oracle_target": "sigrok `usb_signalling`/`usb_packet`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "60",
+      "name": "USB Power Delivery BMC (4b5b, CRC-32)",
+      "family": "Line-coded / framed",
+      "phase": "D",
+      "oracle_target": "sigrok `usb_power_delivery`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "61",
+      "name": "10BASE-T (Manchester, NLP, CRC-32)",
+      "family": "Line-coded / framed",
+      "phase": "D",
+      "oracle_target": "own model + Wireshark pcap",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "62",
+      "name": "MIL-STD-1553B (Manchester II, 3-bit sync)",
+      "family": "Line-coded / framed",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "63",
+      "name": "ARINC 429 (bipolar RZ, label, parity)",
+      "family": "Line-coded / framed",
+      "phase": "D",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "64",
+      "name": "S/PDIF (biphase-mark, B/M/W preambles)",
+      "family": "Line-coded / framed",
+      "phase": "D",
+      "oracle_target": "sigrok `spdif`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "65",
+      "name": "SMPTE LTC timecode",
+      "family": "Line-coded / framed",
+      "phase": "F C",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "66",
+      "name": "DALI (Manchester, 1200 bps)",
+      "family": "Line-coded / framed",
+      "phase": "F",
+      "oracle_target": "sigrok `dali`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "67",
+      "name": "ARM SWO (Manchester or NRZ)",
+      "family": "Line-coded / framed",
+      "phase": "F",
+      "oracle_target": "sigrok `arm_tpiu`/`arm_itm`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "68",
+      "name": "Intel 8080 / Motorola 6800 LCD bus (incl. HD44780 4-bit)",
+      "family": "Parallel / display",
+      "phase": "D",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "69",
+      "name": "IEEE 1284 SPP (Centronics)",
+      "family": "Parallel / display",
+      "phase": "F",
+      "oracle_target": "sigrok `parallel`",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "70",
+      "name": "HUB75 LED matrix (RGB x2, ABCD, CLK/LAT/OE)",
+      "family": "Parallel / display",
+      "phase": "F",
+      "oracle_target": "own model",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S1",
+      "name": "CAN FD (bit-rate switch through config bank B, CRC-17/21)",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S2",
+      "name": "USB 1.1 full-speed",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S3",
+      "name": "I3C SDR",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S4",
+      "name": "PECI",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S5",
+      "name": "MIPI SPMI",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S6",
+      "name": "TI Spy-Bi-Wire",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S7",
+      "name": "MFM / FM floppy read",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S8",
+      "name": "DisplayPort AUX",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S9",
+      "name": "Dreamcast Maple Bus",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S10",
+      "name": "MII (10 Mbit mode)",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    },
+    {
+      "number": "S11",
+      "name": "VGA timing (sync + low-res pixels)",
+      "family": "Stretch",
+      "phase": "S",
+      "oracle_target": "",
+      "counted": false,
+      "profiles": []
+    }
+  ],
+  "unmapped": []
+}

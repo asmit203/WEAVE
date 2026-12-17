@@ -41,6 +41,8 @@ def fixture(root):
 
 - Servo PWM
 """, encoding="utf-8")
+    with (root / "PROTOCOLS.md").open("ab") as notes:
+        notes.write(b"\nHistorical notes refer to \xa7 5.\n")
 
 
 def test_counts_distinct_catalogue_rows_with_rtl_and_metadata(tmp_path):
@@ -102,6 +104,7 @@ def test_baseline_check_and_update(tmp_path, monkeypatch):
     protocol(tmp_path, "modbus_rtu")
     junit(results, "modbus_rtu")
     args = ["--results-dir", str(results)]
+    assert scoreboard.main([*args, "--check"]) == 1
     assert scoreboard.main([*args, "--update-baseline"]) == 0
     baseline = tmp_path / "docs" / scoreboard.BASELINE
     assert json.loads(baseline.read_text(encoding="utf-8")) == {"counted_total": 1}
