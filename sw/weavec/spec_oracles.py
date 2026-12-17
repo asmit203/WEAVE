@@ -638,3 +638,50 @@ def lcd_8080(cap, params):
 
 
 ORACLES["lcd_8080"] = lcd_8080
+
+
+def _ethernet_fcs(frame):
+    from binascii import crc32
+
+    return crc32(frame).to_bytes(4, "little")
+
+
+def tenbase_t(cap, params):
+    """IEEE 802.3 §§3.2.1–3.2.2, 3.2.8–3.3, 7.3.1 and 14.3.1.2.1.
+
+    Verify the sampled differential Manchester cells, LSB-first octets,
+    the preamble and delimiter, frame length and Ethernet FCS.
+    """
+    half = params["half"]
+    plus, minus = cap["TXP"], cap["TXM"]
+    preamble = bytes([0x55] * 7 + [0xD5])
+    pattern = [level for byte in preamble for i in range(8)
+               for level in (1 - ((byte >> i) & 1), (byte >> i) & 1)]
+    midpoint = half // 2
+    for start, _, level in _runs(plus):
+        # The first preamble transition (bit one) follows its low half.
+        if not level or start < half:
+            continue
+        opening = start - half
+        first = opening + midpoint
+        if plus[first:first + len(pattern) * half:half] == pattern:
+            break
+    else:
+        raise AssertionError("10BASE-T preamble or SFD")
+    bits = []
+    for index in range(first, len(plus) - half, 2 * half):
+        a, b = plus[index], plus[index + half]
+        if a == b:
+            break
+        assert minus[index] == 1 - a and minus[index + half] == 1 - b, "10BASE-T not differential"
+        bits.append(b)
+    assert len(bits) % 8 == 0, "10BASE-T ended inside an octet"
+    octets = bytes(sum(bit << j for j, bit in enumerate(bits[i:i + 8]))
+                   for i in range(0, len(bits), 8))
+    frame, fcs = octets[8:-4], octets[-4:]
+    assert len(frame) >= 60, f"10BASE-T frame has only {len(frame) + 4} octets"
+    assert _ethernet_fcs(frame) == fcs, "10BASE-T FCS mismatch"
+    return [frame.hex()]
+
+
+ORACLES["tenbase_t"] = tenbase_t

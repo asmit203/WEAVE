@@ -269,3 +269,24 @@ def test_lcd_8080_write_strobe():
     cap["D1"][4] = 0
     with pytest.raises(AssertionError, match="data hold"):
         lcd_8080(cap, {})
+
+
+def test_10base_t_manchester_and_ethernet_fcs():
+    from spec_oracles import _ethernet_fcs, tenbase_t
+
+    # CRC-32/ISO-HDLC check value for the ASCII test string.
+    assert _ethernet_fcs(b"123456789") == bytes.fromhex("2639f4cb")
+    frame = bytes.fromhex("020000000001020000000002002e") + bytes(46)
+    def capture(fcs):
+        packet = bytes([0x55] * 7 + [0xD5]) + frame + fcs
+        line = [0] * 12
+        for octet in packet:
+            for i in range(8):
+                bit = (octet >> i) & 1
+                line.extend([1 - bit] * 3 + [bit] * 3)
+        line.extend([1] * 24)
+        return {"TXP": line, "TXM": [1 - bit for bit in line]}
+
+    assert tenbase_t(capture(_ethernet_fcs(frame)), {"half": 3}) == [frame.hex()]
+    with pytest.raises(AssertionError, match="FCS mismatch"):
+        tenbase_t(capture(bytes(4)), {"half": 3})
