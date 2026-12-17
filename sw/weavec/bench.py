@@ -592,4 +592,159 @@ def make_device(spec, params, data, evaluate):
     if m == "i2c_target":
         return I2cTarget(spec["scl"], spec["sda"], spec["addr"], spec.get("reply", ()),
                          spec.get("stretch", 0))
+    if m == "factory_onewire":
+        return factory_onewire_device(spec, params, data, evaluate)
     raise AssertionError(f"unknown device model {m}")
+
+
+# BEGIN factory hooks: onewire
+class OneWireTarget:
+    """DS18B20 standard-speed Read ROM on a single pulled-up DQ line."""
+
+    def __init__(self, sig, serial):
+        self.sig = sig
+        prefix = bytes([0x28, *serial])
+        rom = prefix + bytes([frames.crc8_maxim(prefix)])
+        self.rom_bits = [(byte >> bit) & 1 for byte in rom for bit in range(8)]
+        self.got = []
+        self.clock = 0
+        self.prev = 1
+        self.fall = None
+        self.pull_from = self.pull_until = 0
+        self.command = []
+        self.read_index = None
+        self.ready = False
+
+    def initial(self):
+        return {self.sig: 1}
+
+    def step(self, out):
+        self.clock += 1
+        master = out[self.sig]
+        if self.prev and not master:
+            self.fall = self.clock
+            if self.read_index is not None:
+                assert self.read_index < len(self.rom_bits), "extra 1-Wire read slot"
+                if not self.rom_bits[self.read_index]:
+                    self.pull_from = self.clock + 120      # respond 2 us into the slot
+                    self.pull_until = self.clock + 3300    # release before end of slot
+        elif not self.prev and master:
+            low = self.clock - self.fall
+            if low >= 480 * 60:
+                self.command = []
+                self.read_index = None
+                self.ready = True
+                self.pull_from = self.clock + 30 * 60
+                self.pull_until = self.clock + 150 * 60
+            elif self.read_index is not None:
+                assert 60 <= low <= 15 * 60, f"bad 1-Wire read initiation: {low} clocks"
+                self.read_index += 1
+            elif self.ready:
+                if 60 <= low <= 15 * 60:
+                    self.command.append(1)
+                else:
+                    assert 60 * 60 <= low <= 120 * 60, f"bad 1-Wire write slot: {low} clocks"
+                    self.command.append(0)
+                if len(self.command) == 8:
+                    opcode = sum(bit << i for i, bit in enumerate(self.command))
+                    self.got.append(opcode)
+                    assert opcode == 0x33, f"unsupported 1-Wire ROM command {opcode:#x}"
+                    self.read_index = 0
+        self.prev = master
+        return {self.sig: master & (not self.pull_from <= self.clock < self.pull_until)}
+
+
+def factory_onewire_device(spec, params, data, evaluate):
+    return OneWireTarget(spec["sig"], spec["serial"])
+# END factory hooks: onewire
+
+
+# BEGIN factory hooks: ws2812
+def pulse_runs(samples):
+    """Yield (level, duration in clocks) including the initial and final run."""
+    if not samples:
+        return
+    level, start = samples[0], 0
+    for i, value in enumerate(samples):
+        if value != level:
+            yield level, i - start
+            level, start = value, i
+    yield level, len(samples) - start
+
+
+def factory_ws2812_oracle(cap, params, pin):
+    """Check LED timings in ns and latch complete MSB-first GRB(W) words."""
+    reset = params["reset_us"] * 60
+    bits = params["word_bits"]
+    if bits == 24:
+        high_ns = ((220, 380), (580, 1000))      # WS2812B-V5/W, Data Transfer Time
+        low_ns = ((580, 1000), (580, 1000))
+    else:
+        high_ns = ((150, 450), (450, 750))       # SK6812, 0.30/0.60 us ? 0.15 us
+        low_ns = ((750, 1050), (450, 750))
+    words = []
+    value = count = high = 0
+    for level, duration in pulse_runs(cap[pin]):
+        if level:
+            high = duration
+            continue
+        if not high:
+            continue
+        width = high * 1000 / 60
+        symbols = [bit for bit, (lo, hi) in enumerate(high_ns) if lo <= width <= hi]
+        assert len(symbols) == 1, f"invalid LED high pulse: {width:.1f} ns"
+        value = (value << 1) | symbols[0]
+        count += 1
+        if duration >= reset:
+            assert count == bits, f"LED latched after {count} bits, expected {bits}"
+            words.append(value)
+            value = count = 0
+        else:
+            assert count < bits, f"LED reset shorter than {params['reset_us']} us"
+            width = duration * 1000 / 60
+            lo, hi = low_ns[symbols[0]]
+            assert lo <= width <= hi, f"invalid LED low pulse: {width:.1f} ns"
+            assert 72 <= high + duration <= 78, "LED bit cell outside nominal 800 kbps grid"
+        high = 0
+    assert not high and not count, "capture ended before the LED latch"
+    return words
+
+
+ORACLES["factory_ws2812"] = factory_ws2812_oracle
+# END factory hooks: ws2812
+
+
+# BEGIN factory hooks: sent
+def factory_sent_oracle(cap, params, pin):
+    """Decode J2716 falling-edge intervals using each frame's calibration."""
+    low = 0
+    intervals = []
+    tick = params["tick_clocks"]
+    for level, duration in pulse_runs(cap[pin]):
+        if not level:
+            assert 4 * tick <= duration <= 6 * tick, f"invalid SENT low pulse: {duration} clocks"
+            low = duration
+        elif low:
+            intervals.append(low + duration)
+            low = 0
+    out = []
+    crc_table = (0, 13, 7, 10, 14, 3, 9, 4, 1, 12, 6, 11, 15, 2, 8, 5)
+    assert len(intervals) % 9 == 1, "incomplete SENT frame or missing terminating edge"
+    for offset in range(0, len(intervals) - 1, 9):
+        sync = intervals[offset]
+        assert abs(sync - 56 * tick) <= tick / 2, f"invalid SENT sync interval: {sync} clocks"
+        measured_tick = sync / 56
+        nibbles = [round(delta / measured_tick) - 12 for delta in intervals[offset + 1:offset + 9]]
+        assert all(0 <= nibble <= 15 for nibble in nibbles), f"invalid SENT nibbles {nibbles}"
+        expected = 5
+        for nibble in nibbles[1:-1]:
+            expected = crc_table[expected] ^ nibble
+        if not params["legacy"]:
+            expected = crc_table[expected]
+        assert nibbles[-1] == expected, f"SENT CRC {nibbles[-1]:x}, expected {expected:x}"
+        out.append(sum(n << (4 * i) for i, n in enumerate(reversed(nibbles[:-1]))))
+    return out
+
+
+ORACLES["factory_sent"] = factory_sent_oracle
+# END factory hooks: sent

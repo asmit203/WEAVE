@@ -1,0 +1,169 @@
+# NEC standard address, active-high envelope. Loopback models demodulated IR.
+name: nec_ir
+title: NEC infrared
+extends: _templates/pulse_time
+family: pulse_time
+roles: [envelope transmitter, demodulated receiver]
+speeds: ["562.5 us nominal mark"]
+oracle: "sigrok ir_nec (address, command, inverses and repeat)"
+faults: []
+params:
+  unit_clocks: 33750
+checks:
+  - {expr: "unit_clocks == min(34050, max(33450, unit_clocks))", msg: "NEC mark unit is 557.5 to 567.5 us"}
+lanes:
+  tx:
+    config: {div: "unit_clocks * 256 / 5", bcn: 32, manual_rx_commit: 1}
+    pins:
+      IR_TX: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act coder_reset
+          act tmr_restart
+      next:
+          wait !tx_empty
+          act sh_load_tx, bc_clear
+          ldi r0, 2
+          mov pool_in, r0
+          wait pulse_done
+          clrf bdone
+          act pulse_start
+          wait bdone
+          act pulse_stop
+          clrf pulse_done
+          wait pulse_done
+          ldi r0, 0
+          mov pool_in, r0
+          wait pulse_done
+          ; The frame and trailing mark take ~68 ms. Repeat at ~108 ms.
+          li r0, 350
+      gap:
+          wait tick
+          djnz r0, gap
+          ldi r0, 3
+          mov pool_in, r0
+          wait pulse_done
+          jmp next
+  rx:
+    config: {div: "9000 * 256", bcn: 63, emode0: 1, emode1: 2, manual_rx_commit: 1}
+    misc: [tmr_on]
+    mux: {edge0_in: lane_in0, edge1_in: lane_in0}
+    pins:
+      IR_RX: {dir: in, pin: ui0, to: lane_in0}
+    program: |2
+      idle:
+          act tmr_stop
+          clrf edge0
+          wait edge0
+          clrf edge1
+          clrf bdone
+          act tmr_restart, bc_clear
+          wait edge1 | bdone keep
+          jf bdone, idle
+          mov r2, bcnt
+          cmpi r2, 57
+          jf lt, idle
+          clrf edge0
+          act tmr_restart, bc_clear
+          wait edge0 | bdone keep
+          jf bdone, idle
+          mov r2, bcnt
+          cmpi r2, 13
+          jf lt, idle
+          cmpi r2, 17
+          jf lt, repeat
+          cmpi r2, 28
+          jf lt, idle
+          cmpi r2, 32
+          jnf lt, idle
+          ldi r0, 0
+          ldi r1, 0
+          ldi r3, 32
+      mark:
+          clrf edge0
+          clrf edge1
+          act tmr_restart, bc_clear
+          wait edge1 | bdone keep
+          jf bdone, idle
+          mov r2, bcnt
+          cmpi r2, 3
+          jf lt, idle
+          cmpi r2, 5
+          jnf lt, idle
+          cmpi r3, 0
+          jf eq, frame
+          act tmr_restart, bc_clear
+          wait edge0 | bdone keep
+          jf bdone, idle
+          mov r2, bcnt
+          cmpi r2, 3
+          jf lt, idle
+          cmpi r2, 5
+          jf lt, zero
+          cmpi r2, 10
+          jf lt, idle
+          cmpi r2, 13
+          jnf lt, idle
+          ldi r2, 128
+          shl r2, r2, 8
+          jmp store
+      zero:
+          ldi r2, 0
+      store:
+          cmpi r3, 17
+          jf lt, upper
+          shr r0, r0, 1
+          or r0, r2
+          jmp advance
+      upper:
+          shr r1, r1, 1
+          or r1, r2
+      advance:
+          djnz r3, mark
+          jmp mark
+      reject:
+          jmp idle
+      repeat:
+          ldi r0, 0
+          ldi r1, 0
+          ldi r3, 0
+          jmp mark
+      frame:
+          or r3, r0
+          or r3, r1
+          jf eq, report
+          shr r2, r0, 8
+          xor r2, r0
+          andi r2, 255
+          cmpi r2, 255
+          jnf eq, reject
+          shr r2, r1, 8
+          xor r2, r1
+          andi r2, 255
+          cmpi r2, 255
+          jnf eq, reject
+      report:
+          wait !rx_full
+          mov rx_push, r0
+          jmp idle
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1}                  # two-bit symbols, envelope idles low
+    # Data 0, data 1, full leader, repeat (including trailing mark).
+    seg: ["5 | 256", "5 | 512", 0, 0,
+          "5 | 256", "15 | 512", 0, 0,
+          "80 | 256", "40 | 512", 0, 0,
+          "80 | 256", 20, "5 | 768", 0]
+test:
+  timeout_cycles: 7600000
+  drain_cycles: 10000
+  data: [0xCB34ED12]
+  send: {lane: tx, word: d}
+  loopback: {IR_TX: IR_RX}
+  receive: {lane: rx, word: w, expect_list: [0xCB34ED12, 0]}
+  sigrok:
+    - pins: [IR_TX]
+      stack: "ir_nec:polarity=active-high"
+      resample: 60
+      ann: "ir_nec=fields,warnings"
+      expect: ["Leader code", "Address: 0x12", "Address#: 0xED", "Command: 0x34", "Command#: 0xCB", "Repeat code"]

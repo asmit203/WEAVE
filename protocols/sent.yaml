@@ -1,0 +1,70 @@
+# SAE J2716 APR2016 Fast Channel, six data nibbles, no pause pulse.
+name: sent
+title: SENT Fast Channel sensor transmitter
+extends: _templates/pulse_time
+family: pulse_time
+roles: [sensor transmitter]
+speeds: ["3.0 to 3.6 us tick"]
+oracle: "independent SAE J2716 APR2016 sections 5.2 and 5.4, Appendix B.1"
+faults: []
+params:
+  tick_clocks: 180
+  legacy: 0
+checks:
+  - {expr: "tick_clocks == min(216, max(180, tick_clocks))", msg: "SENT tick is 3.0 to 3.6 us"}
+  - {expr: "legacy * (1 - legacy) == 0", msg: "legacy must be 0 or 1"}
+lanes:
+  tx:
+    config: {div: "tick_clocks * 256", bps: 2, msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    mux: {lane_out2: sout}
+    pins:
+      SENT: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          setp 4, 4, 4
+          act tmr_stop
+      idle:
+          wait !tx_empty
+          clrf tick
+          act tmr_restart
+      sync:
+          setp 4, 4, 0
+          ldi r0, 5
+      sync_low:
+          wait tick
+          djnz r0, sync_low
+          setp 4, 4, 4
+          ldi r0, 51
+      sync_high:
+          wait tick
+          djnz r0, sync_high
+          jf tx_empty, stop
+          act sh_load_tx
+          ldi r1, 8
+      nibble:
+          mov r2, sh_hi
+          shr r2, r2, 12
+          addi r2, 7
+          setp 4, 4, 0
+          ldi r0, 5
+      data_low:
+          wait tick
+          djnz r0, data_low
+          setp 4, 4, 4
+          act sh_step
+      data_high:
+          wait tick
+          djnz r2, data_high
+          djnz r1, nibble
+          jmp sync
+      stop:
+          act tmr_stop
+          jmp idle
+pool: {}
+test:
+  drain_cycles: "800 * tick_clocks"
+  frames:
+    kind: sent
+    list: [[1, 7, 4, 8, 7, 4, 8], [5, 0, 15, 2, 13, 10, 3]]
+  send: {lane: tx, word: d}
+  decode: {oracle: factory_sent, pin: SENT}

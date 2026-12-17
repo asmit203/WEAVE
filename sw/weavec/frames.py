@@ -658,3 +658,38 @@ def build(spec, params):
         return r
     tx, msgs = r
     return {"tx": tx, "line": _raw_lines(tx), "messages": msgs, "device": None}
+
+def crc8_maxim(data):
+    """DS18B20 ROM CRC, x^8 + x^5 + x^4 + 1, LSB first and zero seed."""
+    crc = 0
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x8C if crc & 1 else 0)
+    return crc
+
+
+
+def sent_crc4(data, legacy=False):
+    """SAE J2716 5.4.2 polynomial division with seed 5."""
+    crc = 5
+    for nibble in [*data, *([] if legacy else [0])]:
+        crc = (crc << 4) | nibble
+        for shift in range(3, -1, -1):
+            if crc & (0x10 << shift):
+                crc ^= 0x1D << shift
+    return crc
+
+
+def build_sent(spec, params):
+    words, payloads = [], []
+    for status, *data in spec["list"]:
+        if len(data) != 6 or any(not 0 <= n <= 15 for n in [status, *data]):
+            raise ValueError("SENT fast frame needs a status nibble and six data nibbles")
+        payload = sum(n << (4 * i) for i, n in enumerate(reversed([status, *data])))
+        payloads.append(payload)
+        words.append((payload << 4) | sent_crc4(data, legacy=params["legacy"]))
+    return {"tx": words, "line": payloads, "messages": spec["list"], "device": None}
+
+
+BUILDERS["sent"] = build_sent
