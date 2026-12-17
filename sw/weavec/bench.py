@@ -2265,3 +2265,96 @@ def factory_hdq_device(spec, params, data, evaluate):
 
 DEVICES["factory_hdq"] = factory_hdq_device
 # END factory hooks: hdq
+
+
+# BEGIN factory hooks: joybus
+def factory_joybus_oracle(cap, params, pin):
+    """Console Protocols Joybus Electrical Details (bits and transactions)."""
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == runs[-1][0] == 1, "Joybus must idle high"
+    pulses = [(runs[i][1], runs[i + 1][1]) for i in range(1, len(runs), 2)]
+    def wire_value(cells):
+        value = 0
+        for low, high in cells:
+            assert abs(low + high - 240) <= 28, "Joybus cell must be 4 us"
+            if 40 <= low <= 85:
+                value = (value << 1) | 1
+            else:
+                assert 150 <= low <= 205, "Joybus zero low pulse"
+                value <<= 1
+        return value
+
+    result, offset = [], 0
+    while offset < len(pulses):
+        assert offset + 9 <= len(pulses), "Joybus incomplete command"
+        command = wire_value(pulses[offset:offset + 8])
+        stop_low, stop_high = pulses[offset + 8]
+        assert 40 <= stop_low <= 85 and stop_high >= 180, "Joybus host stop"
+        result.append(command)
+        offset += 9
+        if command not in (0x00, 0xFF):
+            assert stop_high >= 8 * 60, "Joybus unhandled command should remain idle"
+            continue
+        assert stop_high <= 420, "Joybus controller turnaround"
+        assert offset + 25 <= len(pulses), "Joybus incomplete probe reply"
+        received = wire_value(pulses[offset:offset + 24])
+        pad_stop = pulses[offset + 24]
+        assert 40 <= pad_stop[0] <= 85 and pad_stop[1] >= 180, "Joybus controller stop"
+        expected = 0x050002 if params["console"] == 64 else 0x090003
+        assert received == expected, "Joybus controller identification"
+        offset += 25
+    return result
+
+
+ORACLES["factory_joybus"] = factory_joybus_oracle
+
+
+class JoybusPad:
+    def __init__(self, pin, console, delay_us):
+        self.pin, self.delay = pin, 60 * delay_us
+        self.low = 0
+        self.bits = []
+        self.got = []
+        self.remaining = 0
+        self.level = 1
+        self.pending = iter(())
+        identity = bytes.fromhex("050002" if console == 64 else "090003")
+        self.reply = []
+        for octet in identity:
+            for i in range(7, -1, -1):
+                mark = 60 if (octet >> i) & 1 else 180
+                self.reply.extend(((0, mark), (1, 240 - mark)))
+        self.reply.extend(((0, 60), (1, 180)))
+
+    def initial(self):
+        return {self.pin: 1}
+
+    def step(self, out):
+        host = out[self.pin]
+        if not host:
+            self.low += 1
+        elif self.low:
+            if self.low > 210:
+                self.bits.clear()
+            elif len(self.bits) == 8:
+                command = sum(bit << (7 - i) for i, bit in enumerate(self.bits))
+                self.got.append(command)
+                self.bits.clear()
+                if command in (0x00, 0xFF) and self.low <= 85:
+                    self.pending = iter([(1, self.delay), *self.reply])
+            else:
+                self.bits.append(int(self.low <= 85))
+            self.low = 0
+        if not self.remaining:
+            self.level, self.remaining = next(self.pending, (1, 0))
+        if self.remaining:
+            self.remaining -= 1
+        return {self.pin: host & self.level}
+
+
+def factory_joybus_device(spec, params, data, evaluate):
+    return JoybusPad(spec["pin"], params["console"], params["reply_delay_us"])
+
+
+DEVICES["factory_joybus"] = factory_joybus_device
+# END factory hooks: joybus

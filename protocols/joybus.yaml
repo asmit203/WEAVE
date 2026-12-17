@@ -1,0 +1,99 @@
+# Joybus probe (0x00) and reset/probe (0xFF), each with a three-octet ID reply.
+# TX FIFO words hold the command in bits 31:24. RX gives one 24-bit ID packed
+# MSB first, or 0x01000000 on missing data or a low stop sample.
+name: joybus
+title: N64 / GameCube Joybus
+extends: _templates/pulse_time
+family: pulse_time
+roles: [console host]
+speeds: [250 kbps]
+oracle: "Console Protocols Joybus Electrical Details and Joypad OS GameCube protocol model"
+faults: [missing reply]
+params:
+  console: 64
+  reply_delay_us: 4
+checks:
+  - {expr: "(console - 64) * (console - 0) == 0", msg: "select 64 for N64 or 0 for GameCube"}
+  - {expr: "reply_delay_us == min(6, max(4, reply_delay_us))", msg: "reply starts 4 to 6 us after stop release"}
+slots: [2, 3, 3, 2, 3, 2, 3, 6]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "60 * 256", bcn: 8, msb: 1, emode0: 2, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all]
+    mux: {edge0_in: lane_in0, lane_out2: pool_line}
+    pins:
+      JOY: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+      JOY_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          act coder_reset
+      next:
+          wait !tx_empty
+          act sh_load_tx, bc_clear, tmr_restart
+          clrf bdone
+          act pulse_start
+          wait bdone
+          act pulse_stop
+          clrf pulse_done
+          wait pulse_done
+          ldi r2, 2
+          mov pool_in, r2
+          wait pulse_done
+          clrf edge0
+          ldi r0, 0
+          ldi r1, 0
+          ldi r3, 24
+      bit:
+          act tmr_restart
+          clrf tick
+          ldi r2, 8
+      await_edge:
+          wait edge0 | tick keep
+          jf edge0, got_edge
+          clrf tick
+          djnz r2, await_edge
+          jmp timeout
+      got_edge:
+          clrf edge0
+          act tmr_restart
+          clrf tick
+          wait tick
+          wait tick
+          cmpi r3, 0
+          jf eq, stop
+          shl r1, r1, 1
+          shr r2, r0, 15
+          or r1, r2
+          shl r0, r0, 1
+          jnf pin0, stored
+          ori r0, 1
+      stored:
+          djnz r3, bit
+          jmp bit
+      stop:
+          jnf pin0, timeout
+          wait tick
+          wait tick
+      report:
+          wait !rx_full
+          mov rx_push, r0
+          jmp next
+      timeout:
+          ldi r0, 0
+          li r1, 0x100
+          jmp report
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1, idle: 1}
+    # 0 and 1 data pulses, then the host stop (1 us low, at least 2 us high).
+    seg: [3, 769, 0, 0, 1, 771, 0, 0, 1, 770, 0, 0, 0, 0, 0, 0]
+test:
+  data: [0x00, 0xFF, 0x55]
+  timeout_cycles: 20000
+  drain_cycles: 1000
+  send: {lane: tx, word: "d << 24"}
+  receive: {lane: tx, word: w, expect: "0x1000000 if d == 0x55 else (0x050002 if console == 64 else 0x090003)"}
+  device: {model: factory_joybus, pin: JOY}
+  device_expect: [0x00, 0xFF, 0x55]
+  decode: {oracle: factory_joybus, pin: JOY}
