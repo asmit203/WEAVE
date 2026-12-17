@@ -307,6 +307,8 @@ lanes:
           wait !sig3
           jmp next
 test:
+  spec_oracle: lcd_8080
+  oracle_author: spec_oracles (W15, independent session)
   data: [0x03A, 0x155, 0x00A, 0x200, 0x200, 0x00C, 0x200, 0x200]
   send: {lane: low, word: d}
   device: {model: factory_lcd_8080}

@@ -82,3 +82,14 @@ def check(spec, cap, params, vectors=None):
     if os.environ.get("SIGROK_SHOW"):
         return f"sigrok {stack}: " + " | ".join(lines)
     return f"sigrok {stack}: {len(lines)} annotations match"
+
+
+def _add_extra_decoder_path():
+    """Allow private decoder modules alongside the SIGROKDECODE_DIR install."""
+    extra = os.environ.get("SIGROKDECODE_EXTRA_DIR")
+    if extra:
+        current = os.environ.get("PYTHONPATH")
+        os.environ["PYTHONPATH"] = os.pathsep.join((extra, current)) if current else extra
+
+
+_add_extra_decoder_path()

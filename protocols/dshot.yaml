@@ -43,6 +43,8 @@ pool:
           "80 | 512", 0, 0, 0,
           0, 0, 0, 0]
 test:
+  spec_oracle: dshot
+  oracle_author: spec_oracles (W15, independent session)
   drain_cycles: "72 * 60000 / rate"
   frames:
     kind: dshot

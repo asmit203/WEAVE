@@ -42,6 +42,8 @@ lanes:
           sig 1
           jmp pause
 test:
+  spec_oracle: biss_c
+  oracle_author: spec_oracles (W15, independent session)
   frames: {kind: biss_c}
   observe: [SLO]
   send: {lane: data, word: 0, wait_rx: true}

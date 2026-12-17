@@ -130,6 +130,8 @@ pool:
   crc: {lane: tx, w: 32, poly: 0x04C11DB7, init: 0x13256D64, xo: 0xFFFFFFFF}
   bp: {lane: tx, mode: 0, pol: 1, idle: 1}
 test:
+  spec_oracle: tenbase_t
+  oracle_author: spec_oracles (W15, independent session)
   data: [1]
   send: {lane: tx, word: d}
   decode:

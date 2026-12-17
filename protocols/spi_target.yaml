@@ -30,6 +30,18 @@ lanes:
       MOSI: {dir: in, pin: uio1, to: lane_in2}
       MISO: {dir: out, pin: uio2, from: lane_out1}
 test:
+  observe: [SCK, MOSI, CS]
+  sigrok:
+    - pins: [SCK, MOSI, CS]
+      when: {mode: 0, bits: 8, msb: 1}
+      stack: spi:clk=0:mosi=1:cs=2
+      ann: spi=mosi-data
+      expect: ['5A', '99', FF]
+    - pins: [SCK, MISO, CS]
+      when: {mode: 0, bits: 8, msb: 1}
+      stack: spi:clk=0:miso=1:cs=2
+      ann: spi=miso-data
+      expect: [FF, '3C', '00']
   data: ["0x55A300FF & ((1 << bits) - 1)", "0x0F80013C & ((1 << bits) - 1)"]
   send: {lane: target, word: "d << (32 - bits if msb else 0)"}
   master: {cs: CS, sck: SCK, mosi: MOSI, miso: MISO, mode: mode, bits: bits, msb: msb, half: half, extra: true, word: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)"}

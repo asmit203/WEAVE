@@ -178,3 +178,156 @@ def test_debugwire_break_reply_and_signature_read():
     ]
     with pytest.raises(AssertionError, match="BREAK reply"):
         debugwire({"DW": initial + _async_line([0xAA], period)}, {"period": period})
+
+
+def test_sent_figure_5_2_1_and_appendix_b():
+    from spec_oracles import _sent_crc, sent
+
+    # Appendix B.1 uses the same six nibbles for the two calculation methods.
+    assert _sent_crc([7, 4, 8, 7, 4, 8], legacy=True) == 5
+    assert _sent_crc([7, 4, 8, 7, 4, 8], legacy=False) == 3
+    # Figure 5.2.1-1 includes the falling edge at the start of the pause.
+    ticks = [56, 12, 27, 17, 22, 14, 20, 12, 21]
+    line = [1] + [level for period in ticks for level in [0] * 50 + [1] * (10 * period - 50)]
+    params = {"tick_clocks": 10, "legacy": 0}
+    assert sent({"SENT": line + [0] * 50}, params) == [0x0F5A280]
+    with pytest.raises(AssertionError, match="CRC mismatch"):
+        sent({"SENT": line + [1] * 10 + [0] * 50}, params)
+
+
+def test_dshot_documented_frame():
+    from spec_oracles import dshot
+
+    # Throttle 1046 and telemetry clear: 0x82C, XOR checksum 6.
+    def capture(word):
+        line = [0] * 100
+        for bit in f"{word:016b}":
+            high = 75 if bit == "1" else 38
+            line.extend([1] * high + [0] * (100 - high))
+        return {"DSHOT": line}
+
+    assert dshot(capture(0x82C6), {"rate": 600}) == [0x82C]
+    with pytest.raises(AssertionError, match="checksum"):
+        dshot(capture(0x82C7), {"rate": 600})
+
+
+def test_rc_ppm_eight_channel_trainer_frame():
+    from spec_oracles import rc_ppm
+
+    channels = [1000, 1500, 2000, 1500, 1500, 1500, 1500, 1500]
+    sync = 22500 - sum(channels)
+    marker = [1] * (300 * 60)
+    line = [0]
+    for duration in [*channels, sync]:
+        line.extend(marker + [0] * ((duration - 300) * 60))
+    assert rc_ppm({"PPM": line + marker}, {"frame_us": 22500}) == channels
+    with pytest.raises(AssertionError, match="frame period"):
+        rc_ppm({"PPM": line + [0] * 120 + marker}, {"frame_us": 22500})
+
+
+def test_ssi_figure_2_position_transfer():
+    from spec_oracles import ssi
+
+    # Gray position five is 0111. Idle data is high, and the final bit
+    # stays valid through the sample before the monoflop timeout.
+    clk, data = [1] * 20, [1] * 20
+    for bit in [0, 1, 1, 1]:
+        clk.extend([0] * 4 + [1] * 4)
+        data.extend([data[-1]] * 4 + [bit] * 4)
+    clk.extend([1] * 20)
+    data.extend([0] * 12 + [1] * 8)
+    params = {"half": 4, "bits": 4, "gray": 1}
+    assert ssi({"CLK": clk, "DATA": data}, params) == [5]
+    with pytest.raises(AssertionError, match="timeout inside"):
+        ssi({"CLK": clk, "DATA": data}, {**params, "bits": 5})
+
+
+
+def test_lcd_8080_write_strobe():
+    from spec_oracles import lcd_8080
+
+    cap = {"CS": [1, 0, 0, 0, 0, 1], "DC": [0] * 6,
+           "WR": [1, 1, 0, 0, 1, 1], "RD": [1] * 6}
+    for index in range(8):
+        cap[f"D{index}"] = [(0x3A >> index) & 1] * 6
+        cap[f"R{index}"] = [0] * 6
+    assert lcd_8080(cap, {}) == [0x3A]
+    cap["D1"][4] = 0
+    with pytest.raises(AssertionError, match="data hold"):
+        lcd_8080(cap, {})
+
+
+def test_10base_t_manchester_and_ethernet_fcs():
+    from spec_oracles import _ethernet_fcs, tenbase_t
+
+    # CRC-32/ISO-HDLC check value for the ASCII test string.
+    assert _ethernet_fcs(b"123456789") == bytes.fromhex("2639f4cb")
+    frame = bytes.fromhex("020000000001020000000002002e") + bytes(46)
+    def capture(fcs):
+        packet = bytes([0x55] * 7 + [0xD5]) + frame + fcs
+        line = [0] * 12
+        for octet in packet:
+            for i in range(8):
+                bit = (octet >> i) & 1
+                line.extend([1 - bit] * 3 + [bit] * 3)
+        line.extend([1] * 24)
+        return {"TXP": line, "TXM": [1 - bit for bit in line]}
+
+    assert tenbase_t(capture(_ethernet_fcs(frame)), {"half": 3}) == [frame.hex()]
+    with pytest.raises(AssertionError, match="FCS mismatch"):
+        tenbase_t(capture(bytes(4)), {"half": 3})
+
+
+def test_biss_c_zero_channel_and_inverted_crc():
+    from spec_oracles import biss_c
+
+    # With the AN3 zero preset, an all-zero data channel has an all-one
+    # wire CRC after inversion. Figure 7 begins LAT, ACK, STR, CDS.
+    symbols = [1, 0, 1, 0] + [0] * 6 + [1] * 6 + [0]
+    clock, serial = [1] * 8, [1] * 8
+    for bit in symbols:
+        clock.extend([0] * 3 + [1] * 3)
+        serial.extend([serial[-1]] + [bit] * 5)
+    clock.extend([1] * 12)
+    serial.extend([0] * 6 + [1] * 6)
+    assert biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 17}) == [0]
+    serial[-18] = 0
+    with pytest.raises(AssertionError, match="CRC-6"):
+        biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 17})
+
+
+def test_endat_mode7_position_and_crc():
+    from spec_oracles import endat_22
+
+    # Two flags then position 0b100 in LSB-first order. With preset
+    # 11111, polynomial 101011 gives remainder 00010 before inversion.
+    symbols = [1, 1, 1, 0, 0, 0, 0, 1, 0, 1] + [0, 0, 1, 0, 0, 0, 0, 0] + [1, 1, 1, 0, 1]
+    clock, serial = [1] * 8, [0] * 8
+    for bit in symbols:
+        clock.extend([0] * 3 + [1] * 3)
+        serial.extend([bit] * 6)
+    clock.extend([1] * 12)
+    serial.extend([0] * 12)
+    cap = {"CLK": clock, "BUS": serial}
+    assert endat_22(cap, {"half": 3}) == [4]
+    serial[-14] ^= 1
+    with pytest.raises(AssertionError, match="CRC-5"):
+        endat_22(cap, {"half": 3})
+
+
+def test_pic_icsp_lvp_key_and_table_4_1():
+    from spec_oracles import pic_icsp
+
+    # DS41390C §4.2 MCHP key LSB first, then Figure 4-2 load data
+    # and Table 4-1 increment address. Bit five of the command is ignored.
+    bits = [(0x4D434850 >> i) & 1 for i in range(32)]
+    bits.append(0)
+    bits.extend([0, 1, 0, 0, 0, 1])
+    bits.extend([0, 1] + [0] * 14)
+    bits.extend([0, 1, 1, 0, 0, 0])
+    cap = {"PGC": [1, 0] * len(bits), "MCLR": [0] * (2 * len(bits)),
+           "PGD": [bit for bit in bits for _ in range(2)]}
+    assert pic_icsp(cap, {}) == [[2, 1], [6]]
+    cap["PGD"][0] ^= 1
+    with pytest.raises(AssertionError, match="LVP key"):
+        pic_icsp(cap, {})
