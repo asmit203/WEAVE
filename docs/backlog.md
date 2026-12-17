@@ -182,3 +182,69 @@ lockstep (3/3) and the family RTL runs. They still need a re-harden and gate-lev
 - **IrDA SIR RX.** Decoding 3/16 pulses back into bits needs a pulse-to-bit timer the
   kit does not have. Only TX is covered.
 - **ISO 7816-3 T=0** (row 7). Not started: error signal, retransmit, card clock.
+
+### B11. I2C controller rate and target composition
+
+- The bit-banged controller claims 100 kHz and 400 kHz at a 60 MHz core.
+  The `half=244` and `half=19` presets have modal unstretched SCL periods
+  of 600 and 152 core clocks, respectively.
+  At the minimum `half=10`, the RTL capture has unstretched SCL periods
+  of 128, 136 and 144 core clocks. Those correspond to 469, 441 and 417 kHz.
+  Fast-mode Plus requires a 60-cycle SCL bit period. Use an autonomous
+  clock source such as the pulse codec, with an SCL input gate that freezes
+  the high segment while the bus is held low. A separate edge-paced path
+  would launch SDA, sample SDA and handle the ninth clock's direction change.
+  Recheck START/STOP timing and rise time with the intended pull-ups.
+- The target's edge detector starts one sampler tick on each SCL rise.
+  The sequencer compares the address and drives the ACK; a second kit
+  times the stretch after the eighth falling edge. RX FIFO backpressure
+  extends that stretch. Queue read replies before the transfer or the target
+  sends `0xFF`. Coverage is one unreserved 7-bit address per image. The
+  compiler does not expose XPOOL pattern setup in protocol YAML. A future
+  compiler extension could pack `pval`, `pmask`, `pfill`, and `owner` from
+  the generated config table to offload the address compare. The response
+  already meets the tested ninth-clock timing through the sequencer.
+- **Shared redirect corner.** In `src/seq.v`, slot 6 (HOST) gives
+  `tf == 0` with six threads. A thread-0 redirect on that cycle skips both
+  the S0 `fpc[tf]` update (no thread fetch) and the S3 `fpc[te]` update
+  (`te == tf`). I2C target avoids this by binding threads 2 and 3. Qualify
+  the S3 exclusion with `s0_thr`, mirror it in `sw/model/seq_model.py`,
+  and lockstep repeated redirects across HOST/IDLE slots before changing
+  the shared sequencer.
+
+### B12. Synchronous family profile limits
+
+- **Microwire.** The x8 READ profile clocks two bytes, including address
+  rollover, with 7- or 9-bit address fields. Wait for the reply before queuing
+  another command so the SPI kit ends CS at the transaction boundary.
+  x16 organization, write enable, programming and busy polling remain open.
+  The 2 MHz run uses a fast digital fixture. The cited part specifies 2 MHz
+  only at 4.5 V or above and its worst-case DO delay exceeds the current
+  receive delay tap. A hardware fixture needs a qualified part and level
+  translation as appropriate.
+  [Microchip 93LC46/56/66 datasheet](https://ww1.microchip.com/downloads/en/DeviceDoc/21712C.pdf)
+- **NES/SNES.** Queue one poll at a time so every report has its own latch
+  pulse. The upstream NES decoder interprets eight NES buttons only.
+  The 16-bit SNES case checks the raw wire word with sigrok SPI and uses the
+  pad model to verify latch and clock behavior.
+  [NES controller](https://www.nesdev.org/wiki/Standard_controller),
+  [SNES controller](https://snes.nesdev.org/wiki/Standard_controller)
+- **SGPIO.** Four or five drive slots, fixed zero vendor bits, abstract
+  pull-ups and host-paced frames. The controller changes SLoad and SDataOut
+  with SClock in one pin write. Electrical skew, reset timing and
+  uninterrupted backplane streaming still need board measurements.
+  [SFF-8485](https://members.snia.org/document/dl/25923)
+- **PSX.** Five-byte digital poll with a 100 us ACK timeout. The fixture
+  drives DATA and ACK and simulates a disconnected pad. Analog IDs, actuator
+  configuration and memory cards remain open.
+  [PSX-SPX controller port](https://psx-spx.consoledev.net/controllersandmemorycards/)
+
+The rates below use a 60 MHz core. The model and RTL benches check the decoded
+wire values, the peer transaction, and host RX values.
+
+| Profile | Swept parameter sets |
+|---|---|
+| Microwire | 7- and 9-bit address fields at 2 MHz. 7-bit at 1 MHz. |
+| NES/SNES | 8- and 16-bit reports at 100 kHz. 16-bit at 50 kHz. |
+| SGPIO | Four slots at nominal 100 kHz and five slots at nominal 50 kHz. |
+| PSX | Five-byte digital poll at 250 kHz and 125 kHz. |

@@ -98,7 +98,7 @@ Gaps: IrDA RX (decoding pulses back into bits needs a pulse-to-bit timer the kit
 | 21 | I2S (controller + target) | D | T BC SR F | 3-4 PP | – | 48k x 32 x 2 | sigrok `i2s` |
 | 22 | TDM / DSP-mode audio (up to 8 slots) | F | T BC SR F | 3-4 PP | – | 12.288 MHz BCLK | sigrok `tdm_audio` |
 | 23 | PDM mic in / PDM out | F | T SR F | 2 PP | – | 3.072 MHz | own model |
-| 24 | SGPIO (storage backplane) | F C | T BC SR F | 4 PP | – | 100 kHz | own model |
+| 24 | SGPIO (storage backplane) | F C | T BC SR F OD | 4 OD | pull-ups | 100 kHz | SFF-8485 pin model |
 | 25 | XY2-100 galvo (20-bit, parity) | F C | T BC SR F CRC(parity) | 4 PP | RS-422 xcvr | 2 MHz | sigrok `xy2-100` |
 | 26 | PlayStation (PSX) controller | F | T BC SR F, ACK edge | 5 | – | 250 kHz | own model |
 | 27 | NES / SNES controller | F | T BC SR | 3 PP | – | 100 kHz | sigrok `nes_gamepad` |
@@ -108,11 +108,23 @@ Gaps: IrDA RX (decoding pulses back into bits needs a pulse-to-bit timer the kit
 | 31 | Atmel PDI | F | T BC SR F CRC(parity) | 2 | – | 1 MHz | sigrok `avr_pdi` |
 | 32 | Microchip ICSP (PIC, 2-wire) | F | T BC SR F | 2-3 | – | 1 MHz | own model |
 
+### Synchronous family status
+
+| # | YAML | L1 | L2 | Verified roles and oracle |
+|---|---|---|---|---|
+| 14 | `spi` | pass | pass (L3) | Controller modes 0-3 at 15 MHz, SPI pin oracle |
+| 15 | `spi_target` | pass | pass (L3) | Target modes 0-3 at 5 MHz, external controller model |
+| 16 | `spi_flash_read` | pass | pass (L3) | 1-1-2 and 1-1-4 read at 15 MHz, flash target model |
+| 17 | `microwire` | pass | pass | 93LCxx x8 READ, two sequential bytes and address rollover, sigrok `microwire` |
+| 24 | `sgpio` | pass | pass | SFF-8485 initiator at nominal 100 kHz, consecutive frames and three bits per drive |
+| 26 | `psx` | pass | pass | 250 kHz digital-pad poll, interbyte ACK and timeout, PSX-SPX pin model |
+| 27 | `nes_snes` | pass | pass | 100 kHz pad polling, sigrok `nes_gamepad` (8-bit NES) and `spi` (16-bit SNES) |
+
 ## 3. Open-drain / multi-drop
 
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
 |---|---|---|---|---|---|---|---|
-| 33 | I2C controller + target (stretching, repeated start) | D | T E S BC SR F M RR OD | 2 OD | pull-ups | 100k / 400k / 1M | sigrok `i2c` |
+| 33 | I2C controller + target (stretching, repeated start) | D | T E S BC SR F M RR OD | 2 OD | pull-ups | 100k / 400k | sigrok `i2c` |
 | 34 | SMBus (PEC CRC-8, timeouts, ARA) | F | as I2C + CRC | 2-3 OD | pull-ups | 100k | sigrok `i2c` + own PEC check |
 | 35 | PS/2 (device + host) | F | E BC SR F CRC(parity) OD | 2 OD | pull-ups | 10-16 kHz | sigrok `ps2` |
 | 36 | 1-Wire (standard + overdrive, CRC-8) | D | T PC S CRC OD | 1 OD | pull-up | 15.4k / 125k | sigrok `onewire_link` |
@@ -121,6 +133,15 @@ Gaps: IrDA RX (decoding pulses back into bits needs a pulse-to-bit timer the kit
 | 39 | Commodore IEC serial bus | F C | T E SR F OD SEQ+ | 3 OD | 5 V level shift | ~ 1 kB/s | own model |
 | 40 | Apple Desktop Bus (ADB) | F C | T PC SR F OD | 1 OD | 5 V level shift | 10 kbps | own model |
 | 41 | STM8 SWIM | F | T PC SR F OD | 1 OD | – | low-speed | sigrok `swim` |
+
+### I2C status
+
+| # | YAML | L1 | L2 | Verified roles and oracle |
+|---|---|---|---|---|
+| 33 | `i2c` | pass | pass | Nominal 100/400 kHz controller, sigrok `i2c`, repeated START, target stretch and absent-address NACK |
+| 33 | `i2c_target` | pass | pass | Standard/Fast-mode 7-bit target, sigrok `i2c`, same-slot ACK, writes, reads and repeated START on a wired-AND bus |
+
+Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is tracked in [B11](docs/backlog.md#b11-i2c-controller-rate-and-target-composition).
 
 ## 4. Pulse-time coded (pulse codec block)
 
