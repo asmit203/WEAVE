@@ -201,7 +201,7 @@ class Pulse:
         return 1 - self.busy
 
     def _seg(self, segs, sym, symw, j):
-        idx = ((sym & (2 | symw)) << 2) | (j & 3)
+        idx = ((sym & (1 | symw << 1)) << 2) | (j & 3)
         return bits(segs, idx * self.SEGW, self.SEGW)
 
     def step(self, rst_n, clear, tick, sym_in, sym_valid, line_in, segs, symw, idle_lvl, cls_lvl,

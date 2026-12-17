@@ -34,12 +34,15 @@ def test_shift_lsb_first_and_msb_first():
 def test_router_route_and_sync():
     r = RouterModel()
     r.step(rst_n=0)
+    for _ in range(4):
+        r.step(ui=0x1F)                            # warm-up: lane_in holds for 4 clocks
     cfg = C.pack("router", osel_0=3, omode_0=1,    # uo[0] <- lane_out[3], push-pull
                  isel=[2] * 16)                    # every lane input <- pin 2 (ui[2])
     for a, d in enumerate(cfg):
         r.write(1, a, d)
     r.step(out_en=1, lane_out=1 << 3, ui=0x1F)
     assert r.uo & 1 == 1
+    assert r.lane_in == 0xFFFF                     # ui[2] high on every lane
     for _ in range(3):
         r.step(out_en=1, ui=0x1B)                  # ui[2] low: 2 sync flops, then lane_in
     assert r.lane_in == 0

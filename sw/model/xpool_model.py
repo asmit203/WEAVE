@@ -161,6 +161,7 @@ class RouterModel:
         self.s1 = self.s2 = self.s3 = self.s4 = 0x1FFF
         self.uo = self.uio_out = self.uio_oe = 0
         self.lane_in = 0xFFFF
+        self.warm = 0                 # RTL: lane_in held until the sync holds pin samples
 
     def write(self, wr, waddr, wdata):
         """Config store write (separate port: project-level byte bus)."""
@@ -175,6 +176,7 @@ class RouterModel:
             self.s1 = self.s2 = self.s3 = self.s4 = 0x1FFF
             self.uo = self.uio_out = self.uio_oe = 0
             self.lane_in = (1 << n) - 1
+            self.warm = 0
             return
         filt = (self.s2 & self.s3) | (self.s2 & self.s4) | (self.s3 & self.s4)
         cf = bits(c, F["filt"][0], F["filt"][1])
@@ -196,8 +198,12 @@ class RouterModel:
                     e = 0 if mode == 0 else (1 - lo) if mode == 2 else oe
                     uio_out = uio_out & ~(1 << j) | v << j
                     uio_oe = uio_oe & ~(1 << j) | e << j
-        lane_in = 0
-        for i in range(n):
-            lane_in |= (((pin_s >> (el("isel", i) % 13)) & 1) ^ el("iinv", i)) << i
+        lane_in = self.lane_in
+        if self.warm >= 4:
+            lane_in = 0
+            for i in range(n):
+                lane_in |= (((pin_s >> (el("isel", i) % 13)) & 1) ^ el("iinv", i)) << i
+        else:
+            self.warm += 1
         self.s4, self.s3, self.s2, self.s1 = self.s3, self.s2, self.s1, ((uio_in & 0xFF) << 5 | (ui & 0x1F))
         self.uo, self.uio_out, self.uio_oe, self.lane_in = uo, uio_out, uio_oe, lane_in

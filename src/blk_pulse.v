@@ -66,11 +66,11 @@ module blk_pulse #(
   reg  [DW-1:0] left;
   assign ready = ~busy;
 
-  wire [3:0]      idx   = {sym & {1'b1, cfg_symw}, seg};
+  wire [3:0]      idx   = {sym & {cfg_symw, 1'b1}, seg};
   wire [SEGW-1:0] cur   = cfg_seg[idx*SEGW +: SEGW];
-  wire [3:0]      idx0  = {sym_in & {1'b1, cfg_symw}, 2'd0};
+  wire [3:0]      idx0  = {sym_in & {cfg_symw, 1'b1}, 2'd0};
   wire [SEGW-1:0] first = cfg_seg[idx0*SEGW +: SEGW];
-  wire [3:0]      idxn  = {sym & {1'b1, cfg_symw}, seg + 2'd1};
+  wire [3:0]      idxn  = {sym & {cfg_symw, 1'b1}, seg + 2'd1};
   wire [SEGW-1:0] nxt   = cfg_seg[idxn*SEGW +: SEGW];
 
   always @(posedge clk) begin

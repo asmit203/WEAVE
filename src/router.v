@@ -29,6 +29,10 @@ module weave_router #(
     input  wire [12:0]    cfg_filt
 );
   reg [12:0] s1, s2, s3, s4;
+  // Lane inputs keep their reset level until the synchronizer and filter hold
+  // pin samples (4 clocks): an inverted input that idles low must not show a
+  // falling edge at reset release.
+  reg [2:0]  warm;
   wire [12:0] pins = {uio_in, ui};
   wire [12:0] filt = (s2 & s3) | (s2 & s4) | (s3 & s4);
   wire [12:0] pin_s = (cfg_filt & filt) | (~cfg_filt & s2);
@@ -36,9 +40,10 @@ module weave_router #(
   always @(posedge clk) begin
     if (!rst_n) begin
       s1 <= 13'h1FFF; s2 <= 13'h1FFF; s3 <= 13'h1FFF; s4 <= 13'h1FFF;
-      uo <= 6'd0; uio_out <= 8'd0; uio_oe <= 8'd0; lane_in <= {4*L{1'b1}};
+      uo <= 6'd0; uio_out <= 8'd0; uio_oe <= 8'd0; lane_in <= {4*L{1'b1}}; warm <= 3'd0;
     end else begin
       s1 <= pins; s2 <= s1; s3 <= s2; s4 <= s3;
+      if (!warm[2]) warm <= warm + 3'd1;
       if (!out_en) begin uo <= 6'd0; uio_out <= 8'd0; uio_oe <= 8'd0; end else
       for (i = 0; i < 14; i = i + 1) begin : o
         // per-pin mode
@@ -54,8 +59,9 @@ module weave_router #(
                                                         :  lane_oe[cfg_osel[i*4 +: 4] % (4*L)];
         end
       end
-      for (i = 0; i < 4*L; i = i + 1)
-        lane_in[i] <= pin_s[cfg_isel[i*4 +: 4] % 13] ^ cfg_iinv[i];
+      if (warm[2])
+        for (i = 0; i < 4*L; i = i + 1)
+          lane_in[i] <= pin_s[cfg_isel[i*4 +: 4] % 13] ^ cfg_iinv[i];
     end
   end
 endmodule

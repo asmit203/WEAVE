@@ -70,7 +70,7 @@ XPOOL_STATE = {"cfg": "cfg", "rdata": "rdata", "u_t0.acc": "t0.acc", "u_t0.tick"
                "u_t1.acc": "t1.acc", "u_t1.tick": "t1.tick", "u_h0.sh": "h0.sh", "u_h1.sh": "h1.sh",
                "u_bc.count": "bc.count", "u_bc.done": "bc.done", "u_pm.window": "pm.window",
                "u_pm.match": "pm.match"}
-ROUTER_STATE = ("s1", "s2", "s3", "s4", "uo", "uio_out", "uio_oe", "lane_in")
+ROUTER_STATE = ("s1", "s2", "s3", "s4", "uo", "uio_out", "uio_oe", "lane_in", "warm")
 TOP_STATE = ("rst_s", "r_top", "gctl", "wsum", "rsel", "pbb", "pb_own", "pb_wp", "pb_ra", "pb_men", "pb_wen",
              "pb_ren", "pb_addr", "pb_din", "pb_rd1", "pb_hold", "pb_q")
 HB_STATE = ("cs_s", "sck_s", "mosi_s", "sck_q", "bitcnt", "rx_sh", "tx_sh", "phase", "cmd", "addr", "rd_buf",
