@@ -73,7 +73,8 @@ def uart_frames(samples, period, nbits=8, parity=0, stop_half_bits=2, strict=Tru
             assert samples[i + int(period / 2)] == 0, f"UART: bad start at clock {i}"
             data = [samples[i + int((k + 0.5) * period)] for k in range(1, nbits + 1)]
             pbit = samples[i + int((payload_bits - 0.5) * period)] if parity else 0
-            if not any(data) and not pbit and not samples[stop_start]:
+            # Judge BREAK mid-stop: the first mark may start one clock late (below).
+            if not any(data) and not pbit and not samples[stop_start + int(period / 2)]:
                 out.append((i, BREAK))
                 i = stop_start
                 while i < n and not samples[i]:
