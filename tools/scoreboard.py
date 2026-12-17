@@ -347,7 +347,8 @@ def run_protocols(root, commit, protocols=None):
         for level, item in (("L1", l1), ("L2", l2)):
             if item["detail"]:
                 print(f"  {level} {item['detail']}", flush=True)
-        spec = yaml.safe_load((root / "protocols" / f"{name}.yaml").read_text(encoding="utf-8"))
+        profile_file = root / "protocols" / f"{name}.yaml"
+        spec = yaml.safe_load(profile_file.read_text(encoding="utf-8")) if profile_file.is_file() else {}
         if spec.get("fault_profiles"):
             fault_log = folder / "fault.log"
             with fault_log.open("w", encoding="utf-8") as log_file:

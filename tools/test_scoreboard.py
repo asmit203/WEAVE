@@ -114,6 +114,30 @@ def test_fault_coverage_uses_only_passing_yaml_profiles(tmp_path):
     assert entry["fault_coverage"] == ["parity"]
 
 
+def test_run_protocols_runs_configured_fault_campaign(tmp_path, monkeypatch):
+    fixture(tmp_path)
+    results = tmp_path / "test"
+    protocol(tmp_path, "uart", fault_profiles=[{"name": "parity"}])
+    commands = []
+
+    def simulate(command, *, cwd, env, stdout, stderr):
+        assert cwd == results
+        commands.append(command)
+        if command[1] == "proto":
+            print("uart: L1 (model) PASS", file=stdout)
+            junit(cwd, "proto")
+        else:
+            assert env["WEAVE_COMMIT"] == "abc123"
+            (cwd / "results_fault_uart.xml").write_text(
+                '<testsuite weave_commit="abc123"><testcase name="parity"/></testsuite>', encoding="utf-8")
+
+    monkeypatch.setattr(scoreboard.subprocess, "run", simulate)
+    scoreboard.run_protocols(tmp_path, "abc123", ["uart"])
+    assert [command[1] for command in commands] == ["proto", "proto-fault"]
+    entry = scoreboard.scoreboard(tmp_path, results)["protocols"][0]["profiles"][0]
+    assert entry["fault_coverage"] == ["parity"]
+
+
 def test_baseline_check_and_update(tmp_path, monkeypatch):
     fixture(tmp_path)
     monkeypatch.setattr(scoreboard, "ROOT", tmp_path)
