@@ -64,9 +64,10 @@ proto:
 
 # One serial simulation for all selected profiles and their unfaulted controls.
 #   make proto-fault P=uart [F=parity_flip] [D="period=48"] [GATES=yes]
+FAULT_PYTHON ?= python3
 .PHONY: proto-fault
 proto-fault:
-	+python3 fault_campaign.py "$(P)" --profile "$(F)" --params "$(D)" --make "$(MAKE)" --gates "$(GATES)"
+	+$(FAULT_PYTHON) fault_campaign.py "$(P)" --profile "$(F)" --params "$(D)" --make "$(MAKE)" --gates "$(GATES)"
 
 # Python whole-chip model only (L1), and RTL vs model pin trace (every pin, every clock).
 #   make proto-model P=spi      make proto-trace P=spi

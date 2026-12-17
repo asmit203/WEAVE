@@ -54,7 +54,12 @@ def test_fault_config_and_seed_survive_image_reset(profile, block, seed_addr):
     assert comp.image[reset + 1] == {"op": "write", "addr": C.PAGES["pool"] + seed_addr,
                                     "data": [comp.blobs["pool"][seed_addr]]}
     control = W.compile_protocol(spec, {"period": 40}, fault=profile, control=True)
-    assert control.image == W.compile_protocol(spec, control.params).image
+    assert control.blobs == comp.blobs
+    assert len(control.image) == len(comp.image)
+    differs = [(injected, clean) for injected, clean in zip(comp.image, control.image) if injected != clean]
+    assert len(differs) == 2
+    assert all(injected["addr"] == clean["addr"] == C.PAGES["seq"] + C.REGS["seq"][("imem_a", "w")][0]
+               and injected["data"][:2] == clean["data"][:2] for injected, clean in differs)
 
 
 def compile_mod(fn):

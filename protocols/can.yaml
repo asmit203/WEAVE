@@ -335,10 +335,11 @@ fault_profiles:
     pos: 31
     mag: period
     done_at: fault_complete
-    test:
+    test: &single_frame_fixture
       frames: {single_frame: true}
       device: {model: can_receiver}
       sigrok: []
+      drain_cycles: 70 * period    # include the entire frame and the completion hook without RX words
     expect:
       decode: {reject: "invalid CAN CRC-15"}
       receive: {expect_list: []}
@@ -351,10 +352,7 @@ fault_profiles:
     pos: 6
     mag: period
     done_at: fault_complete
-    test:
-      frames: {single_frame: true}
-      device: {model: can_receiver}
-      sigrok: []
+    test: *single_frame_fixture
     expect:
       decode: {reject: "CAN stuffing violation"}
       receive: {expect_list: []}

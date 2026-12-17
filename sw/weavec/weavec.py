@@ -279,7 +279,7 @@ def _fault_config(profile, lanes, params):
     return injector, lane, values
 
 
-def _fault_lane(profile, lane, pool):
+def _fault_lane(profile, lane, pool, control):
     where = f"fault_profiles.{profile['name']}"
     kind = profile["type"]
     misc = lane.get("misc") or []
@@ -314,8 +314,9 @@ def _fault_lane(profile, lane, pool):
         if not routed:
             raise WeavecError(f"{where}: no output driven by sout or pool_line")
         lane = {**lane, "mux": mux, **({"mux_b": mux_b} if mux_b else {})}
-    program = _insert_fault_actions(lane["program"], profile.get("fire_at", "fault_fire"),
-                                    ["    act fi_arm", "    act fi_fire"], f"{where}.fire_at")
+    actions = ["    nop", "    nop"] if control else ["    act fi_arm", "    act fi_fire"]
+    program = _insert_fault_actions(lane["program"], profile.get("fire_at", "fault_fire"), actions,
+                                    f"{where}.fire_at")
     if profile["expect"].get("fi_done"):
         skip = "__weavec_fi_done_skip"
         program = _insert_fault_actions(program, profile["done_at"],
@@ -353,12 +354,13 @@ def compile_protocol(spec, overrides=None, fault=None, *, control=False):
         raise WeavecError(f"{len(lanes)} lanes, the chip has {C.KITS} kits")
 
     fi2_fields = {}
-    if fault is not None and not control:
+    if fault is not None:
         injector, owner, fi_fields = _fault_config(profile, lanes, params)
         if (spec.get("pool") or {}).get("fi"):
             raise WeavecError("fault profiles require the primary injector to be free in the base image")
-        lanes = {**lanes, owner: _fault_lane(profile, lanes[owner], spec.get("pool") or {})}
-        out.report.append(f"fault {fault}: {injector} {profile['type']} on {owner}")
+        lanes = {**lanes, owner: _fault_lane(profile, lanes[owner], spec.get("pool") or {}, control)}
+        mode = "unfaulted control" if control else "fault"
+        out.report.append(f"{mode} {fault}: {injector} {profile['type']} on {owner}")
         if profile["type"] == "dup":
             out.warnings.append("dup pulses are not connected to the kit FIFO in this RTL")
         if profile["type"] == "nostuff" and injector == "fi2":
@@ -539,7 +541,7 @@ def compile_protocol(spec, overrides=None, fault=None, *, control=False):
 
     # ---- pool
     pool_f = {}
-    if fault is not None and not control:
+    if fault is not None:
         if profile.get("manual_shift"):
             pool_f.update(pc_o=lane_kit[owner], pc_rxc=1, pc_min=1, pc_max=0)
         if injector == "fi":
@@ -645,7 +647,7 @@ def compile_protocol(spec, overrides=None, fault=None, *, control=False):
     out.write(P["router"], router)
     out.blobs = {"kit": kit_blobs, "pool": pool_page, "xpool": xpool, "router": router}
     out.image.append({"op": "reset"})
-    if fault is not None and not control and fi_fields["rand"]:
+    if fault is not None and fi_fields["rand"]:
         # Reset clears both LFSRs. Reload the seed before starting the threads.
         seed_addr = C.REGS["pool"][("fi_seed_load", "w")][0] if injector == "fi" else fi2_a + len(fi2) - 1
         out.write(P["pool"] + seed_addr, [pool_page[seed_addr]])
