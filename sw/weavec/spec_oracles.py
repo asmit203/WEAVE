@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Independent, specification-based checks for sampled protocol pins."""
+
+from itertools import groupby
+
+
+def _runs(samples):
+    start = 0
+    for level, group in groupby(samples):
+        end = start + sum(1 for _ in group)
+        yield start, end, level
+        start = end
+
+
+def _atr_length(values):
+    """ISO/IEC 7816-3:2006 §8.2, interface bitmap, history and TCK."""
+    t0 = values[1]
+    present, history = t0 >> 4, t0 & 15
+    pos, protocols = 2, set()
+    while present:
+        td = None
+        for field in range(4):
+            if present & (1 << field):
+                assert pos < len(values), "ATR is missing an interface character"
+                if field == 3:
+                    td = values[pos]
+                pos += 1
+        present = 0 if td is None else td >> 4
+        if td is not None:
+            protocols.add(td & 15)
+    pos += history
+    if protocols - {0}:
+        assert pos < len(values), "ATR is missing TCK"
+        check = 0
+        for value in values[1:pos + 1]:
+            check ^= value
+        assert check == 0, "invalid ATR TCK"
+        pos += 1
+    assert pos <= min(len(values), 32), "invalid ATR length"
+    return pos
+
+
+def iso7816_t0(cap, params):
+    """ISO/IEC 7816-3:2006 §§7.1–7.3, 8.1–8.3 and 10.2.
+
+    Observe a resolved I/O line from TS using the configured ETU and
+    default guard time. Return [byte, parity_ok, error_signalled] per attempt.
+    """
+    io, etu = cap["IO"], params["period"]
+    low = iter((start, end) for start, end, level in _runs(io) if not level)
+    candidate = next(low, None)
+    previous = None
+    result = []
+    inverse = False
+    while candidate is not None:
+        start, _ = candidate
+        assert start > 0, "I/O was low before the first character"
+        assert start + 12 * etu <= len(io) + 1, "truncated character guard interval"
+        moments = [io[start + (2 * i + 1) * etu // 2] for i in range(10)]
+        assert moments[0] == 0, "short I/O start moment"
+        if not result:
+            assert moments in ([0, 1, 1, 0, 1, 1, 1, 0, 0, 1],
+                               [0, 1, 1, 0, 0, 0, 0, 0, 0, 1]), "invalid TS"
+            inverse = not moments[4]
+        for offset in range(1, 10 * etu + 1):
+            if io[start + offset] != io[start + offset - 1]:
+                phase = offset % etu
+                assert 5 * min(phase, etu - phase) <= etu + 5, (
+                    f"I/O transition at {offset / etu:.3f} ETU falls outside §7.2 window"
+                )
+        bits = [bit ^ inverse for bit in moments[1:]]
+        data = bits[:8][::-1] if inverse else bits[:8]
+        value = sum(bit << i for i, bit in enumerate(data))
+        good = sum(bits) % 2 == 0
+        if previous is not None:
+            prior_start, prior_value, prior_error = previous
+            guard = 13 if prior_error else 12
+            assert start - prior_start >= guard * etu - 1, (
+                f"character spacing {(start - prior_start) / etu:.3f} ETU, minimum {guard} ETU"
+            )
+            if prior_error:
+                assert value == prior_value, "character following an error signal differs"
+        while candidate is not None and 5 * (candidate[0] - start) <= 51 * etu + 5:
+            assert 5 * (candidate[1] - start) <= 51 * etu + 5, (
+                "I/O did not return high after the parity moment"
+            )
+            candidate = next(low, None)
+        error = candidate is not None and candidate[0] < start + 12 * etu - 1
+        if error:
+            onset, end = candidate
+            assert abs(10 * (onset - start) - 105 * etu) <= 2 * etu + 10, (
+                f"error signal starts at {(onset - start) / etu:.3f} ETU, expected 10.5 ± 0.2"
+            )
+            assert etu - 1 <= end - onset <= 2 * etu + 1, (
+                f"error signal lasts {(end - onset) / etu:.3f} ETU, expected 1–2"
+            )
+            candidate = next(low, None)
+        assert good or error, "parity failure without a T=0 error signal"
+        previous = start, value, error
+        result.append([value, int(good), int(error)])
+    assert result and not result[-1][2], "missing character or retransmission"
+    accepted = [value for value, good, error in result if good and not error]
+    assert len(accepted) >= 2, "ATR is missing T0"
+    _atr_length(accepted)
+    return result
