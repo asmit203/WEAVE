@@ -763,3 +763,50 @@ def build_can(spec, params):
 
 
 BUILDERS["can"] = build_can
+# RFC 1662 sections 5.1?5.5 and Appendix C.2.
+HDLC_FLAG = [0, 1, 1, 1, 1, 1, 1, 0]
+
+
+def hdlc_fcs16(octets):
+    fcs = 0xFFFF
+    for octet in octets:
+        fcs ^= octet
+        for _ in range(8):
+            fcs = (fcs >> 1) ^ (0x8408 if fcs & 1 else 0)
+    return fcs ^ 0xFFFF
+
+
+def hdlc_lsb_bits(octets):
+    return [(octet >> index) & 1 for octet in octets for index in range(8)]
+
+
+def hdlc_body(payload, corrupt=False):
+    fcs = hdlc_fcs16(payload) ^ int(corrupt)
+    bits = hdlc_lsb_bits([*payload, fcs & 255, fcs >> 8])
+    stuffed, ones = [], 0
+    for bit in bits:
+        stuffed.append(bit)
+        ones = ones + 1 if bit else 0
+        if ones == 5:
+            stuffed.append(0)
+            ones = 0
+    return stuffed
+
+
+def hdlc_vectors():
+    return [(0xFF, 0x7E), (0x01, 0x00), (0xF8, 0x7F)]
+
+
+def build_hdlc(spec, params):
+    outbound = hdlc_vectors()[:2]
+    tx = []
+    for value in outbound:
+        bits = "".join(map(str, hdlc_lsb_bits(value)))
+        tx.append(Raw(int(bits, 2) << 16))
+    tx.insert(1, Raw(1))           # command to send an abort
+    received = [int.from_bytes(bytes(value), "big") for value in hdlc_vectors()]
+    messages = [list(value) for value in outbound]
+    return {"tx": tx, "line": received, "messages": messages, "device": messages}
+
+
+BUILDERS["hdlc"] = build_hdlc

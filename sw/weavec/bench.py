@@ -842,6 +842,8 @@ def make_device(spec, params, data, evaluate):
         return PsxDigitalPad(spec, params["half"])
     if m == "can":
         return CanPeer(params["period"])
+    if m == "hdlc":
+        return HdlcPeer(params)
     raise AssertionError(f"unknown device model {m}")
 
 
@@ -952,3 +954,84 @@ class CanPeer:
             self.cycle = None
         return {"TX": bus, "ACK": bus}
 # END factory hooks: can
+
+
+# BEGIN factory hooks: hdlc
+def decode_hdlc_bits(bits):
+    """RFC 1662 ?5 flag boundaries, transparency, aborted frames and FCS."""
+    wire = "".join(map(str, bits))
+    messages, errors, aborts = [], 0, 0
+    for segment in wire.split("01111110")[1:-1]:
+        if not segment:
+            continue
+        if "1111111" in segment:
+            aborts += int("0" in segment)
+            continue
+        clean = segment.replace("111110", "11111")
+        if len(clean) < 32 or len(clean) % 8:
+            continue
+        octets = [int(clean[i:i + 8][::-1], 2) for i in range(0, len(clean), 8)]
+        if frames.hdlc_fcs16(octets) != 0x0F47:
+            errors += 1
+        else:
+            messages.append(octets[:-2])
+    return messages, errors, aborts
+
+
+def hdlc_pin_bits(nrz, nrzi, period):
+    edge = next((i for i in range(1, len(nrz)) if nrz[i - 1] and not nrz[i]), None)
+    assert edge is not None, "HDLC capture contains no falling edge"
+    begin = edge + period // 2
+    levels = [nrzi[edge - 1], *nrzi[begin::period]]
+    return nrz[begin::period], [int(before == after) for before, after in zip(levels, levels[1:])]
+
+
+def factory_hdlc_oracle(cap, params, nrz, nrzi, **opts):
+    direct, differential = hdlc_pin_bits(cap[nrz], cap[nrzi], params["period"])
+    a, b = decode_hdlc_bits(direct), decode_hdlc_bits(differential)
+    assert a == b, "HDLC NRZ and NRZI carry different frames"
+    messages, errors, aborts = a
+    assert not errors and aborts, f"HDLC expected an abort and valid FCS, got {a}"
+    if params["idle_flags"]:
+        assert "01111110" * 3 in "".join(map(str, direct[-40:])), "missing HDLC idle flags"
+    else:
+        assert direct[-15:] == [1] * 15, "missing HDLC mark idle"
+    return messages
+
+
+ORACLES["factory_hdlc"] = factory_hdlc_oracle
+
+
+class HdlcPeer:
+    def __init__(self, params):
+        self.params = params
+        self.cycle = None
+        self.nrz, self.nrzi = [], []
+        flag = frames.HDLC_FLAG
+        first, second, third = frames.hdlc_vectors()
+        self.bits = (flag + frames.hdlc_body(first) + flag + frames.hdlc_body(second)
+                     + flag + frames.hdlc_body([0x03, 0x11], corrupt=True) + flag
+                     + [0, 1, 0] + [1] * 8 + flag * 3 + frames.hdlc_body(third) + flag)
+        self.level = 1
+
+    def initial(self):
+        return {"RXD": 1}
+
+    def start(self):
+        self.cycle = -2 * self.params["period"]
+
+    def step(self, out):
+        self.nrz.append(out["NRZ"])
+        self.nrzi.append(out["NRZI"])
+        if self.cycle is not None:
+            bit, phase = divmod(self.cycle, self.params["period"])
+            if 0 <= bit < len(self.bits) and phase == 0:
+                self.level ^= 1 - self.bits[bit]
+            self.cycle += 1
+        return {"RXD": self.level}
+
+    @property
+    def got(self):
+        return factory_hdlc_oracle({"NRZ": self.nrz, "NRZI": self.nrzi},
+                                  self.params, "NRZ", "NRZI")
+# END factory hooks: hdlc
