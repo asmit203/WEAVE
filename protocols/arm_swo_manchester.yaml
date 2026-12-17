@@ -72,6 +72,8 @@ lanes:
           jmp bit
 pool: {}
 test:
+  spec_oracle: arm_swo_manchester
+  oracle_author: spec_oracles (W16, independent session)
   data: [0x09, 0xBE]
   device: {model: factory_arm_swo_manchester}
   device_expect: []

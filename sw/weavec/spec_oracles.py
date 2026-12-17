@@ -895,3 +895,42 @@ def mil1553(cap, params):
 
 
 ORACLES["mil1553"] = mil1553
+
+
+def arm_swo_manchester(cap, params):
+    """Arm DDI 0314H §11.11, p. 11-19, table 11-11 and figures 11-9–11-10.
+
+    https://documentation-service.arm.com/static/6101719d9ebe3a7dbd3a81ad#page=295
+    Decode the matched-clock SWO profile, with one to eight LSB-first bytes
+    per block and low idle following the stop symbol.
+    """
+    pin = cap["SWO"]
+    half = params["half"]
+    size = params["bytes_per_block"]
+    assert 1 <= size <= 8, "SWO block size outside 1–8 bytes"
+    assert not pin[0], "SWO must start low"
+    result = []
+    pos = 0
+    for start, _, level in _runs(pin):
+        if not level or start < pos:
+            continue
+        end = start + (16 * size + 4) * half
+        assert end <= len(pin), "truncated SWO block"
+        cells = [pin[i + half // 2] for i in range(start, end, half)]
+        assert cells[:2] == [1, 0], "invalid SWO start symbol"
+        assert cells[-2:] == [0, 0], "invalid SWO stop symbol"
+        for offset, _, _ in _runs(pin[start:end]):
+            phase = offset % half
+            assert min(phase, half - phase) <= 1, f"off-grid SWO edge at {offset} clocks"
+        for i in range(size):
+            first = 2 + i * 16
+            a = cells[first:first + 16:2]
+            b = cells[first + 1:first + 16:2]
+            assert all(x != y for x, y in zip(a, b)), "invalid SWO Manchester symbol"
+            result.append(sum(bit << bit_no for bit_no, bit in enumerate(a)))
+        pos = end
+    assert result, "no SWO Manchester block"
+    return result
+
+
+ORACLES["arm_swo_manchester"] = arm_swo_manchester

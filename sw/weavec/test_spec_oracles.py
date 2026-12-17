@@ -366,3 +366,20 @@ def test_mil1553_receive_and_status():
     rt[-220:-160] = [1 - level for level in rt[-220:-160]]
     with pytest.raises(AssertionError, match="odd parity"):
         mil1553({"COMMAND": bc, "STATUS": rt}, {})
+
+
+def test_arm_swo_manchester_block():
+    from spec_oracles import arm_swo_manchester
+
+    half = 20
+    cells = [1, 0] + [level for i in range(8) for bit in [0xA6 >> i & 1] for level in (bit, 1 - bit)]
+    cells += [0, 0]
+    params = {"half": half, "bytes_per_block": 1}
+
+    def capture():
+        return {"SWO": [level for level in [0] + cells + [0] for _ in range(half)]}
+
+    assert arm_swo_manchester(capture(), params) == [0xA6]
+    cells[2] = cells[3]
+    with pytest.raises(AssertionError, match="Manchester symbol"):
+        arm_swo_manchester(capture(), params)
