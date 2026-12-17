@@ -465,3 +465,10 @@ wire values, peer transactions and host RX values for profiles that receive.
   Manchester validation, clock recovery and the differential transceiver remain
   open.
   [MIL-STD-1553B, sections 4.3.3.5 and 4.3.3.8](https://www.milstd1553.com/wp-content/uploads/2012/12/MIL-STD-1553B.pdf)
+- **Arm SWO.** Both profiles expose unformatted ITM bytes. The NRZ receiver
+  uses host-paced one-byte stimulus packets, and the Manchester bench covers
+  one- and two-byte blocks at matched clock rates. NRZ delivered bytes at
+  6 Mbit/s, where the installed ITM decoder split packets at host-paced gaps.
+  Formatted TPIU, variable-rate acquisition, wider stimulus packets and
+  sustained intake remain open.
+  [Arm CoreSight physical pin protocol, table 11.11](https://support.arm.com/documentation/ddi0314/h/Serial-Wire-Output/SWO-trace-port/Physical-pin-protocol)

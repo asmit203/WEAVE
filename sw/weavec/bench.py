@@ -2547,3 +2547,72 @@ def factory_mil1553_oracle(cap, params, check):
 ORACLES["factory_mil1553"] = factory_mil1553_oracle
 DEVICES["factory_mil1553"] = factory_mil1553_device
 # END factory hooks: mil1553
+
+
+# BEGIN factory hooks: arm_swo_manchester
+class ManchesterSwoSource:
+    """Digital SWO pin stimulus from Arm DDI0314H table 11.11."""
+
+    def __init__(self, data, half, width):
+        self.half = half
+        self.got = []
+        self.clock = None
+        self.level = 0
+        self.cells = [0] * 4
+        for i in range(0, len(data), width):
+            self.cells.extend((1, 0))
+            for byte in data[i:i + width]:
+                for bit in range(8):
+                    value = (byte >> bit) & 1
+                    self.cells.extend((value, 1 - value))
+            self.cells.extend((0, 0, 0, 0))
+
+    def initial(self):
+        return {"SWO": 0}
+
+    def start(self):
+        self.clock = 0
+
+    def step(self, out):
+        if self.clock is None:
+            return {}
+        cell = self.clock // self.half
+        self.clock += 1
+        level = self.cells[cell] if cell < len(self.cells) else 0
+        if level == self.level:
+            return {}
+        self.level = level
+        return {"SWO": level}
+
+
+def factory_arm_swo_manchester_device(spec, params, data, evaluate):
+    return ManchesterSwoSource(data, params["half"], params["bytes_per_block"])
+
+
+def factory_arm_swo_manchester_oracle(cap, params):
+    """Recover idle, start, Manchester symbols and stop without the RX program."""
+    half = params["half"]
+    samples = cap["SWO"]
+    shift = 0
+    decoded = []
+    while 1 in samples[shift:]:
+        start = samples.index(1, shift)
+        cells = samples[start + half // 2:start + 132 * half:half]
+        assert cells[:2] == [1, 0], "bad Manchester SWO start"
+        bits = []
+        for first, second in zip(cells[2::2], cells[3::2]):
+            if first == second == 0:
+                break
+            assert first != second, "bad Manchester SWO symbol"
+            bits.append(first)
+        else:
+            raise AssertionError("missing Manchester SWO stop")
+        assert len(bits) in range(8, 65, 8), "bad Manchester SWO block length"
+        decoded.extend(lsb_value(bits[i:i + 8]) for i in range(0, len(bits), 8))
+        shift = start + (4 + 2 * len(bits)) * half
+    return decoded
+
+
+ORACLES["factory_arm_swo_manchester"] = factory_arm_swo_manchester_oracle
+DEVICES["factory_arm_swo_manchester"] = factory_arm_swo_manchester_device
+# END factory hooks: arm_swo_manchester

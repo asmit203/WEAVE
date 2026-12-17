@@ -219,6 +219,7 @@ Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.co
 | 65 | `smpte_ltc` | 24, 25 and 30 fps | 24, 25 and 30 fps | 30 fps | One 80-bit word at 20x simulation speed. ST 12-1 model checks the BCD address, user nibbles, sync and polarity correction. |
 | 66 | `dali` | Pass | Pass | Nominal | Forward 16-bit query and backward 8-bit reply. Upstream sigrok `dali` checked both at 390, 417 and 440 us nominal half cells in 60x simulation. |
 | 62 | `mil1553` | 1 Mbit/s | 1 Mbit/s | phase=25 | An addressed BC command and one data word followed by terminal status, plus Transmit Status Word. Independent sync, Manchester II, parity and turnaround checks. RX phases 24, 25 and 26 for both transfers. |
+| 67 | `arm_swo`, `arm_swo_manchester` | Pass | Pass | Both defaults | Direct ITM NRZ at 1 and 3 Mbit/s with sigrok `uart`/`arm_itm`. Matched-clock Manchester at 250 and 500 kbit/s with one- and two-byte blocks checked against Arm DDI0314H. |
 
 These design-set rows still need L3. The HDLC oracle was written from RFC 1662
 in the implementation session, so the separate-author/session requirement

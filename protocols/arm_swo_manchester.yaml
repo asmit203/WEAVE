@@ -1,0 +1,82 @@
+# Arm DDI0314H section 11.3, Manchester SWO: 10 starts a block,
+# up to eight bytes follow LSB first, and the 00 stop returns to idle.
+name: arm_swo_manchester
+title: Arm Serial Wire Output Manchester
+family: line_coded_framed
+roles: [matched-clock Manchester receiver]
+speeds: ["250 and 500 kbit/s"]
+oracle: "Arm DDI0314H table 11.11, direct ITM software stimulus"
+faults: []
+params:
+  half: 120
+  bytes_per_block: 2
+checks:
+  - {expr: "(half == 60) | (half == 120)", msg: "select 250 or 500 kbit/s Manchester SWO"}
+  - {expr: "(bytes_per_block == 1) | (bytes_per_block == 2)", msg: "select a tested fixture block width"}
+slots: [2, 4, 2, 4, 2, 4, 2, 6]
+lanes:
+  rx:
+    thread: 2
+    config: {div: half * 256, phase: "half / 2 + 5", emode0: 1, manual_rx_commit: 1}
+    misc: [tmr_on]
+    mux: {edge0_in: lane_in0}
+    pins:
+      SWO: {dir: in, pin: ui0, to: lane_in0}
+    program: |2
+      idle:
+          act tmr_stop
+          clrf edge0
+          wait edge0
+          clrf tick
+          act tmr_restart
+          wait tick
+          jnf pin0, idle
+          wait tick
+          jf pin0, idle
+          ldi r1, 0
+          ldi r3, 8
+      byte:
+          ldi r0, 0
+          ldi r2, 8
+      bit:
+          wait tick
+          jf pin0, bit_one
+          wait tick
+          jnf pin0, idle
+          shr r0, r0, 1
+          jmp next
+      bit_one:
+          wait tick
+          jf pin0, idle
+          shr r0, r0, 1
+          ori r0, 128
+      next:
+          djnz r2, bit
+          mov rx_push, r0
+          djnz r3, delimiter
+          jmp idle
+      delimiter:
+          ; Start of another byte, or the two low stop cells.
+          wait tick
+          jf pin0, start_one
+          wait tick
+          jnf pin0, idle
+          ldi r0, 0
+          ldi r2, 7
+          jmp bit
+      start_one:
+          wait tick
+          jf pin0, idle
+          ldi r0, 128
+          ldi r2, 7
+          jmp bit
+pool: {}
+test:
+  data: [0x09, 0xBE]
+  device: {model: factory_arm_swo_manchester}
+  device_expect: []
+  observe: [SWO]
+  receive: {lane: rx, word: w}
+  timeout_cycles: 8000
+  drain_cycles: "8 * half"
+  decode: {oracle: factory_arm_swo_manchester}
