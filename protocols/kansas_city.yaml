@@ -39,6 +39,8 @@ lanes:
           jmp idle
   rx: null
 test:
+  spec_oracle: kansas_city
+  oracle_author: spec_oracles (W16, independent session)
   frames: {kind: kansas_city, list: [0xA6]}
   send: {lane: tx, word: d}
   drain_cycles: "5 * 60000000 / (rate * sim_scale)"

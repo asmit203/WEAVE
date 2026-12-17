@@ -789,3 +789,429 @@ def pic_icsp(cap, params):
 
 
 ORACLES["pic_icsp"] = pic_icsp
+
+
+def hub75(cap, params):
+    """Waveshare LED Matrix, Interface Timing and Scanning Principle.
+
+    https://docs.waveshare.com/LED
+    Macroblock MBI5124 V0.01, pp. 9–10, Switching Characteristics.
+    https://atta.szlcsc.com/upload/public/pdf/source/20211220/CCB3B852691B0283CD7CEB6E22A6A23D.pdf
+    Return the six RGB samples per column in R1-first bit order.
+    """
+    clk, lat, oe = (cap[name] for name in ("CLK", "LAT", "OE_N"))
+    rgb = list(zip(*(cap[name] for name in ("R1", "G1", "B1", "R2", "G2", "B2"))))
+    address = [a | b << 1 | c << 2 for a, b, c in zip(cap["A"], cap["B"], cap["C"])]
+    pixels, transferred = [], []
+    last_edge = 0
+    displayed = False
+    for i in range(1, len(clk)):
+        if clk[i] != clk[i - 1]:
+            # 20 ns requires two sampled clocks on the 60 MHz core.
+            assert not last_edge or i - last_edge >= 2, "HUB75 short CLK phase"
+            last_edge = i
+            if clk[i]:
+                assert i + 1 < len(rgb) and rgb[i - 1] == rgb[i] == rgb[i + 1], (
+                    "HUB75 RGB setup/hold violation"
+                )
+                assert not (lat[i - 1] or lat[i]), "HUB75 LAT overlaps shift edge"
+                pixels.append(sum(bit << pos for pos, bit in enumerate(rgb[i])))
+        if lat[i] and not lat[i - 1]:
+            assert i + 1 < len(lat) and lat[i + 1], "HUB75 short LAT pulse"
+            assert len(pixels) == params["width"], f"HUB75 latched {len(pixels)} columns"
+            transferred.extend(pixels)
+            pixels.clear()
+        if lat[i] or address[i] != address[i - 1]:
+            assert oe[i] and oe[i - 1], "HUB75 latch or row change while enabled"
+        if oe[i - 1] and not oe[i]:
+            assert transferred and not lat[i - 1], "HUB75 enabled before latching"
+            assert address[i] == params["row"], f"HUB75 enabled row {address[i]}"
+            assert i + 2 < len(oe) and not any(oe[i:i + 3]), "HUB75 short OE pulse"
+            displayed = True
+    assert displayed and not pixels and not lat[-1], "incomplete HUB75 display scan"
+    return transferred
+
+
+ORACLES["hub75"] = hub75
+
+
+def _mil1553_word(pin, start, data_sync):
+    # These capture lanes expose the two logic levels before the bus transceiver.
+    half = 30
+    assert start + 40 * half <= len(pin), "truncated 1553 word"
+    cells = [pin[start + i * half + half // 2] for i in range(40)]
+    sync = [0, 0, 0, 1, 1, 1] if data_sync else [1, 1, 1, 0, 0, 0]
+    assert cells[:6] == sync, "wrong 1553 sync polarity or width"
+    for a, b, _ in _runs(pin[start:start + 40 * half]):
+        if a:
+            phase = a % half
+            assert min(phase, half - phase) <= 2, f"1553 off-grid transition at {a} clocks"
+    bits = cells[6::2]
+    assert all(a != b for a, b in zip(bits, cells[7::2])), "invalid 1553 Manchester II bit"
+    assert sum(bits) % 2 == 1, "1553 odd parity error"
+    return sum(bit << (15 - i) for i, bit in enumerate(bits[:16]))
+
+
+def mil1553(cap, params):
+    """MIL-STD-1553B §§4.3.2–4.3.3, figures 2–8.
+
+    https://snebulos.mit.edu/projects/reference/MIL-STD/MIL-STD-1553B.pdf
+    Check receive-data and Transmit Status Word transactions on logical pins.
+    Return each command, its data words and the responding status word.
+    """
+    commands, statuses = cap["COMMAND"], cap["STATUS"]
+    command_edges = iter(a for a, _, level in _runs(commands) if level and a)
+    status_edges = iter(a for a, _, level in _runs(statuses) if level and a)
+    words, end = [], None
+    for start in command_edges:
+        if end is not None:
+            if start < end:
+                continue
+            assert start - end >= 120, "1553 intermessage gap below 4 us"
+        command = _mil1553_word(commands, start, False)
+        address, transmit, subaddr, count = command >> 11, command & 0x400, command >> 5 & 31, command & 31
+        assert address != 31, "broadcast command in addressed 1553 profile"
+        words.append(command)
+        end = start + 1200
+        if subaddr in (0, 31):
+            assert transmit and count == 2, "expected 1553 Transmit Status Word mode code"
+        else:
+            assert not transmit, "expected a BC-to-RT 1553 transfer"
+            for _ in range(count or 32):
+                words.append(_mil1553_word(commands, end, True))
+                end += 1200
+        response = next((edge for edge in status_edges if edge >= start), None)
+        assert response is not None, "missing 1553 status word"
+        turnaround = response + 90 - (end - 30)
+        assert 240 <= turnaround <= 720, f"1553 turnaround {turnaround / 60:.3f} us, expected 4–12 us"
+        status = _mil1553_word(statuses, response, False)
+        assert status >> 11 == address, "1553 status terminal address mismatch"
+        assert not status & 0xE0, "1553 reserved status bits set"
+        words.append(status)
+        end = response + 1200
+    assert words, "missing 1553 command"
+    assert not any(edge >= end for edge in status_edges), "unsolicited 1553 status"
+    return words
+
+
+ORACLES["mil1553"] = mil1553
+
+
+def arm_swo_manchester(cap, params):
+    """Arm DDI 0314H §11.11, p. 11-19, table 11-11 and figures 11-9–11-10.
+
+    https://documentation-service.arm.com/static/6101719d9ebe3a7dbd3a81ad#page=295
+    Decode the matched-clock SWO profile, with one to eight LSB-first bytes
+    per block and low idle following the stop symbol.
+    """
+    pin = cap["SWO"]
+    half = params["half"]
+    size = params["bytes_per_block"]
+    assert 1 <= size <= 8, "SWO block size outside 1–8 bytes"
+    assert not pin[0], "SWO must start low"
+    result = []
+    pos = 0
+    for start, _, level in _runs(pin):
+        if not level or start < pos:
+            continue
+        end = start + (16 * size + 4) * half
+        assert end <= len(pin), "truncated SWO block"
+        cells = [pin[i + half // 2] for i in range(start, end, half)]
+        assert cells[:2] == [1, 0], "invalid SWO start symbol"
+        assert cells[-2:] == [0, 0], "invalid SWO stop symbol"
+        for offset, _, _ in _runs(pin[start:end]):
+            phase = offset % half
+            assert min(phase, half - phase) <= 1, f"off-grid SWO edge at {offset} clocks"
+        for i in range(size):
+            first = 2 + i * 16
+            a = cells[first:first + 16:2]
+            b = cells[first + 1:first + 16:2]
+            assert all(x != y for x, y in zip(a, b)), "invalid SWO Manchester symbol"
+            result.append(sum(bit << bit_no for bit_no, bit in enumerate(a)))
+        pos = end
+    assert result, "no SWO Manchester block"
+    return result
+
+
+ORACLES["arm_swo_manchester"] = arm_swo_manchester
+
+
+def sony_sirc(cap, params):
+    """SB-Projects SIRC, Modulation and Protocol sections.
+
+    https://www.sbprojects.net/knowledge/ir/sirc.php
+    Decode the baseband IR envelope, including start bursts and repeats.
+    """
+    unit = 36_000 / params["sim_scale"]
+    marks = [(a, b) for a, b, level in _runs(cap["IR_TX"]) if level]
+    size = params["bits"]
+    assert size in (12, 15, 20), "invalid SIRC word length"
+    assert marks and len(marks) % (size + 1) == 0, "incomplete SIRC word"
+    result = []
+    previous = None
+    for i in range(0, len(marks), size + 1):
+        start, end = marks[i]
+        assert abs(end - start - 4 * unit) <= unit / 2, "SIRC start burst is not 2.4 ms"
+        if previous is not None:
+            assert abs(start - previous - 75 * unit) <= unit / 2, "SIRC repeat period is not 45 ms"
+        previous = start
+        value = 0
+        for bit, (a, b) in enumerate(marks[i + 1:i + 1 + size]):
+            assert abs(a - end - unit) < unit / 2, "SIRC space is not 600 us"
+            width = b - a
+            nominal = round(width / unit)
+            assert nominal in (1, 2) and abs(width - nominal * unit) < unit / 2, "invalid SIRC data burst"
+            value |= (nominal - 1) << bit
+            end = b
+        result.append(value)
+    return result
+
+
+ORACLES["sony_sirc"] = sony_sirc
+
+
+def kansas_city(cap, params):
+    """BYTE, February 1976, pp. 72–73, Audio Cassette Symposium.
+
+    https://isaac.lsu.edu/byte/issues/197602_Byte_Magazine_Vol_00-06_Color_Graphics.pdf#page=74
+    CUTS 1200 baud uses the same 1200/2400 Hz tones with one quarter the
+    cycles per bit. See Acorn BBC Microcomputer service manual, Cassette interface.
+    https://www.retroisle.com/others/acornbbc/OriginalDocs/BBC%20Model%20A%20and%20B%20Service%20manual.pdf#page=29
+    Return the bytes in an 8N2 burst, excluding mark leader and trailer.
+    """
+    runs = list(_runs(cap["FSK"]))
+    mark_half = 60_000_000 / (4800 * params["sim_scale"])
+    mark_cycles = 2400 // params["rate"]
+    # Idle may share the last carrier level. Interior runs must be whole half-periods.
+    tones = []
+    for a, b, _ in runs[1:-1]:
+        duration = b - a
+        multiple = round(duration / mark_half)
+        assert multiple in (1, 2) and abs(duration - multiple * mark_half) <= 2, (
+            f"cassette carrier half-period {duration} clocks"
+        )
+        tones.append(multiple)
+    result = []
+    pos = 0
+    while pos < len(tones):
+        if tones[pos] == 1:
+            pos += 1
+            continue
+        bits = []
+        for _ in range(11):
+            assert pos < len(tones), "truncated cassette character"
+            tone = tones[pos]
+            n = 2 * mark_cycles // tone
+            assert tones[pos:pos + n] == [tone] * n, "cassette bit has incorrect cycle count"
+            bits.append(int(tone == 1))
+            pos += n
+        assert bits[0] == 0 and bits[-2:] == [1, 1], "cassette character lacks start or stop bits"
+        result.append(sum(bit << i for i, bit in enumerate(bits[1:9])))
+    assert result, "missing cassette data character"
+    return result
+
+
+ORACLES["kansas_city"] = kansas_city
+
+
+def smpte_ltc(cap, params):
+    """SMPTE ST 12-1:2014 §§8.2, 9.2–9.4, tables 2–5 and figure 1.
+
+    https://pub.smpte.org/pub/st12-1/st0012-1-2014.pdf#page=16
+    Decode a continuous forward LTC stream from bit boundaries and mid-bit edges.
+    """
+    fps = params["fps"]
+    half = 60_000_000 / (160 * fps * params["sim_scale"])
+    pin = cap["LTC"]
+    edges = [a for a, _, _ in _runs(pin) if a]
+    assert edges, "no LTC transitions"
+    # The digital transport quantizes the clock to an integer number of cycles.
+    cells = {0}
+    cell = 0
+    for a, b in zip(edges, edges[1:]):
+        elapsed = b - a
+        steps = round(elapsed / half)
+        assert steps in (1, 2) and abs(elapsed - steps * half) <= 2, (
+            f"LTC transition interval {elapsed} clocks, half-cell {half:.2f} clocks"
+        )
+        cell += steps
+        cells.add(cell)
+    words = []
+    for base in range(0, cell, 160):
+        assert all(base + pos in cells for pos in range(0, 160, 2)), "missing LTC bit boundary"
+        bits = [int(base + pos in cells) for pos in range(1, 160, 2)]
+        words.append(_ltc_address(bits, fps))
+    assert words and len(pin) >= edges[0] + round(160 * len(words) * half), "truncated LTC stream"
+    return words
+
+
+def _ltc_address(bits, fps):
+    assert bits[64:] == [0, 0] + [1] * 12 + [0, 1], "invalid forward LTC sync"
+    assert bits.count(0) % 2 == 0, "LTC biphase polarity correction check failed"
+
+    def field(start, width):
+        return sum(bit << i for i, bit in enumerate(bits[start:start + width]))
+
+    address = []
+    for pos, width, limit in ((48, 2, 24), (32, 3, 60), (16, 3, 60), (0, 2, fps)):
+        units = field(pos, 4)
+        value = field(pos + 8, width) * 10 + units
+        assert units <= 9 and value < limit, f"LTC address field out of range: {value}"
+        address.append(value)
+    assert not bits[10], "drop-frame LTC flag in integer-frame-rate profile"
+    groups = sum(field(4 + 8 * i, 4) << (4 * i) for i in range(8))
+    return [*address, groups]
+
+
+ORACLES["smpte_ltc"] = smpte_ltc
+
+
+def j1850_vpw(cap, params):
+    """NXP AN1731 pp. 6–9, figures 2–3 and table 3, transmitter limits.
+
+    https://www.nxp.com/docs/en/application-note/AN1731.pdf
+    Decode VPW frames without an in-frame response and verify CRC residue.
+    """
+    clocks_per_us = 60 / params["sim_scale"]
+    runs = iter(_runs(cap["VPW"]))
+    a, b, level = next(runs)
+    assert not level, "J1850 capture starts with the bus active"
+    messages = []
+    for a, b, level in runs:
+        width = (b - a) / clocks_per_us
+        assert level and 182 <= width <= 218, f"J1850 SOF {width:.2f} us, expected 182–218 us"
+        octets, value, bits = [], 0, 0
+        for a, b, level in runs:
+            width = (b - a) / clocks_per_us
+            if not level and width >= 280:
+                break
+            short = 49 <= width <= 79
+            assert short or 112 <= width <= 145, f"J1850 data pulse {width:.2f} us"
+            value = value << 1 | int(bool(level) == short)
+            bits += 1
+            if bits == 8:
+                octets.append(value)
+                value, bits = 0, 0
+        else:
+            raise AssertionError("J1850 frame lacks the passive EOF/interframe interval")
+        assert not bits and len(octets) >= 2, "J1850 frame does not contain whole octets plus CRC"
+        crc = 0xFF
+        for octet in octets:
+            crc ^= octet
+            for _ in range(8):
+                crc = (crc << 1 & 0xFF) ^ (0x1D if crc & 0x80 else 0)
+        assert crc == 0xC4, f"J1850 CRC residue {crc:02X}, expected C4"
+        messages.append(octets[:-1])
+    assert messages, "no J1850 VPW frame"
+    return messages
+
+
+ORACLES["j1850_vpw"] = j1850_vpw
+
+
+def _adb_bits(pulses, start, count, tolerance):
+    assert start + count < len(pulses), "truncated ADB bit cell"
+    value = 0
+    for (a, b), (next_a, _) in zip(pulses[start:start + count], pulses[start + 1:start + count + 1]):
+        low, cell = b - a, next_a - a
+        assert abs(cell / 60 - 100) <= tolerance + 1 / 60, f"ADB bit cell {cell / 60:.2f} us"
+        bit = int(2 * low < cell)
+        duty = 35 if bit else 65
+        assert abs(100 * low - duty * cell) <= 5 * cell + 100, f"ADB low duty {low / cell:.1%}"
+        value = value << 1 | bit
+    return value
+
+
+def apple_adb(cap, params):
+    """Apple Guide to the Macintosh Family Hardware, 2/e, ch. 8 pp. 313–319.
+
+    https://vintageapple.org/inside_o/pdf/Guide_to_Macintosh_Family_Hardware_2nd_Edition_1990.pdf#page=358
+    Decode command and data packets on the resolved bus. Return command,
+    data bytes, and service request state for each transaction.
+    """
+    lows = [(a, b) for a, b, level in _runs(cap["ADB"]) if not level and a]
+    assert lows, "ADB bus has no transactions"
+    result = []
+    pos = 0
+    while pos < len(lows):
+        assert pos + 9 < len(lows), "truncated ADB command"
+        a, b = lows[pos]
+        assert abs((b - a) / 60 - 800) <= 24 + 1 / 60, f"ADB attention {(b - a) / 60:.2f} us"
+        sync = (lows[pos + 1][0] - b) / 60
+        assert abs(sync - 65) <= 1.95 + 1 / 60, f"ADB sync {sync:.2f} us, expected 65 ± 1.95 us"
+        command = _adb_bits(lows, pos + 1, 8, 3)
+        stop_a, stop_b = lows[pos + 9]
+        stop = (stop_b - stop_a) / 60
+        srq = 210 <= stop <= 390
+        assert srq or abs(stop - 70) <= 2.1 + 1 / 60, f"ADB command stop {stop:.2f} us"
+        pos += 10
+        data = []
+        if pos < len(lows) and lows[pos][1] - lows[pos][0] < 500 * 60:
+            turnaround = (lows[pos][0] - stop_b) / 60
+            assert 140 <= turnaround <= 260, f"ADB stop-to-start {turnaround:.2f} us"
+            operation = command >> 2 & 3
+            assert operation in (2, 3), "data following an ADB command other than Talk or Listen"
+            tolerance = 3 if operation == 2 else 30
+            assert _adb_bits(lows, pos, 1, tolerance) == 1, "ADB data start bit is not one"
+            pos += 1
+            while pos + 1 < len(lows) and lows[pos + 1][0] - lows[pos][0] <= (100 + tolerance) * 60 + 1:
+                assert pos + 8 < len(lows), "truncated ADB data byte"
+                data.append(_adb_bits(lows, pos, 8, tolerance))
+                pos += 8
+            assert 2 <= len(data) <= 8, "ADB data size outside 2–8 bytes"
+            stop = (lows[pos][1] - lows[pos][0]) / 60
+            stop_tol = 2.1 if operation == 2 else 21
+            assert abs(stop - 70) <= stop_tol + 1 / 60, f"ADB data stop {stop:.2f} us"
+            pos += 1
+        result.append([command, data, int(srq)])
+    return result
+
+
+ORACLES["apple_adb"] = apple_adb
+
+
+def commodore_iec(cap, params):
+    """Commodore 64 Programmer's Reference Guide, pp. 364–365, Fig. 6-4.
+
+    https://www.commodore.ca/manuals/c64_programmers_reference/c64-programmers_reference_guide-06-input_output_guide.pdf#page=30
+    Decode LSB-first controller traffic with separate listener DATA capture.
+    Return [ATN asserted, EOI, byte] records.
+    """
+    clk, data, atn, ack = (cap[name] for name in ("CLK", "DATA", "ATN", "ACK"))
+    highs = [(a, b) for a, b, level in _runs(clk) if level and a]
+    result = []
+    i = 0
+    while i + 8 < len(highs):
+        ready, send = highs[i]
+        # The talker's initial clock release precedes the eight bit clocks.
+        a, b = highs[i + 1]
+        assert a - send >= 20 * 60, "IEC first-bit setup below 20 us"
+        attention = int(not atn[a])
+        ready_for_data = next((j for j in range(ready, send) if ack[j]), None)
+        assert ready_for_data is not None, "IEC listener never ready for data"
+        eoi = send - ready_for_data > 200 * 60
+        if eoi:
+            replies = [(lo + ready_for_data, hi + ready_for_data)
+                       for lo, hi, level in _runs(ack[ready_for_data:send]) if not level]
+            assert len(replies) == 1, "IEC missing EOI acknowledge"
+            low, high = replies[0]
+            assert low - ready_for_data >= 200 * 60, "IEC premature EOI acknowledge"
+            assert high - low >= 80 * 60, f"IEC EOI hold {(high - low) / 60:.2f} us, minimum 80 us"
+            assert send - high <= 60 * 60, "IEC late talker response to EOI"
+        value = 0
+        for bit, (a, b) in enumerate(highs[i + 1:i + 9]):
+            assert b - a >= 20 * 60, f"IEC data-valid interval {(b - a) / 60:.2f} us, minimum 20 us"
+            assert all(level == atn[a] for level in atn[a:b]), "IEC ATN changed inside a bit"
+            assert int(not atn[a]) == attention, "IEC ATN changed inside a byte"
+            assert all(level == data[a] for level in data[a - 20 * 60:b]), "IEC DATA setup or hold"
+            value |= data[a] << bit
+        release = highs[i + 9][0] if i + 9 < len(highs) else len(clk)
+        frame_ack = next((j for j in range(b, min(release, b + 1000 * 60 + 1)) if not ack[j]), None)
+        assert frame_ack is not None, "IEC missing frame acknowledge within 1 ms"
+        result.append([attention, int(eoi), value])
+        i += 9
+    assert result and len(highs) - i <= 1, "incomplete IEC byte"
+    return result
+
+
+ORACLES["commodore_iec"] = commodore_iec

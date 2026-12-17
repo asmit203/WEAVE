@@ -99,6 +99,8 @@ pool:
   # +++--- and zero (-+) from idle low; ---+++ and one (+-) from high.
   bp: {lane: tx, mode: 0, vpat: 0x89}
 test:
+  spec_oracle: mil1553
+  oracle_author: spec_oracles (W16, independent session)
   frames: {kind: mil1553}
   send: {lane: tx, word: d}
   device: {model: factory_mil1553}

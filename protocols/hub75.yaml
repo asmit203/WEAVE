@@ -109,6 +109,8 @@ lanes:
           wait sig3
           jmp display
 test:
+  spec_oracle: hub75
+  oracle_author: spec_oracles (W16, independent session)
   frames: {kind: hub75}
   send: {lane: low, word: d}
   decode: {oracle: factory_hub75}

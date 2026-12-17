@@ -22,46 +22,62 @@ lanes:
     program: |2
           setp 4, 4, 0
           act tmr_stop
-      next:
+      idle:
           wait !tx_empty
+          ; Keep a common tick grid until the final marker has ended.
+          act tmr_restart
+          clrf tick
+      next:
           li r3, frame_us
           ldi r1, 8
+          wait tick
       channel:
           wait !tx_empty
           act sh_load_tx
           mov r0, sh_lo
           sub r3, r0
       interval:
-          li r2, 300
+          ; Four space ticks cover setup. Consume the first two during
+          ; dispatch so consecutive ticks cannot merge in the sticky flag.
+          li r2, 304
           sub r0, r2
+          wait tick
+          wait tick
           setp 4, 4, 4
-          act tmr_restart
-          clrf tick
+          li r2, 299
       marker:
           wait tick
           djnz r2, marker
+          wait tick
           setp 4, 4, 0
       space:
           wait tick
           djnz r0, space
+          wait tick
           cmpi r1, 0
           jf eq, end
-          djnz r1, channel
+          djnz r1, more
           mov r0, r3
+          wait tick
           jmp interval
+      more:
+          wait tick
+          jmp channel
       end:
           jnf tx_empty, next
           ; A final marker closes the preceding sync interval on an idle bus.
-          li r2, 300
+          wait tick
+          wait tick
+          wait tick
           setp 4, 4, 4
-          act tmr_restart
-          clrf tick
+          li r2, 299
       trailing:
           wait tick
           djnz r2, trailing
+          wait tick
           setp 4, 4, 0
           act tmr_stop
-          jmp next
+          jmp idle
 pool: {}
 test:
   spec_oracle: rc_ppm

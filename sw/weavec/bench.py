@@ -4174,3 +4174,31 @@ def factory_apple_adb_device(spec, params, data, evaluate):
 
 DEVICES["factory_apple_adb"] = factory_apple_adb_device
 # END factory hooks: apple_adb
+
+
+def spec_capture_oracle(cap, params, name):
+    """Decode wire records with an explicit test.decode.expect_list."""
+    import spec_oracles
+
+    return spec_oracles.ORACLES[name](cap, params)
+
+
+ORACLES["spec_capture"] = spec_capture_oracle
+
+
+class CommodoreIecExternalListener(CommodoreIecListener):
+    """Apply the external listener's 80 us EOI hold (C64 PRG p. 365, note 5)."""
+
+    def step(self, out):
+        previous = self.state
+        updates = super().step(out)
+        if previous == "start" and self.state == "eoi_ack":
+            self.deadline = self.clock + 80 * 60
+        return updates
+
+
+def commodore_iec_external_listener(spec, params, data, evaluate):
+    return CommodoreIecExternalListener()
+
+
+DEVICES["commodore_iec_external_listener"] = commodore_iec_external_listener

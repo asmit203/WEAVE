@@ -331,3 +331,169 @@ def test_pic_icsp_lvp_key_and_table_4_1():
     cap["PGD"][0] ^= 1
     with pytest.raises(AssertionError, match="LVP key"):
         pic_icsp(cap, {})
+
+
+def test_hub75_panel_scan():
+    from spec_oracles import hub75
+
+    cap = {name: [0] * 24 for name in ("R1", "G1", "B1", "R2", "G2", "B2", "CLK", "LAT", "A", "B", "C")}
+    cap["A"] = [1] * 24
+    cap["OE_N"] = [1] * 18 + [0] * 4 + [1] * 2
+    cap["CLK"][4:7] = cap["CLK"][10:13] = [1] * 3
+    cap["LAT"][15:17] = [1, 1]
+    cap["R1"][3:6] = cap["B2"][9:12] = [1] * 3
+    params = {"width": 2, "row": 1}
+    assert hub75(cap, params) == [1, 32]
+    cap["B2"][9] = 0
+    with pytest.raises(AssertionError, match="setup/hold"):
+        hub75(cap, params)
+
+
+def _test_1553_word(word, data_sync=False):
+    sync = [0, 0, 0, 1, 1, 1] if data_sync else [1, 1, 1, 0, 0, 0]
+    bits = [word >> bit & 1 for bit in range(15, -1, -1)] + [1 - word.bit_count() % 2]
+    cells = sync + [level for bit in bits for level in (bit, 1 - bit)]
+    return [level for level in cells for _ in range(30)]
+
+
+def test_mil1553_receive_and_status():
+    from spec_oracles import mil1553
+
+    command, data, status = 0x1841, 0xA631, 0x1800
+    bc = [0] * 60 + _test_1553_word(command) + _test_1553_word(data, True) + [0] * 1600
+    rt = [0] * 2700 + _test_1553_word(status) + [0] * 160
+    assert mil1553({"COMMAND": bc, "STATUS": rt}, {}) == [command, data, status]
+    rt[-220:-160] = [1 - level for level in rt[-220:-160]]
+    with pytest.raises(AssertionError, match="odd parity"):
+        mil1553({"COMMAND": bc, "STATUS": rt}, {})
+
+
+def test_arm_swo_manchester_block():
+    from spec_oracles import arm_swo_manchester
+
+    half = 20
+    cells = [1, 0] + [level for i in range(8) for bit in [0xA6 >> i & 1] for level in (bit, 1 - bit)]
+    cells += [0, 0]
+    params = {"half": half, "bytes_per_block": 1}
+
+    def capture():
+        return {"SWO": [level for level in [0] + cells + [0] for _ in range(half)]}
+
+    assert arm_swo_manchester(capture(), params) == [0xA6]
+    cells[2] = cells[3]
+    with pytest.raises(AssertionError, match="Manchester symbol"):
+        arm_swo_manchester(capture(), params)
+
+
+def test_sony_sirc_word_and_space():
+    from spec_oracles import sony_sirc
+
+    signal = [0] * 20 + [1] * 2400
+    for i in range(12):
+        signal += [0] * 600 + [1] * (1200 if 0xA63 >> i & 1 else 600)
+    signal += [0] * 900
+    params = {"bits": 12, "sim_scale": 60}
+    assert sony_sirc({"IR_TX": signal}, params) == [0xA63]
+    signal[2420:2420] = [0] * 400
+    with pytest.raises(AssertionError, match="SIRC space"):
+        sony_sirc({"IR_TX": signal}, params)
+
+
+@pytest.mark.parametrize('rate', [300, 1200])
+def test_kansas_city_cycles_and_stop(rate):
+    from spec_oracles import kansas_city
+
+    def capture(stop):
+        signal = [0] * 1234
+        for bit in [1, 1, 0] + [0xA6 >> i & 1 for i in range(8)] + stop + [1, 1]:
+            half = 500 if bit else 1000
+            signal.extend(([1] * half + [0] * half) * ((2400 if bit else 1200) // rate))
+        return {"FSK": signal + [0] * 1200}
+
+    params = {"rate": rate, "sim_scale": 25}
+    assert kansas_city(capture([1, 1]), params) == [0xA6]
+    with pytest.raises(AssertionError, match="stop bits"):
+        kansas_city(capture([0, 1]), params)
+
+
+def test_smpte_ltc_sync_and_biphase():
+    from spec_oracles import smpte_ltc
+
+    def capture(*words):
+        pin, level = [0] * 100, 0
+        for frame, sync in words:
+            bits = [frame] + [0] * 63 + sync
+            bits[27] = bits.count(0) % 2
+            for bit in bits:
+                level ^= 1
+                pin.extend([level] * 625)
+                level ^= bit
+                pin.extend([level] * 625)
+        return {"LTC": pin + [level] * 2000}
+
+    sync = [0, 0] + [1] * 12 + [0, 1]
+    params = {"fps": 30, "sim_scale": 20}
+    assert smpte_ltc(capture((0, sync), (1, sync)), params) == [[0, 0, 0, 0, 0], [0, 0, 0, 1, 0]]
+    corrupt = sync[:]
+    corrupt[-2] = 1
+    with pytest.raises(AssertionError, match="forward LTC sync"):
+        smpte_ltc(capture((0, sync), (1, corrupt)), params)
+
+
+def test_j1850_vpw_frame_and_crc():
+    from spec_oracles import j1850_vpw
+
+    def capture(octets):
+        signal = [0] * 300 + [1] * 200
+        index = 0
+        for octet in octets:
+            for bit in range(7, -1, -1):
+                level = index % 2
+                width = 64 if level == (octet >> bit & 1) else 128
+                signal.extend([level] * width)
+                index += 1
+        return {"VPW": signal + [0] * 300}
+
+    params = {"sim_scale": 60}
+    assert j1850_vpw(capture([0x68, 0x49, 0x6A, 0x01, 0xB8]), params) == [[0x68, 0x49, 0x6A, 0x01]]
+    with pytest.raises(AssertionError, match="CRC residue"):
+        j1850_vpw(capture([0x68, 0x49, 0x6A, 0x01, 0xB9]), params)
+
+
+def test_apple_adb_listen_with_data():
+    from spec_oracles import apple_adb
+
+    def cells(bits):
+        return [level for bit in bits for level in [0] * (35 if bit == '1' else 65) + [1] * (65 if bit == '1' else 35)]
+
+    signal = [1] * 10 + [0] * 800 + [1] * 65 + cells('00101010')
+    signal += [0] * 70 + [1] * 200 + cells('10111001101011010')
+    signal += [0] * 70 + [1] * 400
+    cap = {"ADB": [level for level in signal for _ in range(60)]}
+    assert apple_adb(cap, {}) == [[0x2A, [0x73, 0x5A], 0]]
+    cap["ADB"][810 * 60:810 * 60] = [1] * (10 * 60)
+    with pytest.raises(AssertionError, match="ADB sync 75"):
+        apple_adb(cap, {})
+
+
+def test_commodore_iec_byte_and_setup():
+    from spec_oracles import commodore_iec
+
+    cap = {name: [] for name in ("ATN", "CLK", "DATA", "ACK")}
+
+    def hold(us, clk, data, ack=1):
+        for name, level in zip(cap, (0, clk, data, ack)):
+            cap[name].extend([level] * (60 * us))
+
+    hold(50, 0, 1, 0)
+    hold(40, 1, 1)
+    for bit in range(8):
+        value = 0x28 >> bit & 1
+        hold(30, 0, value)
+        hold(30, 1, value)
+    hold(20, 0, 0, 0)
+    hold(100, 1, 1)
+    assert commodore_iec(cap, {}) == [[1, 0, 0x28]]
+    cap["DATA"][(50 + 40 + 30) * 60 - 1] ^= 1
+    with pytest.raises(AssertionError, match="DATA setup"):
+        commodore_iec(cap, {})

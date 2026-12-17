@@ -44,6 +44,8 @@ lanes:
 pool:
   bp: {lane: tx, mode: 1}
 test:
+  spec_oracle: smpte_ltc
+  oracle_author: spec_oracles (W16, independent session)
   frames:
     kind: smpte_ltc
     list: [[23, 45, 56, 17, 0x89ABCDEF]]
