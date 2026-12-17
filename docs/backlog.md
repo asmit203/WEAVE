@@ -486,3 +486,19 @@ wire values, peer transactions and host RX values for profiles that receive.
   mode and the 5 V fixture remain open. The sigrok adapter captures two data
   nibbles with the same strobe because each raw sample holds eight channels.
   [Epson Parallel Interface timing](https://support2.epson.net/manuals/english/page/aculaserc2000/ref_g/APSPE_3.HTM)
+- **HUB75.** The profile shifts one blanked RGB row pair on a 16-row panel
+  before latching and enabling OE for the programmed interval. The host owes
+  one FIFO word per column. Continuous refresh at 10 MHz needs buffered
+  pixel replay. All 12 kit outputs are in use. To drive D/E for taller panels
+  at a fixed address, add independently configurable constant sources to
+  `src/router.v` and expose them in the router configuration. Preserve the
+  existing routing aliases, or version the configuration if those selectors
+  change meaning. Dynamic row scanning needs writable row-address outputs.
+  The 5 V fixture remains open.
+  [HUB75 CLK, LAT, row address and OE timing](https://docs.rs/hub75-framebuffer/latest/src/hub75_framebuffer/lib.rs.html)
+- **Host request pacing.** Queue one SSI or BiSS-C request at a time and
+  drain the result before queuing the next. The SPI kit can join queued
+  requests into one clock burst while its linked RX FIFO is empty.
+- **Evidence.** The model-only oracles were written from the cited sources
+  during the profile implementation session. The catalogue's separate-author
+  or separate-session oracle requirement and L3 remain open.

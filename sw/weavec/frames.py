@@ -1329,3 +1329,13 @@ def build_pic_icsp(spec, params):
 
 
 BUILDERS["pic_icsp"] = build_pic_icsp
+
+
+
+def build_hub75(spec, params):
+    """Asymmetric color walk across both simultaneously shifted panel rows."""
+    pixels = [((column * 13) ^ (column >> 1) ^ 0x19) & 0x3F for column in range(params["width"])]
+    return pixels, pixels
+
+
+BUILDERS["hub75"] = build_hub75

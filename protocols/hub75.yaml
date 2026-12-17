@@ -1,0 +1,115 @@
+# One row-pair scan on a 16-row, 32- or 64-column HUB75 panel. Queue one
+# six-bit RGB symbol per column; bit 0 is R1 and bit 5 is B2.
+name: hub75
+title: HUB75 LED matrix
+extends: _templates/parallel
+family: parallel
+roles: [controller (one ABC-selected row pair on a 32- or 64-column panel)]
+speeds: [24 and 48 core clocks per programmed phase plus FIFO and inter-kit service]
+oracle: HUB75 shift-register and latch/blanking panel model
+faults: []
+params: {phase_cycles: 24, width: 32, row: 5}
+checks:
+  - {expr: "(phase_cycles == 24) | (phase_cycles == 48)", msg: "HUB75 phase must be 24 or 48 clocks"}
+  - {expr: "(width == 32) | (width == 64)", msg: "HUB75 width must be 32 or 64 columns"}
+  - {expr: "(row >= 0) & (row < 8)", msg: "ABC row select must be 0..7"}
+slots: [1, 2, 3, 1, 2, 3, 1, 2]
+lanes:
+  low:
+    thread: 1
+    pins:
+      R1: {dir: out, pin: uio0, from: lane_out0}
+      G1: {dir: out, pin: uio1, from: lane_out1}
+      B1: {dir: out, pin: uio2, from: lane_out2}
+      R2: {dir: out, pin: uio3, from: lane_out3}
+  high:
+    thread: 2
+    config: {div: "phase_cycles * 256"}
+    misc: [seq_pins, tmr_on]
+    pins:
+      G2: {dir: out, pin: uio4, from: lane_out0}
+      B2: {dir: out, pin: uio5, from: lane_out1}
+      CLK: {dir: out, pin: uio6, from: lane_out2}
+      LAT: {dir: out, pin: uio7, from: lane_out3}
+    program: |2
+          setp 15, 15, 0
+          act tmr_stop
+      frame:
+          ldi r2, width
+      pixel:
+          ldi r0, 0
+          ldi r1, 4
+      bit:
+          shl r0, r0, 1
+          wait sig0 | sig1 keep
+          jnf sig1, zero
+          wait sig1
+          ori r0, 1
+          jmp ack
+      zero:
+          wait sig0
+      ack:
+          djnz r1, more
+          jtab r0, 4, colors
+      colors:
+          jmp rgb0
+          jmp rgb1
+          jmp rgb2
+          jmp rgb3
+      rgb0: setp 3, 3, 0
+          jmp clock
+      rgb1: setp 3, 3, 1
+          jmp clock
+      rgb2: setp 3, 3, 2
+          jmp clock
+      rgb3: setp 3, 3, 3
+      clock:
+          clrf tick
+          act tmr_restart
+          wait tick
+          setp 4, 4, 4
+          wait tick
+          setp 4, 4, 0
+          djnz r2, next
+          wait tick
+          setp 8, 8, 8
+          wait tick
+          setp 8, 8, 0
+          act tmr_stop
+          sig 3
+          wait !sig3
+          sig 2
+          jmp frame
+      more:
+          sig 2
+          jmp bit
+      next:
+          act tmr_stop
+          sig 2
+          jmp pixel
+  strobe:
+    thread: 3
+    config: {div: "600 * 256"}
+    pins:
+      A: {dir: out, pin: uo0, from: lane_out0}
+      B: {dir: out, pin: uo1, from: lane_out1}
+      C: {dir: out, pin: uo2, from: lane_out2}
+      OE_N: {dir: out, pin: uo3, from: lane_out3}
+    program: |2
+          setp 15, 15, row + 8
+          act tmr_stop
+      display:
+          wait sig3 keep
+          setp 8, 8, 0
+          clrf tick
+          act tmr_restart
+          wait tick
+          setp 8, 8, 8
+          act tmr_stop
+          wait sig3
+          jmp display
+test:
+  frames: {kind: hub75}
+  send: {lane: low, word: d}
+  decode: {oracle: factory_hub75}
+  drain_cycles: 1200

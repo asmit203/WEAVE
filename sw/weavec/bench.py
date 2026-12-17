@@ -2725,3 +2725,31 @@ def factory_ieee1284_spp_oracle(cap, params, **opts):
 
 ORACLES["factory_ieee1284_spp"] = factory_ieee1284_spp_oracle
 # END factory hooks: ieee1284_spp
+
+
+# BEGIN factory hooks: hub75
+def factory_hub75_oracle(cap, params, **opts):
+    """Check the HUB75 CLK, LAT, row-address and OE scan sequence."""
+    clk, lat, blank = (cap[name] for name in ("CLK", "LAT", "OE_N"))
+    shifts = [i for i in range(1, len(clk)) if clk[i] and not clk[i - 1]]
+    latches = [i for i in range(1, len(lat)) if lat[i] and not lat[i - 1]]
+    assert len(shifts) == params["width"], "HUB75 row length"
+    assert len(latches) == 1 and shifts[-1] < latches[0], "HUB75 row latch"
+    latch = latches[0]
+    assert all(blank[i] for i in shifts) and blank[latch], "HUB75 row loaded while visible"
+    show = next(i for i in range(latch + 1, len(blank)) if not blank[i])
+    assert not lat[show], "HUB75 output enabled before latch deasserted"
+    hide = next(i for i in range(show + 1, len(blank)) if blank[i])
+    assert hide - show >= 597, "HUB75 row display time"
+    assert all(sum(cap[pin][i] << j for j, pin in enumerate("ABC")) == params["row"]
+               for i in range(latch, hide)), "HUB75 displayed the wrong row pair"
+    data = [cap[name] for name in ("R1", "G1", "B1", "R2", "G2", "B2")]
+    pixels = []
+    for edge in shifts:
+        assert all(line[edge - 3:edge + 3] == [line[edge]] * 6 for line in data), "HUB75 RGB setup/hold"
+        pixels.append(sum(line[edge] << bit for bit, line in enumerate(data)))
+    return pixels
+
+
+ORACLES["factory_hub75"] = factory_hub75_oracle
+# END factory hooks: hub75
