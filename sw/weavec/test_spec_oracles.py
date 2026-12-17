@@ -178,3 +178,18 @@ def test_debugwire_break_reply_and_signature_read():
     ]
     with pytest.raises(AssertionError, match="BREAK reply"):
         debugwire({"DW": initial + _async_line([0xAA], period)}, {"period": period})
+
+
+def test_sent_figure_5_2_1_and_appendix_b():
+    from spec_oracles import _sent_crc, sent
+
+    # Appendix B.1 uses the same six nibbles for the two calculation methods.
+    assert _sent_crc([7, 4, 8, 7, 4, 8], legacy=True) == 5
+    assert _sent_crc([7, 4, 8, 7, 4, 8], legacy=False) == 3
+    # Figure 5.2.1-1 includes the falling edge at the start of the pause.
+    ticks = [56, 12, 27, 17, 22, 14, 20, 12, 21]
+    line = [1] + [level for period in ticks for level in [0] * 50 + [1] * (10 * period - 50)]
+    params = {"tick_clocks": 10, "legacy": 0}
+    assert sent({"SENT": line + [0] * 50}, params) == [[0, 15, 5, 10, 2, 8, 0]]
+    with pytest.raises(AssertionError, match="CRC mismatch"):
+        sent({"SENT": line + [1] * 10 + [0] * 50}, params)

@@ -444,3 +444,45 @@ ORACLES = {
     "sgpio": sgpio,
     "updi": updi,
 }
+
+
+def _sent_crc(data, legacy):
+    def advance(value):
+        for _ in range(4):
+            value = ((value << 1) ^ (0xD if value & 8 else 0)) & 15
+        return value
+
+    remainder = 5
+    for nibble in data:
+        remainder = advance(remainder) ^ nibble
+    return remainder if legacy else advance(remainder)
+
+
+def sent(cap, params):
+    """SAE J2716 APR2016 §§5.2.1–5.2.6, 5.4 and Appendix B.1.
+
+    Decode fast-channel status and six data nibbles from falling-edge
+    intervals. Use each calibration pulse to recover the receiver tick.
+    """
+    falling = [start for start, _, level in _runs(cap["SENT"]) if start and not level]
+    intervals = [right - left for left, right in zip(falling, falling[1:])]
+    frames = []
+    index = 0
+    while index < len(intervals):
+        sync = intervals[index]
+        if not 0.8 * 56 * params["tick_clocks"] <= sync <= 1.2 * 56 * params["tick_clocks"]:
+            assert frames and sync > 27 * params["tick_clocks"], "invalid SENT sync or pause"
+            index += 1
+            continue
+        tick = sync / 56
+        periods = intervals[index + 1:index + 9]
+        assert len(periods) == 8, "incomplete SENT fast-channel frame"
+        nibbles = [round(period / tick) - 12 for period in periods]
+        assert all(0 <= value <= 15 for value in nibbles), "SENT nibble outside 12–27 ticks"
+        assert nibbles[-1] == _sent_crc(nibbles[1:-1], params["legacy"]), "SENT CRC mismatch"
+        frames.append(nibbles[:-1])
+        index += 9
+    return frames
+
+
+ORACLES["sent"] = sent
