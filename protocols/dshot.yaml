@@ -1,0 +1,51 @@
+# Unidirectional DShot ESC command output. FIFO words contain the complete
+# 16-bit throttle / telemetry request / checksum frame, sent MSB first.
+name: dshot
+title: DShot ESC command transmitter
+extends: _templates/pulse_time
+family: pulse_time
+roles: [transmitter]
+speeds: ["150 kbps", "300 kbps", "600 kbps"]
+oracle: "independent Betaflight DShot frame and timing model"
+faults: []
+params:
+  rate: 600
+checks:
+  - {expr: "(rate - 150) * (rate - 300) * (rate - 600) == 0", msg: "DShot rate must be 150, 300 or 600 kbps"}
+lanes:
+  tx:
+    config: {div: "384000 / rate", bcn: 16, msb: 1, manual_rx_commit: 1}
+    pins:
+      DSHOT: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act coder_reset
+          act tmr_restart
+      gap:
+          ldi r0, 2
+          mov pool_in, r0
+          wait pulse_done
+          wait !tx_empty
+          act sh_load_tx, bc_clear
+          clrf bdone
+          act pulse_start
+          wait bdone
+          act pulse_stop
+          clrf pulse_done
+          wait pulse_done
+          jmp gap
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1}
+    # 40 ticks per bit, at 37.5% and 75% high duty. Symbol 2 is idle.
+    seg: ["15 | 256", "25 | 512", 0, 0,
+          "30 | 256", "10 | 512", 0, 0,
+          "80 | 512", 0, 0, 0,
+          0, 0, 0, 0]
+test:
+  drain_cycles: "72 * 60000 / rate"
+  frames:
+    kind: dshot
+    list: [[0, 0], [48, 0], [1046, 1], [2047, 1]]
+  send: {lane: tx, word: "d << 16"}
+  decode: {oracle: factory_dshot, pin: DSHOT}

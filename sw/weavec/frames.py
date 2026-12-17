@@ -693,3 +693,31 @@ def build_sent(spec, params):
 
 
 BUILDERS["sent"] = build_sent
+
+
+def build_rc_ppm(spec, params):
+    channels = []
+    for frame in spec["list"]:
+        if len(frame) != 8 or any(n < 1000 or n > 2000 or n % 10 for n in frame):
+            raise ValueError("CPPM needs eight channel intervals of 1000..2000 us in 10 us steps")
+        channels.extend(frame)
+    return {"tx": channels, "line": channels, "messages": spec["list"], "device": None}
+
+
+BUILDERS["rc_ppm"] = build_rc_ppm
+
+
+def dshot_packet(throttle, telemetry):
+    if not 0 <= throttle <= 2047 or telemetry not in (0, 1):
+        raise ValueError("DShot command needs an 11-bit value and a one-bit telemetry request")
+    payload = throttle * 2 + telemetry
+    check = (payload ^ (payload >> 4) ^ (payload >> 8)) & 15
+    return (payload << 4) | check
+
+
+def build_dshot(spec, params):
+    words = [dshot_packet(throttle, telemetry) for throttle, telemetry in spec["list"]]
+    return {"tx": words, "line": [word >> 4 for word in words], "messages": spec["list"], "device": None}
+
+
+BUILDERS["dshot"] = build_dshot

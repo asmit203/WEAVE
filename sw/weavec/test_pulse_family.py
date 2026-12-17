@@ -51,3 +51,38 @@ def test_sent_appendix_b1(legacy, crc):
     assert decode(crc) == [0x1748748]
     with pytest.raises(AssertionError, match="SENT CRC"):
         decode(crc ^ 1)
+
+
+@pytest.mark.parametrize("rate", [150, 300, 600])
+def test_dshot_duty_and_checksum(rate):
+    period = 60_000 // rate
+    word = frames.dshot_packet(1046, 0)
+    assert word == 0x82C6
+
+    def decode(packet):
+        wire = [0] * period
+        for index in reversed(range(16)):
+            high = round(period * (0.75 if (packet >> index) & 1 else 0.375))
+            wire.extend([1] * high + [0] * (period - high))
+        wire.extend([0] * (2 * period))
+        return bench.factory_dshot_oracle({"DSHOT": wire}, {"rate": rate}, pin="DSHOT")
+
+    assert decode(word) == [0x82C]
+    with pytest.raises(AssertionError, match="checksum mismatch"):
+        decode(word ^ 1)
+
+
+def test_cppm_channel_edges_and_sync():
+    widths = [1000, 2000, 1200, 1800, 1300, 1700, 1500, 1500]
+    frame_period = 22500
+
+    def marker(interval):
+        return [1] * (300 * 60) + [0] * ((interval - 300) * 60)
+
+    wire = [0] * 120
+    for width in [*widths, frame_period - sum(widths), 500]:
+        wire.extend(marker(width))
+    config = {"frame_us": frame_period}
+    assert bench.factory_rc_ppm_oracle({"PPM": wire}, config, pin="PPM") == widths
+    with pytest.raises(AssertionError, match="before a sync interval completed"):
+        bench.factory_rc_ppm_oracle({"PPM": wire[:-500 * 60]}, config, pin="PPM")

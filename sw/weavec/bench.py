@@ -753,3 +753,69 @@ def factory_sent_oracle(cap, params, pin):
 
 ORACLES["factory_sent"] = factory_sent_oracle
 # END factory hooks: sent
+
+
+# BEGIN factory hooks: rc_ppm
+def factory_rc_ppm_oracle(cap, params, pin):
+    """Recover channel intervals and sync from successive marker starts."""
+    starts = []
+    clock = 0
+    for level, duration in pulse_runs(cap[pin]):
+        if level:
+            assert abs(duration - 300 * 60) <= 120, "CPPM marker is outside 300 us ? 2 us"
+            starts.append(clock)
+        clock += duration
+
+    channels = []
+    begin = 0
+    for i, (start, end) in enumerate(zip(starts, starts[1:])):
+        clocks = end - start
+        if clocks > 3500 * 60:
+            assert i - begin == 8, "CPPM sync gap did not follow eight channels"
+            assert abs(end - starts[begin] - params["frame_us"] * 60) <= 1500, "CPPM frame period mismatch"
+            begin = i + 1
+        else:
+            interval = round(clocks / 600) * 10
+            assert 1000 <= interval <= 2000 and abs(clocks - interval * 60) <= 180, "bad CPPM channel interval"
+            channels.append(interval)
+    assert starts and begin == len(starts) - 1, "CPPM capture ended before a sync interval completed"
+    return channels
+
+
+ORACLES["factory_rc_ppm"] = factory_rc_ppm_oracle
+# END factory hooks: rc_ppm
+
+
+# BEGIN factory hooks: dshot
+def factory_dshot_oracle(cap, params, pin):
+    """Decode Betaflight DShot pulse duties and check the four-nibble syndrome."""
+    cell = 60_000 // params["rate"]
+    tolerance = cell * 0.03
+    high = count = value = 0
+    words = []
+    for level, duration in pulse_runs(cap[pin]):
+        if level:
+            high = duration
+        elif high:
+            bit = high > cell * 0.56
+            ideal = cell * (0.75 if bit else 0.375)
+            assert abs(high - ideal) <= tolerance, f"incorrect DShot high width: {high} clocks"
+            count += 1
+            value = (value << 1) | bit
+            if duration >= 2 * cell:
+                assert count == 16, f"DShot gap after {count} bits"
+                checksum = 0
+                for shift in (0, 4, 8, 12):
+                    checksum ^= (value >> shift) & 15
+                assert checksum == 0, f"DShot checksum mismatch in {value:#06x}"
+                words.append(value >> 4)
+                count = value = 0
+            else:
+                assert abs(high + duration - cell) <= tolerance, "incorrect DShot bit period"
+            high = 0
+    assert not high and not count, "incomplete DShot capture"
+    return words
+
+
+ORACLES["factory_dshot"] = factory_dshot_oracle
+# END factory hooks: dshot
