@@ -2605,3 +2605,84 @@ def factory_cec_device(spec, params, data, evaluate):
 
 DEVICES["factory_cec"] = factory_cec_device
 # END factory hooks: cec
+
+
+# BEGIN factory hooks: ps2
+def factory_ps2_oracle(cap, params, clk, dat):
+    """Chapweske, Device-to-Host and Host-to-Device Communication."""
+    clock, data = cap[clk], cap[dat]
+    falling = [i for i in range(1, len(clock)) if clock[i - 1] and not clock[i]]
+    rising = [i for i in range(1, len(clock)) if not clock[i - 1] and clock[i]]
+    assert len(falling) == len(rising) == 23, "PS/2 TX, inhibit, and host command clocks"
+    for i, (fall, rise) in enumerate(zip(falling, rising)):
+        low = rise - fall
+        if i == 11:
+            assert low >= 100 * 6 and not data[rise], "PS/2 request-to-send"
+        else:
+            assert 30 * 6 <= low <= 50 * 6, "PS/2 clock low time"
+        if i not in (10, 11, 22):
+            assert 30 * 6 <= falling[i + 1] - rise <= 50 * 6, "PS/2 clock high time"
+    command = [data[i] for i in rising[12:]]
+    assert command[9] == 1 and sum(command[:9]) % 2 == 1, "PS/2 host stop or odd parity"
+    assert not data[falling[-1]], "PS/2 device ACK"
+    return [lsb_value(command[:8])]
+
+
+ORACLES["factory_ps2"] = factory_ps2_oracle
+
+
+class Ps2Host:
+    def __init__(self, clk, dat, command):
+        self.clk, self.dat, self.command = clk, dat, command
+        self.got, self.frame = [], []
+        parity = 1 ^ (command.bit_count() & 1)
+        self.bits = deque([*((command >> i) & 1 for i in range(8)), parity, 1])
+        self.old_clock = 1
+        self.delay = 0
+        self.host_data = 1
+        self.phase = "receive"
+
+    def initial(self):
+        return {self.clk: 1, self.dat: 1}
+
+    def step(self, out):
+        clock, data = out[self.clk], out[self.dat]
+        falling = self.old_clock and not clock
+        self.old_clock = clock
+        host_clock = 1
+        if self.phase == "receive" and falling:
+            self.frame.append(data)
+            if len(self.frame) == 11:
+                assert self.frame[0] == 0 and self.frame[-1] == 1, "PS/2 device framing"
+                self.got.append(lsb_value(self.frame[1:9]))
+                self.delay = 120 * 6
+                self.phase = "interframe"
+        elif self.phase == "interframe":
+            self.delay -= 1
+            if not self.delay:
+                self.delay = 120 * 6
+                self.phase = "inhibit"
+        elif self.phase == "inhibit":
+            host_clock = 0
+            self.delay -= 1
+            if self.delay <= 10 * 6:
+                self.host_data = 0
+            if not self.delay:
+                self.phase = "send"
+        elif self.phase == "send" and falling:
+            if self.bits:
+                assert data, "PS/2 device drives data during host ownership"
+                self.host_data = self.bits.popleft()
+            else:
+                assert not data, "PS/2 device failed to drive ACK"
+                self.got.append(self.command)
+                self.phase = "idle"
+        return {self.clk: clock & host_clock, self.dat: data & self.host_data}
+
+
+def factory_ps2_device(spec, params, data, evaluate):
+    return Ps2Host(spec["clk"], spec["dat"], spec["command"])
+
+
+DEVICES["factory_ps2"] = factory_ps2_device
+# END factory hooks: ps2
