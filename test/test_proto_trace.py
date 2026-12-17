@@ -5,6 +5,7 @@
 # uio_out and uio_oe every clock (bits that are X/Z in the RTL are skipped).
 # Run: make proto-trace P=spi   (or COCOTB_TEST_MODULES=test_proto_trace PROTO=spi)
 
+import os
 import pathlib
 import sys
 
@@ -45,7 +46,12 @@ async def test_proto_trace(dut):
     cocotb.start_soon(record())
     proto_err = None
     try:
-        await run_proto(dut)
+        if os.environ.get("CAPTURE") == "1":
+            from test_packet_capture import run_packet_capture
+
+            await run_packet_capture(dut, os.environ["PROTO"])
+        else:
+            await run_proto(dut)
     except AssertionError as e:                 # compare anyway: does the model predict the failure?
         proto_err = e
 

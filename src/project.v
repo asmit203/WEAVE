@@ -143,30 +143,40 @@ module tt_um_asmit203_weave (
       .raddr(a[4:0]), .rdata(xrd), .from_kits(to_x), .to_kits(x_ret));
 
   // ------------------------------------------------------------ packet buffer (512x32)
-  // Owner kit's RX words stream in; the host reads by address. Macro inputs are flops.
+  // The selected kit's aligned RX word is sampled with its auto-commit strobe.
+  // Capture wins a port collision; the host's read waits for a free cycle.
   reg  [1:0]  pb_own;
+  reg         pb_capture;
   reg  [8:0]  pb_wp, pb_ra;
   reg         pb_men, pb_wen, pb_ren;
   reg  [8:0]  pb_addr;
   reg  [31:0] pb_din;
   wire [31:0] pb_q;
   reg  [31:0] pb_hold;
-  reg         pb_rd1;
-  wire        pb_rstb = wr && a[15:8] == CF_PAGE_PBUF && a[7:0] == CF_PBUF_R_RD_W;
+  reg         pb_rd1, pb_rpend;
+  wire        pb_wr = wr && a[15:8] == CF_PAGE_PBUF;
+  wire        pb_read = pb_rpend || (pb_wr && a[7:0] == CF_PBUF_R_RD_W);
+  wire        pb_append = pb_capture && kpush[pb_own];
   always @(posedge clk) begin
     if (!r_top) begin
-      pb_own <= 2'd0; pb_wp <= 9'd0; pb_ra <= 9'd0; pb_men <= 1'b0; pb_wen <= 1'b0; pb_ren <= 1'b0;
-      pb_addr <= 9'd0; pb_din <= 32'd0; pb_rd1 <= 1'b0;
+      pb_own <= 2'd0; pb_capture <= 1'b0; pb_wp <= 9'd0; pb_ra <= 9'd0;
+      pb_men <= 1'b0; pb_wen <= 1'b0; pb_ren <= 1'b0; pb_addr <= 9'd0; pb_din <= 32'd0;
+      pb_rd1 <= 1'b0; pb_rpend <= 1'b0;
     end else begin
-      if (wr && a[15:8] == CF_PAGE_PBUF && a[7:0] == CF_PBUF_R_OWNER_W) pb_own <= wd[1:0];
-      if (wr && a[15:8] == CF_PAGE_PBUF && a[7:0] == CF_PBUF_R_RADDR_W) pb_ra[7:0] <= wd;
-      if (wr && a[15:8] == CF_PAGE_PBUF && a[7:0] == CF_PBUF_R_RADDR_W + 1) pb_ra[8] <= wd[0];
-      pb_rd1 <= pb_rstb;
-      if (kpush[pb_own]) begin
+      if (pb_wr && a[7:0] == CF_PBUF_R_OWNER_W) begin
+        pb_own <= wd[CF_PBUF_R_OWNER_KIT_LSB +: 2];
+        pb_capture <= wd[CF_PBUF_R_OWNER_CAPTURE];
+      end
+      if (pb_wr && a[7:0] == CF_PBUF_R_RADDR_W) pb_ra[7:0] <= wd;
+      if (pb_wr && a[7:0] == CF_PBUF_R_RADDR_W + 1) pb_ra[8] <= wd[0];
+      // pb_ren is the registered macro command. Its output updates at this edge.
+      pb_rd1 <= pb_ren;
+      pb_rpend <= pb_append && pb_read;
+      if (pb_append) begin
         pb_men <= 1'b1; pb_wen <= 1'b1; pb_ren <= 1'b0; pb_addr <= pb_wp;
-        pb_din <= kma[pb_own*32 +: 32]; pb_wp <= pb_wp + 9'd1;
+        pb_din <= kmb[pb_own*32 +: 32]; pb_wp <= pb_wp + 9'd1;
       end else begin
-        pb_men <= pb_rstb; pb_wen <= 1'b0; pb_ren <= pb_rstb; pb_addr <= pb_ra;
+        pb_men <= pb_read; pb_wen <= 1'b0; pb_ren <= pb_read; pb_addr <= pb_ra;
       end
     end
     if (pb_rd1) pb_hold <= pb_q;

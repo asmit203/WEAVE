@@ -74,8 +74,8 @@ XPOOL_STATE = {"cfg": "cfg", "rdata": "rdata", "u_t0.acc": "t0.acc", "u_t0.tick"
                "u_bc.count": "bc.count", "u_bc.done": "bc.done", "u_pm.window": "pm.window",
                "u_pm.match": "pm.match"}
 ROUTER_STATE = ("s1", "s2", "s3", "s4", "uo", "uio_out", "uio_oe", "lane_in", "warm")
-TOP_STATE = ("rst_s", "r_top", "gctl", "wsum", "rsel", "pbb", "pb_own", "pb_wp", "pb_ra", "pb_men", "pb_wen",
-             "pb_ren", "pb_addr", "pb_din", "pb_rd1", "pb_hold", "pb_q")
+TOP_STATE = ("rst_s", "r_top", "gctl", "wsum", "rsel", "pbb", "pb_own", "pb_capture", "pb_wp", "pb_ra",
+             "pb_men", "pb_wen", "pb_ren", "pb_addr", "pb_din", "pb_rd1", "pb_rpend", "pb_hold", "pb_q")
 HB_STATE = ("cs_s", "sck_s", "mosi_s", "sck_q", "bitcnt", "rx_sh", "tx_sh", "phase", "cmd", "addr", "rd_buf",
             "rd_wait", "pend_pop", "peek_req", "bus_addr", "bus_wdata", "bus_wr", "bus_rd", "bus_pop")
 
@@ -321,7 +321,7 @@ class Lockstep:
         up = self.dut.user_project
         i = {"rst_n": to_int(self.dut.rst_n.value)[0], "ui_in": to_int(self.dut.ui_in.value)[0],
              "krd": sum(to_int(h.rdata.value)[0] << (8 * k) for k, h in enumerate(self.kh))}
-        for n in ("srd", "prd", "xrd", "kpush", "kma", "kirq", "sirq", "r_uo"):
+        for n in ("srd", "prd", "xrd", "kpush", "kmb", "kirq", "sirq", "r_uo"):
             i[n] = to_int(getattr(up, n).value)[0]
         return i
 
@@ -332,7 +332,8 @@ class Lockstep:
             self.cmp(f"host.{n}", getattr(up.u_host, n), getattr(tm.hb, n))
         for n in TOP_STATE:
             self.cmp(f"top.{n}", getattr(up, n), getattr(tm, n))
-        for n, v in (("pb_write", tm.pb_men and tm.pb_wen), ("pb_read", tm.pb_rd1), ("host_rd", tm.hb.bus_rd)):
+        for n, v in (("pb_write", tm.pb_men and tm.pb_wen), ("pb_read", tm.pb_rd1),
+                     ("pb_collision", tm.pb_rpend), ("host_rd", tm.hb.bus_rd)):
             if v:
                 self.xcov[n] = self.xcov.get(n, 0) + 1
 
@@ -666,7 +667,9 @@ async def xr_traffic(pins, rng, stop):
         elif op == "read":
             await rd1(pins, XPOOL + rng.choice([24, 25, 26, 0]))
         elif op == "pbo":                        # packet buffer owner kit
-            await wr(pins, PBUF + PBR[("owner", "w")][0], rng.randrange(4))
+            bits = C.REG_BITS["pbuf_owner"]
+            value = (rng.randrange(C.KITS) << bits["kit_lsb"]) | (rng.randrange(2) << bits["capture"])
+            await wr(pins, PBUF + PBR[("owner", "w")][0], value)
         elif op == "pbr":                        # read address, strobe, read the word back
             ra = rng.randrange(16)
             await wr(pins, PBUF + PBR[("raddr", "w")][0], [ra & 0xFF, ra >> 8])

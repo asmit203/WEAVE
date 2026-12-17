@@ -60,6 +60,9 @@ def validate(d):
         cfg_bytes = d[b]["bits"] // 8 if b in BLOCKS else 0
         seen = {}
         for r in d[b].get("regs", []):
+            for bn, bi in r.get("bits", {}).items():
+                if not 0 <= bi < 8 * r.get("bytes", 1):
+                    fail(f"{b}.{r['name']}.{bn}: bit {bi} outside the register")
             for k in range(r.get("bytes", 1)):
                 a = r["addr"] + k
                 for dirc in r["dir"]:
@@ -101,7 +104,10 @@ def gen_vh(d):
         L.append("")
     for b in REG_BLOCKS:
         for r in d[b].get("regs", []):
-            L.append(f"localparam CF_{b.upper()}_R_{r['name'].upper()}_{r['dir'].upper()} = {r['addr']};")
+            name = f"CF_{b.upper()}_R_{r['name'].upper()}"
+            L.append(f"localparam {name}_{r['dir'].upper()} = {r['addr']};")
+            for bn, bi in r.get("bits", {}).items():
+                L.append(f"localparam {name}_{bn.upper()} = {bi};")
     for bn, bi in d["global"]["gctl_bits"].items():
         L.append(f"localparam CF_GCTL_{bn.upper()} = {bi};")
     return "\n".join(L) + "\n"
@@ -211,7 +217,9 @@ def gen_py(d):
             L.append(f"        ({r['name']!r}, {r['dir']!r}): ({r['addr']:#04x}, {r.get('bytes', 1)}),")
         L.append("    },")
     L.append("}")
-    L.append(f"REG_BITS = {{'kit_status': {dict(next(r for r in d['kit']['regs'] if r['name'] == 'status')['bits'])!r}}}")
+    reg_bits = {f"{b}_{r['name']}": r["bits"] for b in REG_BLOCKS
+                for r in d[b].get("regs", []) if "bits" in r}
+    L.append(f"REG_BITS = {reg_bits!r}")
     L.append(f"GCTL = {dict(d['global']['gctl_bits'])!r}")
     L.append(f"KIT_CAND = {[c['name'] for c in d['kit']['candidates']]!r}")
     L.append(f"KIT_CAND_RTL = {[c['rtl'] for c in d['kit']['candidates']]!r}")

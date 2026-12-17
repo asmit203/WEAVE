@@ -171,7 +171,7 @@ REGS = {
         ('dq', 'r'): (0x28, 2),
     },
 }
-REG_BITS = {'kit_status': {'sval': 0, 'bdone': 1, 'rxf_full': 2, 'rxf_empty': 3, 'txf_full': 4, 'txf_empty': 5}}
+REG_BITS = {'kit_status': {'sval': 0, 'bdone': 1, 'rxf_full': 2, 'rxf_empty': 3, 'txf_full': 4, 'txf_empty': 5}, 'pbuf_owner': {'kit_lsb': 0, 'capture': 2}}
 GCTL = {'out_en': 0, 'seq_irq': 1, 'kit_irq0': 2, 'kit_irq1': 3, 'kit_irq2': 4, 'kit_irq3': 5}
 KIT_CAND = ['pool_line', 'sout', 'sbit', 'rx_bit', 'sout_b', 'pool_rxv', 'lane_in0', 'lane_in1', 'lane_in2', 'lane_in3', 'tick', 'pool_line_b', 'x4', 'x5', 'x6', 'x7']
 KIT_CAND_RTL = ['p_line', 'sout[0]', 'sbit', 'rxb', 'sout[0]', 'p_rxv', 'lane_in[0]', 'lane_in[1]', 'lane_in[2]', 'lane_in[3]', 'timer_out', 'p_line', 'x_in[4]', 'x_in[5]', 'x_in[6]', 'x_in[7]']

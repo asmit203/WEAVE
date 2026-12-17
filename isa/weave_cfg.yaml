@@ -199,7 +199,7 @@ router:
 # ------------------------------------------------------------------ packet buffer (512 x 32)
 pbuf:
   regs:
-    - {name: owner, addr: 0x00, dir: w, doc: "Kit whose RX words (bdone pushes) are appended"}
+    - {name: owner, addr: 0x00, dir: w, bits: {kit_lsb: 0, capture: 2}, doc: "Owner kit (2 bits) and auto-commit capture enable (1 bit, reset 0)"}
     - {name: raddr, addr: 0x01, dir: w, bytes: 2, doc: "Read word address [7:0], [8]"}
     - {name: rd,    addr: 0x03, dir: w, doc: "Read strobe: latch word raddr"}
     - {name: word,  addr: 0x00, dir: r, bytes: 4, doc: "Latched word, little endian"}
