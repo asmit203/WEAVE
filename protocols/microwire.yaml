@@ -1,0 +1,42 @@
+# 93LC46 / 93LC56 / 93LC66 x8 sequential READ (Microchip DS21712C).
+# 93LC56 carries one extra leading address bit, which is don't-care.
+# Queue a complete left-aligned READ command and 16 zero clocks per request;
+# the low two RX bytes contain the addressed location and its successor.
+name: microwire
+title: Microwire 93LCxx sequential read
+extends: spi
+roles: [controller (x8 sequential READ)]
+speeds: [2 MHz]
+oracle: sigrok microwire
+faults: []
+params:
+  half: 15
+  addr_bits: 7
+  sample_delay: 12
+checks:
+  - {expr: "(addr_bits == 7) | (addr_bits == 9)", msg: "93LCxx x8 address field must be 7 or 9 bits"}
+  - {expr: "(half >= 15) & (half <= 30)", msg: "Microwire half period must be 15..30 clocks"}
+  - {expr: "(mode == 0) & (msb == 1)", msg: "Microwire requires mode 0, MSB first"}
+lanes:
+  data:
+    config: {bcn: "3 + addr_bits + 16"}
+    pins:
+      CS: {dir: out, pin: uio0, from: lane_out0, mode: push_pull_inv}
+      DI: {dir: out, pin: uio1, from: lane_out1}
+      CLK: {dir: out, pin: uio3, from: lane_out3}
+  capture:
+    config: {bcn: "3 + addr_bits + 16", len: "3 + addr_bits + 16"}
+    pins:
+      DO: {dir: in, pin: uio2, to: lane_in2}
+test:
+  observe: [DO]
+  frames: {kind: microwire}
+  send: {lane: data, wait_rx: true, word: "((6 << addr_bits) | d) << (29 - addr_bits)"}
+  device: {model: microwire, cs: CS, clk: CLK, di: DI, dout: DO}
+  receive: {lane: capture, word: "w & 0x1FFFF"}
+  sigrok:
+    - pins: [CS, CLK, DI, DO]
+      stack: "microwire:cs=0:sk=1:si=2:so=3"
+      ann: microwire
+      match: "^(Start bit|[S][IO] bit: [01])$"
+      expect: messages

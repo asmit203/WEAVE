@@ -1,0 +1,142 @@
+# Target address is fixed by the image. Queue reply bytes in the TX FIFO (0xFF
+# when empty). The RX FIFO holds bytes written by an addressed controller.
+# The SCL edge detector starts one sampler tick per rise. The sequencer
+# recognizes SDA changes while SCL is high and owns SDA only during ACK/read.
+name: i2c_target
+title: I2C 7-bit target
+family: open_drain
+roles: [7-bit target]
+speeds: [100 kHz, 400 kHz]
+oracle: sigrok i2c
+faults: []
+params:
+  addr: 0x50
+  half: 75                   # external controller half-period at 60 MHz
+checks:
+  - {expr: "(addr >= 8) & (addr <= 119)", msg: "use an unreserved 7-bit address"}
+  - {expr: "(half >= 75) & (half <= 300)", msg: "controller half period must be 75..300 clocks"}
+# HOST slot 6 aliases thread 0 in the current sequencer redirect test.
+slots: [2, 3, 2, 2, 2, 3, 2, 6]
+lanes:
+  target:
+    thread: 2
+    config: {div: 1024, bcn: 1, msb: 1, rxdir: 1, emode0: 1, manual_rx_commit: 1}
+    misc: [tmr_on, edge_frame, seq_pins]
+    mux: {edge0_in: lane_in0, sampler_in: lane_in1}
+    pins:
+      SCL:    {dir: out, pin: uio2, from: lane_out2, mode: open_drain}
+      SDA:    {dir: out, pin: uio3, from: lane_out3, mode: open_drain}
+      SCL_IN: {dir: in, pin: uio2, to: lane_in0}
+      SDA_IN: {dir: in, pin: uio3, to: lane_in1}
+    program: |2
+      .define SCL 4
+      .define SDA 8
+          setp 12, 12, 12
+      idle:
+          wait pin0
+          jnf pin1, idle                ; arm only from both lines high
+      listen:
+          jnf pin0, idle
+          jf pin1, listen
+          jnf pin0, idle                ; SDA may have changed with falling SCL
+      start:
+          ldi r3, 0                     ; next byte is the address
+          wait !pin0
+      recv:
+          act sh_clear
+          ldi r1, 8
+      bit:
+          wait pin0
+          jf pin1, high_one
+      high_zero:
+          jnf pin0, low
+          jnf pin1, high_zero
+          jf pin0, idle                 ; STOP
+          jmp low
+      high_one:
+          jnf pin0, low
+          jf pin1, high_one
+          jf pin0, start                ; repeated START
+      low:
+          djnz r1, bit
+          mov r2, sh_lo
+          andi r2, 0xFF
+          jnz r3, ack
+          shr r0, r2, 1
+          cmpi r0, addr
+          jnf eq, idle                  ; unmatched address leaves SDA released
+      ack:
+          setp SCL, SCL, 0              ; hold the ninth clock low until ready
+          sig 0
+          jz r3, ack_ready
+          wait !rx_full
+          mov rx_push, r2
+      ack_ready:
+          setp SDA, SDA, 0
+          wait sig1
+          setp SCL, SCL, SCL
+          wait pin0
+          wait !pin0
+          setp SDA, SDA, SDA
+          jnz r3, recv
+          ldi r3, 1
+          andi r2, 1
+          jz r2, recv
+      reply:
+          ldi r0, 0xFF
+          jf tx_empty, reply_bits
+          act sh_load_tx
+          nop                           ; let the kit publish the newly loaded word
+          nop
+          mov r0, sh_lo
+      reply_bits:
+          ldi r1, 8
+          ldi r2, 0x80
+      send_bit:
+          tst r0, r2
+          jf eq, zero
+          setp SDA, SDA, SDA
+          jmp sent
+      zero:
+          setp SDA, SDA, 0
+      sent:
+          wait pin0
+          wait !pin0
+          shl r0, r0, 1
+          djnz r1, send_bit
+          setp SDA, SDA, SDA
+          wait pin0
+          jf pin1, idle                 ; controller NACK ends the read
+          wait !pin0
+          jmp reply
+  hold:
+    thread: 3
+    config: {div: 384 * 256, manual_rx_commit: 1}
+    misc: [tmr_on]
+    program: |2
+          act tmr_stop
+      next:
+          wait sig0
+          clrf tick
+          act tmr_restart
+          wait tick
+          act tmr_stop
+          sig 1
+          jmp next
+test:
+  device:
+    model: i2c_controller
+    scl: SCL
+    sda: SDA
+    half: half
+  frames: {kind: i2c_target, reply: [0xC3, 0x5A]}
+  send: {lane: target, word: d}
+  receive: {lane: target, word: "w & 0xFF", expect_list: [0x12, 0xA5]}
+  decode: {oracle: i2c, scl: SCL, sda: SDA}
+  sigrok:
+    - pins: [SCL, SDA]
+      stack: "i2c:scl=0:sda=1"
+      match: "^(Start repeat|Start|Stop|ACK|NACK|Address (?:read|write): [0-9A-F]{2}|Data (?:read|write): [0-9A-F]{2})$"
+      expect: messages
+  timeout_cycles: "90 * half + 4000"
+  drain_cycles: "62 * half + 2500"

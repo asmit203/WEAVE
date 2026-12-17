@@ -1,0 +1,68 @@
+# Console sends one latch pulse and clocks the active-low report MSB first.
+# Queue a dummy TX word per poll. Drain the corresponding raw 8/16-bit report.
+name: nes_snes
+title: NES / SNES controller port
+extends: spi
+roles: [console (NES and SNES pad polling)]
+speeds: [100 kHz]
+oracle: sigrok nes_gamepad (NES), sigrok spi and pad model (SNES)
+faults: []
+params:
+  half: 300
+  mode: 2
+  bits: 8
+checks:
+  - {expr: "(bits == 8) | (bits == 16)", msg: "NES has 8 bits and SNES has 16"}
+  - {expr: "(half >= 300) & (half <= 600)", msg: "pad clock half period must be 300..600 clocks"}
+  - {expr: "(mode == 2) & (msb == 1)", msg: "pad clock idles high and samples before shifting"}
+lanes:
+  data:
+    pins:
+      CLOCK: {dir: out, pin: uio3, from: lane_out3}
+    program: |2
+      next:
+          wait !tx_empty
+          sig 0
+          wait sig1
+          act tmr_restart
+          wait bdone
+          jmp next
+  capture:
+    pins:
+      DATA: {dir: in, pin: uio2, to: lane_in2}
+  latch:
+    config: {div: 720 * 256, manual_rx_commit: 1}
+    misc: [seq_pins, tmr_on]
+    pins:
+      LATCH: {dir: out, pin: uio0, from: lane_out0}
+    program: |2
+          setp 1, 1, 0
+          act tmr_stop
+      next:
+          wait sig0
+          setp 1, 1, 1
+          clrf tick
+          act tmr_restart
+          wait tick
+          setp 1, 1, 0
+          wait tick
+          act tmr_stop
+          sig 1
+          jmp next
+test:
+  data: ["0x7F if bits == 8 else 0x7FEF", "0xFE if bits == 8 else 0xFE7F", "(1 << bits) - 1"]
+  observe: [DATA]
+  send: {lane: data, word: 0, wait_rx: true}
+  device: {model: nes_gamepad, clock: CLOCK, latch: LATCH, data: DATA}
+  receive: {lane: capture, word: "w & ((1 << bits) - 1)"}
+  sigrok:
+    - pins: [CLOCK, DATA]
+      when: {bits: 8}
+      stack: "spi:clk=0:miso=1:cpol=1:cpha=0,nes_gamepad"
+      ann: nes_gamepad
+      expect: [A, East, No button is pressed]
+    - pins: [CLOCK, DATA]
+      when: {bits: 16}
+      stack: "spi:clk=0:miso=1:cpol=1:cpha=0:wordsize=16"
+      ann: spi=miso-data
+      expect: line

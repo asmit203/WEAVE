@@ -568,6 +568,243 @@ class AsyncTarget:
         self.tx_at = at
 
 
+class I2cController:
+    """External open-drain controller. Honor stretching and sample ACK in bit 9."""
+
+    def __init__(self, scl, sda, half, transfers):
+        self.scl, self.sda, self.half = scl, sda, half
+        self.transfers = transfers
+        self.got = []
+        self.script = None
+        self.remaining = 0
+        self.duration = 0
+        self.clock, self.data, self.sample = 1, 1, None
+        self.bit_count = self.word = self.stretch = 0
+
+    def initial(self):
+        return {self.scl: 1, self.sda: 1}
+
+    def start(self):
+        self.script = iter(self._steps())
+
+    def _bit(self, level, sample=None):
+        low = max(self.half, 82)              # fast-mode tLOW >= 1.3 us
+        yield 0, level, None, low
+        yield 1, level, sample, 2 * self.half - low
+
+    def _steps(self):
+        stopped = True
+        for header, payload, stop in self.transfers:
+            if not stopped:
+                yield 0, 1, None, self.half
+            yield 1, 1, None, self.half
+            yield 1, 0, None, self.half       # START or repeated START
+            for i, byte in enumerate([header] + payload):
+                reading = i and header & 1
+                for shift in range(7, -1, -1):
+                    yield from self._bit(1 if reading else (byte >> shift) & 1, True)
+                ack = int(i == len(payload)) if reading else 1
+                yield from self._bit(ack, True)
+            if stop:
+                yield 0, 0, None, self.half
+                yield 1, 0, None, self.half
+                yield 1, 1, None, self.half   # STOP
+            stopped = stop
+
+    def step(self, out):
+        if self.script is not None and self.remaining == 0:
+            self.clock, self.data, self.sample, self.duration = next(self.script, (1, 1, None, self.half))
+            self.remaining = self.duration
+            self.stretch = 0
+        clk, data = self.clock & out[self.scl], self.data & out[self.sda]
+        if self.remaining and self.clock == clk:
+            self.remaining -= 1
+            if self.remaining == self.duration // 2 and self.sample:
+                self.word = (self.word << 1) | data
+                self.bit_count += 1
+                if self.bit_count == 9:
+                    # Record the bus byte, ACK bit, and whether the target held
+                    # SCL low after the controller released it for this ACK.
+                    self.got.append([self.word >> 1, self.word & 1, bool(self.stretch)])
+                    self.bit_count = self.word = 0
+        elif self.remaining:
+            self.stretch += 1
+            assert self.stretch < 20_000, "I2C target held SCL low past the bench timeout"
+        return {self.scl: clk, self.sda: data}
+
+
+class MicrowireEeprom:
+    """Microchip 93LC46/66 x8 READ, including dummy bit and address rollover."""
+
+    def __init__(self, spec, address_bits, half):
+        self.cs, self.clk, self.di, self.dout = (spec[s] for s in ("cs", "clk", "di", "dout"))
+        self.addr_bits = address_bits
+        self.period = 2 * half
+        self.mask = (1 << address_bits) - 1
+        self.cs_prev = self.clock = self.count = self.command = 0
+        self.cycles = self.last_rise = 0
+        self.drive = 1
+        self.got = []
+
+    def initial(self):
+        return {self.dout: 1}
+
+    def step(self, out):
+        self.cycles += 1
+        cs, clk = out[self.cs], out[self.clk]
+        header = 3 + self.addr_bits
+        if not cs:
+            if self.cs_prev and self.count:
+                assert self.count == header + 16 and not clk, "Microwire CS ended outside a two-byte read"
+            self.count = self.command = 0
+            self.drive = 1
+        elif clk and not self.clock:
+            if self.count:
+                assert self.cycles - self.last_rise == self.period, "Microwire clock period"
+            self.last_rise = self.cycles
+            self.count += 1
+            if self.count <= header:
+                self.command = (self.command << 1) | out[self.di]
+                if self.count == header:
+                    assert self.command >> self.addr_bits == 0b110, "Microwire expected start and READ opcode"
+                    self.got.append(self.command & self.mask)
+                    self.drive = 0           # dummy zero on the final address edge
+            else:
+                offset, bit = divmod(self.count - header - 1, 8)
+                location = (self.got[-1] + offset) & self.mask
+                self.drive = (frames.microwire_memory(location) >> (7 - bit)) & 1
+        self.cs_prev, self.clock = cs, clk
+        return {self.dout: self.drive}
+
+
+class NesGamepad:
+    """NES/SNES pad: parallel latch, then shift on each rising clock edge."""
+
+    def __init__(self, spec, bits, reports):
+        self.clock, self.latch, self.data = (spec[s] for s in ("clock", "latch", "data"))
+        self.bits, self.reports = bits, reports
+        self.prev_clock, self.prev_latch = 1, 0
+        self.shifted = self.latched = self.held = 0
+        self.left = 0
+        self.armed = False
+        self.got = []
+
+    def initial(self):
+        return {self.data: 1}
+
+    def step(self, out):
+        clk, latch = out[self.clock], out[self.latch]
+        if latch:
+            assert clk, "gamepad clock left idle during latch"
+            self.held += 1
+            if not self.prev_latch:
+                self.armed = True
+                assert not self.left, "new latch interrupted a previous gamepad report"
+                assert len(self.got) < len(self.reports), "unexpected gamepad latch"
+                self.latched = self.reports[len(self.got)]
+                self.left, self.shifted = self.bits, 0
+        elif self.prev_latch:
+            assert self.held >= 720, "gamepad latch pulse shorter than 12 us at 60 MHz"
+            self.held = 0
+        elif self.armed and not clk and self.prev_clock:
+            assert self.left, "gamepad clocked outside a poll"
+        elif clk and not self.prev_clock and self.left:
+            self.shifted = (self.shifted << 1) | ((self.latched >> (self.left - 1)) & 1)
+            self.left -= 1
+            if not self.left:
+                self.got.append(self.shifted)
+        self.prev_clock, self.prev_latch = clk, latch
+        return {self.data: (self.latched >> (self.left - 1)) & 1 if self.left else 1}
+
+
+class SgpioBackplane:
+    """SFF-8485 target: falling-edge capture and three bits per drive."""
+
+    def __init__(self, spec, slots, half):
+        self.clk, self.load, self.out, self.inp = (spec[s] for s in ("clock", "load", "output", "input"))
+        self.width = slots * 3
+        self.period = 2 * half
+        self.prev, self.drive = 1, 1
+        self.cycles = self.last_fall = 0
+        self.bits = None
+        self.got = []
+
+    def initial(self):
+        return dict.fromkeys((self.clk, self.load, self.out, self.inp), 1)
+
+    def step(self, out):
+        self.cycles += 1
+        clk, load = out[self.clk], out[self.load]
+        if not self.prev and clk and self.bits is not None:
+            self.drive = int(len(self.bits) % 3 == 1)
+        if self.prev and not clk:
+            if self.bits:
+                assert abs(self.cycles - self.last_fall - self.period) <= 8, "SGPIO clock period"
+            self.last_fall = self.cycles
+            if self.bits is not None:
+                self.bits.append(out[self.out])
+                assert len(self.bits) <= self.width, "SGPIO missing end-of-frame SLoad"
+            if load:
+                if self.bits is not None:
+                    assert len(self.bits) == self.width, "SGPIO marker mid-frame"
+                    self.got.append(sum(bit << i for i, bit in enumerate(reversed(self.bits))))
+                self.bits = []
+        self.prev = clk
+        return {self.clk: clk, self.load: load, self.out: out[self.out], self.inp: self.drive}
+
+
+class PsxDigitalPad:
+    """PSX digital pad poll with an absent pad on the second ATT assertion."""
+
+    def __init__(self, spec, half):
+        self.att, self.cmd, self.clk, self.data, self.ack = (spec[s] for s in ("att", "cmd", "clk", "data", "ack"))
+        self.half = half
+        self.prev_att = self.prev_clk = self.reply_bit = 1
+        self.poll = self.byte = self.bit = self.command = self.cycles = 0
+        self.ack_at = self.fell_at = 0
+        self.last_rise = 0
+        self.started = False
+        self.got = []
+
+    def initial(self):
+        return {self.data: 1, self.ack: 1}
+
+    def step(self, out):
+        att, clk = out[self.att], out[self.clk]
+        self.cycles += 1
+        if att and clk:
+            self.started = True
+        if self.started and not att:
+            if self.prev_att:
+                self.poll += 1
+                self.byte = self.bit = self.command = self.ack_at = 0
+            if not clk and self.prev_clk:
+                self.fell_at = self.cycles
+                if self.poll == 1:
+                    reply = [0xFF, 0x41, 0x5A, 0xFE, 0x7F][self.byte]
+                    self.reply_bit = (reply >> self.bit) & 1
+            elif clk and not self.prev_clk and self.fell_at:
+                self.last_rise = self.cycles
+                assert abs(self.cycles - self.fell_at - self.half) <= 8, "PSX clock low time"
+                assert self.poll == 1 or self.byte == 0, "PSX console continued after a missing ACK"
+                self.command |= out[self.cmd] << self.bit
+                self.bit += 1
+                if self.bit == 8:
+                    self.got.append(self.command)
+                    self.byte += 1
+                    self.bit = self.command = 0
+                    self.ack_at = self.cycles + 300 if self.poll == 1 and self.byte < 5 else 0
+        elif att and not self.prev_att and self.poll:
+            assert not self.bit and self.byte == (5 if self.poll == 1 else 1), "PSX ATT ended mid-poll"
+            if self.poll == 2:
+                assert 5984 <= self.cycles - self.last_rise <= 6096, "PSX missing ACK timeout"
+            self.reply_bit = 1
+            self.ack_at = self.fell_at = 0
+        self.prev_clk, self.prev_att = clk, att
+        ack = int(not (self.ack_at and self.ack_at <= self.cycles < self.ack_at + 150))
+        return {self.data: self.reply_bit, self.ack: ack}
+
+
 def make_device(spec, params, data, evaluate):
     """Device from a protocol's test.device section; evaluate = weavec.evaluate."""
     m = spec["model"]
@@ -591,4 +828,15 @@ def make_device(spec, params, data, evaluate):
     if m == "i2c_target":
         return I2cTarget(spec["scl"], spec["sda"], spec["addr"], spec.get("reply", ()),
                          spec.get("stretch", 0))
+    if m == "i2c_controller":
+        half = evaluate(spec["half"], params, "test.device.half")
+        return I2cController(spec["scl"], spec["sda"], half, frames.i2c_target_transfers(params["addr"]))
+    if m == "microwire":
+        return MicrowireEeprom(spec, params["addr_bits"], params["half"])
+    if m == "nes_gamepad":
+        return NesGamepad(spec, params["bits"], data)
+    if m == "sgpio":
+        return SgpioBackplane(spec, params["slots"], params["half"])
+    if m == "psx":
+        return PsxDigitalPad(spec, params["half"])
     raise AssertionError(f"unknown device model {m}")
