@@ -1404,6 +1404,25 @@ def irig_b(cap, params):
 ORACLES["irig_b"] = irig_b
 
 
+def nec_acquisition(cap, params):
+    """Check the standard NEC leader and the first data mark at 60 MHz."""
+    signal = cap["IR_TX"]
+    marks = ((start, end) for start, end, level in _runs(signal) if level)
+    leader = next(marks, None)
+    assert leader is not None, "NEC: missing leader mark"
+    leader_start, leader_end = leader
+    assert 486000 <= leader_end - leader_start <= 594000, "NEC: invalid leader mark"
+    data_mark = next(marks, None)
+    assert data_mark is not None, "NEC: missing first data mark"
+    mark_start, mark_end = data_mark
+    assert 243000 <= mark_start - leader_end <= 297000, "NEC: invalid leader space"
+    assert 30375 <= mark_end - mark_start <= 37125, "NEC: invalid first data mark"
+    return ["leader", "data mark"]
+
+
+ORACLES["nec_acquisition"] = nec_acquisition
+
+
 def onewire_presence(cap, params):
     """Qualify a DS18B20 standard-speed reset and presence pulse at 60 MHz."""
     signal = cap["DQ"]

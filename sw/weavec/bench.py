@@ -2079,6 +2079,15 @@ ORACLES["factory_ws2812"] = factory_ws2812_oracle
 # END factory hooks: ws2812
 
 
+def nec_acquisition_oracle(cap, params):
+    import spec_oracles
+
+    return spec_oracles.nec_acquisition(cap, params)
+
+
+ORACLES["nec_acquisition"] = nec_acquisition_oracle
+
+
 # BEGIN factory hooks: sent
 def factory_sent_oracle(cap, params, pin):
     """Decode J2716 falling-edge intervals using each frame's calibration."""

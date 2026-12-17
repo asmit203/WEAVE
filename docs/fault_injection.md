@@ -109,6 +109,8 @@ the received payload. The host reads those status words over SPI.
 | `onewire` | `command_drop` | `drop` | Presence completes, the target sees no command, and the controller reads eight `0xFF` bytes. | Sigrok, DS18B20 bench target and WEAVE RX |
 | `ws2812` | `high_pulse_stretch` | `stretch` | The first LED high pulse falls outside both symbol timing windows. | WS2812B pin oracle |
 | `ws2812` | `pixel_drop` | `drop` | The receiver latches no pixel in place of `0x000000`. | WS2812B pin oracle |
+| `nec_ir` | `missing_leader` | `drop` | The receiver cannot acquire the NEC leader. | NEC envelope oracle |
+| `nec_ir` | `split_data_mark` | `glitch` | The first data mark after the leader has an invalid width. | NEC envelope oracle |
 
 `spi_target` has no L4 profiles. In `src/kit.v`, synchronous target mode drives
 MISO from `sbit` and clocks the shifter from external `target_sample`. The pool

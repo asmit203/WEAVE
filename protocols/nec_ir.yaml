@@ -22,9 +22,11 @@ lanes:
       next:
           wait !tx_empty
           act sh_load_tx, bc_clear
+      fault_leader:
           ldi r0, 2
           mov pool_in, r0
           wait pulse_done
+      fault_data_mark:
           clrf bdone
           act pulse_start
           wait bdone
@@ -168,3 +170,24 @@ test:
       ann: ir_nec
       match: "^(Leader code|Repeat code|(?:Address|Command)#?: 0x[0-9A-F]{2})$"
       expect: ["Leader code", "Address: 0x12", "Address#: 0xED", "Command: 0x34", "Command#: 0xCB", "Repeat code"]
+fault_profiles:
+  - name: missing_leader
+    type: drop
+    lane: tx
+    fire_at: fault_leader
+    idle: 0
+    test: &acquisition
+      receive: {expect_list: []}
+      drain_cycles: 26 * unit_clocks
+      decode: {oracle: nec_acquisition, expect_list: [leader, data mark]}
+      sigrok: []
+    expect:
+      decode: {reject: "^NEC: missing leader mark"}
+  - name: split_data_mark
+    type: glitch
+    lane: tx
+    fire_at: fault_data_mark
+    mag: 240
+    test: *acquisition
+    expect:
+      decode: {reject: "^NEC: invalid first data mark"}
