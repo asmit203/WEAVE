@@ -1889,6 +1889,15 @@ def factory_arinc429_oracle(cap, params, hi, lo, check):
 ORACLES["factory_arinc429"] = factory_arinc429_oracle
 
 
+def arinc429_fault_oracle(cap, params, hi, lo, check):
+    from spec_oracles import arinc429
+
+    return arinc429({"HI": cap[hi], "LO": cap[lo]}, params)
+
+
+ORACLES["arinc429_fault"] = arinc429_fault_oracle
+
+
 def run_spec_oracle(test, cap, params, vectors, log=print):
     """Check the same capture and expected vectors with an independent oracle."""
     name = test.get("spec_oracle")

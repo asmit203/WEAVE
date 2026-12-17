@@ -9,13 +9,14 @@ oracle: "spec model (ARINC 429 Part 1, Electrical Characteristics and Word Forma
 faults: [receiver rejects even parity]
 params:
   period: 600
+  tx_phase: 0
 checks:
   - {expr: "(period == 600) | (period == 4800)", msg: "select 100 kbps (600) or 12.5 kbps (4800)"}
 slots: [1, 2, 1, 2, 1, 2, 6, 3]
 lanes:
   tx:
     thread: 1
-    config: {div: period * 128, bcn: 8, len: 32}
+    config: {div: period * 128, phase: tx_phase, bcn: 8, len: 32}
     misc: [tmr_on, seq_pins]
     pins:
       HI: {dir: out, pin: uo0, from: lane_out0}
@@ -33,6 +34,7 @@ lanes:
           mov r1, sh_hi
           li r2, 32
           clrf tick
+      fault_fire:
           act tmr_restart
       bit:
           mov r3, r0
@@ -106,3 +108,27 @@ test:
   decode: {oracle: factory_arinc429, hi: HI, lo: LO, check: arinc429}
   timeout_cycles: 115 * period
   drain_cycles: 5 * period
+fault_profiles:
+  - name: pulse_stretch
+    type: stretch
+    lane: tx
+    manual_shift: true
+    pos: 3
+    mag: 240
+    test: &arinc_fault_fixture
+      spec_oracle: null
+      decode: {oracle: arinc429_fault}
+      receive: null
+      frames: {list: [0x2A5DA0A3]}
+      drain_cycles: 40 * period
+    expect:
+      decode: {reject: "ARINC pulse lasts"}
+  - name: null_kick
+    type: shorten
+    lane: tx
+    manual_shift: true
+    pos: 4
+    params: {tx_phase: 120}
+    test: *arinc_fault_fixture
+    expect:
+      decode: {reject: "ARINC bit cell lasts"}

@@ -94,5 +94,7 @@ the received payload. The host reads those status words over SPI.
 | --- | --- | --- | --- | --- |
 | 10BASE-T | `mac_bit_glitch` | `glitch` | Rejects a Manchester-valid frame after an FCS mismatch | Ethernet pin decoder |
 | 10BASE-T | `manchester_half_stretch` | `stretch` | Rejects a bit cell with no mid-bit transition | Ethernet pin decoder |
+| ARINC 429 | `pulse_stretch` | `stretch` | Rejects an overlong active RZ pulse | Independent ARINC 429 pin decoder |
+| ARINC 429 | `null_kick` | `shorten` | Rejects a bit cell shortened in its NULL half | Independent ARINC 429 pin decoder |
 | S/PDIF | `parity_stretch` | `stretch` | Rejects a subframe with odd parity | S/PDIF pin decoder |
 | S/PDIF | `bmc_glitch` | `glitch` | Rejects a payload bit with a missing BMC boundary | S/PDIF pin decoder |
