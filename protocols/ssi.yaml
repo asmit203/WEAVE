@@ -1,0 +1,53 @@
+# SICK SSI Interface Description (8027422), sections 2.2 and 2.4.
+# A dummy TX word requests one conversion. RX holds the wire coding.
+name: ssi
+title: SSI absolute encoder
+extends: spi
+roles: [controller (binary and Gray position reads)]
+speeds: [500 kHz, 1 MHz]
+oracle: SICK SSI sections 2.2 and 2.4 encoder and pin model
+faults: []
+params: {half: 30, bits: 12, mode: 3, gray: 1, sample_delay: 10}
+checks:
+  - {expr: "(half == 30) | (half == 60)", msg: "SSI half period must be 30 or 60 core clocks"}
+  - {expr: "(bits == 12) | (bits == 13)", msg: "SSI position must have 12 or 13 bits"}
+  - {expr: "(mode == 3) & (msb == 1) & (sample_delay == 10)", msg: "SSI samples after the rising edge of an idle-high clock"}
+  - {expr: "(gray == 0) | (gray == 1)", msg: "encoder position coding must be binary or Gray"}
+slots: [2, 3, 2, 2, 2, 3, 2, 2]
+lanes:
+  data:
+    thread: 2
+    config: {bcn: bits + 1}
+    pins:
+      CLK: {dir: out, pin: uio3, from: lane_out3}
+    program: |2
+      read:
+          wait !tx_empty
+          act tmr_restart
+          wait bdone
+          sig 0
+          wait sig1
+          jmp read
+  capture:
+    thread: 3
+    config: {bcn: bits + 1, len: bits + 1, div: 1800 * 256}
+    misc: [tmr_on]
+    pins:
+      DATA: {dir: in, pin: uio2, to: lane_in2}
+    program: |2
+          act tmr_stop
+      pause:
+          wait sig0
+          clrf tick
+          act tmr_restart
+          wait tick
+          act tmr_stop
+          sig 1
+          jmp pause
+test:
+  data: [0, 1, "1 << (bits - 1)", "0x195A & ((1 << bits) - 1)", "(1 << bits) - 1"]
+  observe: [DATA]
+  send: {lane: data, word: 0, wait_rx: true}
+  receive: {lane: capture, word: "w >> 1", expect: "d ^ (d >> 1) if gray else d"}
+  device: {model: factory_ssi}
+  decode: {oracle: factory_ssi}

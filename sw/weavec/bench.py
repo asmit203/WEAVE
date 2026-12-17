@@ -2198,3 +2198,81 @@ def factory_tenbase_t_oracle(cap, params, **opts):
 
 ORACLES["factory_tenbase_t"] = factory_tenbase_t_oracle
 # END factory hooks: tenbase_t
+
+
+# BEGIN factory hooks: ssi
+class SsiEncoder:
+    """SICK SSI Interface Description, §2.2: latch on fall, shift on rise."""
+
+    def __init__(self, positions, bits, gray):
+        self.positions = iter(positions)
+        self.width = bits
+        self.gray = gray
+        self.clock = 0  # The router is unconfigured until the first idle-high edge.
+        self.data = 1
+        self.pending = []
+        self.last_rise = -1500
+        self.cycle = 0
+        self.got = []
+
+    def initial(self):
+        return {"DATA": 1}
+
+    def step(self, out):
+        self.cycle += 1
+        clock = out["CLK"]
+        if not self.pending and clock and self.cycle - self.last_rise >= 1500:
+            self.data = 1
+        if clock != self.clock:
+            if not clock and not self.pending:
+                assert self.data, "SSI master restarted inside the monoflop interval"
+                position = next(self.positions)
+                code = position ^ (position >> 1) if self.gray else position
+                self.pending = [int(b) for b in f"{code:0{self.width}b}"] + [0]
+                self.got.append(position)
+            elif clock and self.pending:
+                self.data = self.pending.pop(0)
+                self.last_rise = self.cycle
+        self.clock = clock
+        return {"DATA": self.data}
+
+
+def factory_ssi_device(spec, params, data, evaluate):
+    return SsiEncoder(data, params["bits"], params["gray"])
+
+
+DEVICES["factory_ssi"] = factory_ssi_device
+
+
+def factory_ssi_oracle(cap, params, **opts):
+    """SICK 8027422 §§2.2, 2.4 and Beckhoff EL5001 monoflop behavior."""
+    clock, data = cap["CLK"], cap["DATA"]
+    half, width = params["half"], params["bits"]
+    edges = [i for i in range(1, len(clock)) if clock[i] != clock[i - 1]]
+    # Ignore the router's initial assertion of the parked-high output.
+    if edges and clock[edges[0]]:
+        edges = edges[1:]
+    count = 2 * (width + 1)
+    assert len(edges) % count == 0, "incomplete SSI clock burst"
+    positions = []
+    last = None
+    for start in range(0, len(edges), count):
+        burst = edges[start:start + count]
+        assert all(b - a == half for a, b in zip(burst, burst[1:])), "SSI clock period"
+        if last is not None:
+            assert burst[0] - last > 1500, "SSI pause must exceed 25 us"
+        assert data[burst[0] - 1], "SSI encoder not ready at latch"
+        position = bit = 0
+        for rise in burst[1:-1:2]:
+            wire = data[rise + half // 2]
+            bit = bit ^ wire if params["gray"] else wire
+            position = (position << 1) | bit
+        last = burst[-1]
+        assert not any(data[last + 3:last + 1500]), "SSI monoflop must hold DATA low"
+        assert any(data[last + 1500:last + 1504]), "SSI monoflop did not reset"
+        positions.append(position)
+    return positions
+
+
+ORACLES["factory_ssi"] = factory_ssi_oracle
+# END factory hooks: ssi

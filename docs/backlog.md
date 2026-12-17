@@ -432,3 +432,11 @@ wire values, peer transactions and host RX values for profiles that receive.
   The USB and Ethernet programs park spare slots on a halted, unbound thread.
 - All three design-set rows still need L3. The reference models were written
   from the cited specifications in the implementation session.
+
+### B-next: factory batch 2 limits
+
+- **SSI.** The controller enforces a 30 µs clock pause for an encoder with a
+  25 µs monoflop. The RX FIFO exposes the wire code for host conversion.
+  Vendor-specific diagnostic fields, deliberate repeated reads before timeout
+  and the RS-422 fixture remain open.
+  [SICK SSI interface description, §§2.2 and 2.4](https://cdn.sick.com/media/docs/9/79/079/technical_information_ssi_interface_description_en_im0100079.pdf#page=5)
