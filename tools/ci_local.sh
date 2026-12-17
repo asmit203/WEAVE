@@ -20,6 +20,7 @@ set -uo pipefail
 MODE=full; SRC=tree
 while [ $# -gt 0 ]; do case "$1" in
   --fast) MODE=fast; shift ;; --no-harden) MODE=noharden; shift ;; --committed) SRC=head; shift ;;
+  --signoff) MODE=signoff; shift ;;   # harden + metrics + submission + precheck + GL test.py only
   *) break ;; esac; done
 PROJ=${1:-asmit/m3}
 DESIGNS_HOST=${DESIGNS_HOST:-D:/silicon/design/eda/designs}
@@ -61,7 +62,7 @@ fi
 echo "== ci_local $MODE: $REV ($SRC) -> $PROJ (lockstep seed $SEED)"
 
 # ---------------------------------------------------------------- test.yaml
-if [ "$MODE" != noharden ]; then
+if [ "$MODE" != noharden ] && [ "$MODE" != signoff ]; then
   step "ISA tables"     isa.log      c "cd $P && python3 tools/gen_isa.py --check"
   step "Config tables"  cfgmap.log   c "cd $P && python3 tools/gen_cfg.py --check"
   step "unit (sw/)"     unit.log     c "cd $P && python3 -m pytest -q sw"
@@ -84,7 +85,7 @@ fi
 [ "$MODE" = fast ] && { echo "== $([ $FAIL = 0 ] && echo ALL PASS || echo FAILED)"; exit $FAIL; }
 
 # ---------------------------------------------------------------- gds.yaml: gds
-if [ "$MODE" = full ]; then
+if [ "$MODE" = full ] || [ "$MODE" = signoff ]; then
   step "harden"         harden.log   bash "$REPO/tools/harden_local.sh" "$PROJ"
 fi
 metrics() {
@@ -121,6 +122,7 @@ step "precheck"         precheck.log c "
 # ---------------------------------------------------------------- gds.yaml: gl_test
 step "gate-level test"  gl.log       c "cd $P/test && cp ../tt_submission/*.v gate_level_netlist.v && make clean >/dev/null && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make && python3 -m cocotb_tools.check_results results.xml"
 # Not in gds.yaml: every protocol on the same netlist (~4-5 min for uart / spi / i2c)
+if [ "$MODE" != signoff ]; then   # signoff: protocol suites run per design-set row elsewhere
 step "gate-level protocols" gl_proto.log c "cd $P/test && for p in ../protocols/*.yaml; do q=\$(basename \$p .yaml); \
   GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make -B COCOTB_TEST_MODULES=test_proto COCOTB_RESULTS_FILE=results_gl_\$q.xml PROTO=\$q \
   && python3 -m cocotb_tools.check_results results_gl_\$q.xml || exit 1; done"
@@ -128,6 +130,7 @@ step "gate-level protocols" gl_proto.log c "cd $P/test && for p in ../protocols/
 step "gate-level SPI modes" gl_spi.log c "cd $P/test && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make spi-check"
 step "gate-level UART" gl_uart.log c "cd $P/test && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make uart-check"
 step "gate-level SPI family" gl_spi_family.log c "cd $P/test && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make spi-family-check"
+fi
 
 echo "== metrics:"; sed 's/^/   /' "$LOG/metrics.log"
 echo "== $([ $FAIL = 0 ] && echo 'ALL PASS: ready for a milestone push (git tag milestone-<name> && git push --tags)' || echo FAILED)"
