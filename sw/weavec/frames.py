@@ -1137,3 +1137,23 @@ def build_irig_b(spec, params):
 
 
 BUILDERS["irig_b"] = build_irig_b
+
+
+def build_wiegand(spec, params):
+    """Expand a facility code and card number into a parity-framed pulse stream."""
+    payload_width = params["bits"] - 2
+    half = payload_width // 2
+    tx = []
+    for facility, card in spec["list"]:
+        if not (0 <= facility < 1 << (payload_width - 16) and 0 <= card < 65536):
+            raise ValueError("Wiegand facility or card number out of range")
+        payload = (facility << 16) | card
+        even = (payload >> half).bit_count() % 2
+        odd = 1 - (payload & ((1 << half) - 1)).bit_count() % 2
+        tx.append(even)
+        tx.extend((payload >> i) & 1 for i in range(payload_width - 1, -1, -1))
+        tx.extend((odd, 2))
+    return {"tx": tx, "line": [], "messages": spec["list"], "device": None}
+
+
+BUILDERS["wiegand"] = build_wiegand

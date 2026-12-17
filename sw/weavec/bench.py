@@ -2068,3 +2068,56 @@ def factory_morse_oracle(cap, params, pin):
 
 ORACLES["factory_morse"] = factory_morse_oracle
 # END factory hooks: morse
+
+
+# BEGIN factory hooks: wiegand
+def factory_wiegand_oracle(cap, params, check):
+    """H10301/H10306: leading even and trailing odd parity."""
+    clocks_us = params["core_mhz"]
+    # Each decoded level is idle (3), D0 low (2), or D1 low (1).
+    runs = list(pulse_runs([d0 | (d1 << 1) for d0, d1 in zip(cap["D0"], cap["D1"])]))
+    assert runs and runs[0][0] == runs[-1][0] == 3, "Wiegand idle must release both wires"
+    packets, packet = [], []
+    for i in range(1, len(runs), 2):
+        active, width = runs[i]
+        assert active in (1, 2), "both Wiegand wires pulled low"
+        assert abs(width - 5 * params["low_ticks"] * clocks_us) <= 7 * clocks_us, "Wiegand pulse width"
+        packet.append("1" if active == 1 else "0")
+        gap = runs[i + 1][1]
+        if gap >= 24000 * clocks_us:
+            packets.append("".join(packet))
+            packet.clear()
+        else:
+            assert abs(gap + width - 350 * clocks_us) <= 20 * clocks_us, "Wiegand bit interval"
+    assert not packet, "Wiegand frame gap missing"
+    fields = []
+    for packet in packets:
+        assert len(packet) == params["bits"], "Wiegand frame width"
+        half = len(packet) // 2
+        assert packet[:half].count("1") % 2 == 0, "Wiegand leading parity"
+        assert packet[half:].count("1") % 2 == 1, "Wiegand trailing parity"
+        fields.append([int(packet[1:-17], 2), int(packet[-17:-1], 2)])
+    return fields
+
+
+ORACLES["factory_wiegand"] = factory_wiegand_oracle
+
+
+class WiegandPullups:
+    def __init__(self, pins):
+        self.pins = pins
+        self.got = []
+
+    def initial(self):
+        return dict.fromkeys(self.pins, 1)
+
+    def step(self, out):
+        return {pin: out[pin] for pin in self.pins}
+
+
+def factory_wiegand_pullups(spec, params, data, evaluate):
+    return WiegandPullups(spec["pins"])
+
+
+DEVICES["factory_wiegand_pullups"] = factory_wiegand_pullups
+# END factory hooks: wiegand
