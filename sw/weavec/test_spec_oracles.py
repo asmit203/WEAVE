@@ -240,3 +240,18 @@ def test_ssi_figure_2_position_transfer():
     assert ssi({"CLK": clk, "DATA": data}, params) == [5]
     with pytest.raises(AssertionError, match="timeout inside"):
         ssi({"CLK": clk, "DATA": data}, {**params, "bits": 5})
+
+
+def test_xy2_100_standard_frame_page_2():
+    from spec_oracles import xy2_100
+
+    # Header 001 contributes one bit to the parity. X has two more ones.
+    x = [int(bit) for bit in "00110000000000000011"]
+    y = [int(bit) for bit in "00100000000000000001"]
+    cap = {"CLK": [1, 0] * 20, "SYNC": [1] * 38 + [0, 0],
+           "X": [bit for bit in x for _ in range(2)],
+           "Y": [bit for bit in y for _ in range(2)]}
+    assert xy2_100(cap, {}) == [[0x8001, 0]]
+    cap["Y"][-1] = 0
+    with pytest.raises(AssertionError, match="parity"):
+        xy2_100(cap, {})

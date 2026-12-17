@@ -576,3 +576,33 @@ def ssi(cap, params):
 
 
 ORACLES["ssi"] = ssi
+
+
+def xy2_100(cap, params):
+    """XY2-100 protocol description p. 2, standard 16-bit mode."""
+    clock, sync = cap["CLK"], cap["SYNC"]
+    words = [[], []]
+    result = []
+    for start, _, level in _runs(clock):
+        if not start or level:
+            continue
+        if not sync[start] and not words[0]:
+            continue
+        for word, pin in zip(words, ("X", "Y")):
+            word.append(cap[pin][start])
+        if sync[start]:
+            assert len(words[0]) < 20, "XY2-100 SYNC held through parity"
+            continue
+        pair = []
+        for word in words:
+            assert len(word) == 20, "XY2-100 SYNC fell before parity"
+            assert word[:3] == [0, 0, 1], "XY2-100 16-bit header is not 001"
+            assert sum(word) % 2 == 0, "XY2-100 even parity failure"
+            pair.append(sum(bit << i for i, bit in enumerate(reversed(word[3:-1]))))
+            word.clear()
+        result.append(pair)
+    assert not words[0], "incomplete XY2-100 frame"
+    return result
+
+
+ORACLES["xy2_100"] = xy2_100
