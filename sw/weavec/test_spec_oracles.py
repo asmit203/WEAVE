@@ -497,3 +497,25 @@ def test_commodore_iec_byte_and_setup():
     cap["DATA"][(50 + 40 + 30) * 60 - 1] ^= 1
     with pytest.raises(AssertionError, match="DATA setup"):
         commodore_iec(cap, {})
+
+
+def test_hdq_bq27000_read_write_and_timeout():
+    from spec_oracles import hdq
+
+    def octet(value, one, zero):
+        signal = []
+        for bit in range(8):
+            low = one if value >> bit & 1 else zero
+            signal.extend([0] * low + [1] * (200 - low))
+        return signal
+
+    def capture(delay):
+        reset = [0] * 200 + [1] * 40
+        return {"HDQ": ([1] * 10 + reset + octet(0xA1, 40, 120)
+                        + octet(0xA5, 40, 120) + reset + octet(0x21, 40, 120)
+                        + [1] * delay + octet(0xA5, 32, 80)
+                        + reset + octet(0x7F, 40, 120) + [1] * 500)}
+
+    assert hdq(capture(120), {"core_mhz": 1}) == [[0xA1, 0xA5], [0x21, 0xA5], [0x7F]]
+    with pytest.raises(AssertionError, match="HDQ read response after 321"):
+        hdq(capture(121), {"core_mhz": 1})
