@@ -1,0 +1,171 @@
+# SMBus 3.3.1 sections 4.3.3, 6.4, 6.5.4 and Appendix A.2.
+# Inherits I2C command words and per-byte results; RX bit 9 indicates timeout.
+# Host appends PEC to Write Byte and polls the ARA through Receive Byte.
+name: smbus
+title: SMBus
+extends: i2c
+family: open_drain
+roles: [controller]
+speeds: [nominal 47 and 94 kHz]
+oracle: sigrok i2c and SMBus 3.3.1 PEC and timeout model
+faults: [clock-low timeout]
+params:
+  core_mhz: 6
+  half: 19
+  timeout_ticks: 9000
+checks:
+  - {expr: "(core_mhz - 6) * (core_mhz - 12) * (core_mhz - 60) == 0", msg: "core presets are 6, 12 and 60 MHz"}
+  - {expr: "half == (260 if core_mhz == 60 else 19)", msg: "use half=19 at 6/12 MHz or half=260 at 60 MHz"}
+  - {expr: "half * timeout_ticks >= 25000 * core_mhz", msg: "timeout must be at least 25 ms"}
+  - {expr: "half * timeout_ticks <= 32000 * core_mhz", msg: "timeout must leave margin before 35 ms"}
+slots: [2, 3, 3, 3, 2, 3, 6, 3]
+lanes:
+  ctl:
+    thread: 2
+    config: {manual_rx_commit: 1}
+    program: |2
+      .define SCL 4                     ; SETP bit of lane_out2
+      .define SDA 8                     ; SETP bit of lane_out3
+          setp 12, 12, 12               ; release SCL and SDA
+          act tmr_stop, rx_flush
+      next:
+          act tmr_stop                  ; no ticks while idle
+          wait !tx_empty
+          act sh_load_tx                ; command word -> shift register (read with sh_lo)
+          mov r0, sh_lo
+          li r3, 0x100
+          tst r0, r3
+          jf eq, data                   ; no START
+          ; START / repeated START: SDA high, SCL high, SDA low (SCL high), SCL low
+          setp SDA, SDA, SDA
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SCL, SCL, SCL
+          clrf tick
+          act tmr_restart
+          li r3, timeout_ticks
+      stretch_start:
+          wait pin2 | tick
+          jf pin2, raised_start
+          djnz r3, stretch_start
+          jmp timeout
+      raised_start:
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SDA, SDA, 0              ; START
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SCL, SCL, 0
+      data:
+          ; r0 = {byte, ack bit, 7'b0}: writes release SDA in the ACK slot, reads
+          ; send 0xFF and drive ACK (0) or NACK (1) from command bit 11
+          mov r0, sh_lo
+          li r3, 0x400
+          tst r0, r3
+          jf eq, write                  ; eq: not a read
+          ldi r0, 0xFF
+          shl r0, r0, 8
+          mov r2, sh_lo
+          li r3, 0x800
+          tst r2, r3
+          jf eq, go                     ; eq: ACK
+          ori r0, 0x80                  ; NACK
+          jmp go
+      write:
+          shl r0, r0, 8                 ; byte -> [15:8], flags shifted out
+          ori r0, 0x80                  ; release SDA for the target's ACK
+      go:
+          ldi r2, 0
+          ldi r1, 9                     ; 8 data bits + ACK
+      bit:
+          li r3, 0x8000
+          tst r0, r3
+          jf eq, b0
+          setp SDA, SDA, SDA            ; 1: release
+          jmp b1
+      b0: setp SDA, SDA, 0              ; 0: pull low
+      b1: act tmr_restart
+          clrf tick
+          wait tick                     ; SCL low half (data setup)
+          setp SCL, SCL, SCL
+          clrf tick
+          act tmr_restart
+          li r3, timeout_ticks
+      stretch_data:
+          wait pin2 | tick
+          jf pin2, raised_data
+          djnz r3, stretch_data
+          jmp timeout
+      raised_data:
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick                     ; SCL high half
+          shl r2, r2, 1
+          jnf pin3, s0
+          ori r2, 1                     ; sample SDA
+      s0: setp SCL, SCL, 0
+          shl r0, r0, 1
+          djnz r1, bit
+          mov rx_push, r2               ; {byte, ack} (+ r3 in the top half)
+          mov r0, sh_lo
+          li r3, 0x200
+          tst r0, r3
+          jnf eq, stop
+          jmp next                      ; no STOP: hold SCL low until the next byte
+      stop:                             ; STOP: SDA low, SCL high, SDA high (SCL high)
+          setp SDA, SDA, 0
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SCL, SCL, SCL
+          clrf tick
+          act tmr_restart
+          li r3, timeout_ticks
+      stretch_stop:
+          wait pin2 | tick
+          jf pin2, raised_stop
+          djnz r3, stretch_stop
+          jmp timeout
+      raised_stop:
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          setp SDA, SDA, SDA            ; STOP
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick                     ; bus free time
+          jmp next
+      timeout:
+          setp 12, 12, 12              ; relinquish the bus
+          li r2, 0x200
+          wait !rx_full
+          mov rx_push, r2
+          wait pin2
+          wait pin3
+          jmp next
+
+test:
+  timeout_cycles: "35000 * core_mhz"
+  drain_cycles: "8500 * core_mhz"
+  data: [0x1A0, 0x12, 0x34, 0x2B9, 0x119, 0xE00, 0x31A]
+  send: {lane: ctl, word: d}
+  receive:
+    lane: ctl
+    word: "w & 0x3FF"
+    expect_list: [0x140, 0x024, 0x068, 0x172, 0x032, 0x141, 0x200]
+  device: {model: factory_smbus, scl: SCL, sda: SDA}
+  device_expect: [[0x50, 0, [0x12, 0x34, 0xB9]], [0x0C, 1, [0xA0]], [0x200]]
+  decode:
+    oracle: factory_smbus
+    scl: SCL
+    sda: SDA
+    expect_list: [[0x50, 0, [0x12, 0x34, 0xB9]], [0x0C, 1, [0xA0]]]
+  sigrok:
+    - pins: [SCL, SDA]
+      stack: "i2c:scl=0:sda=1"
+      match: "^(Start|Stop|ACK|NACK|Address (?:read|write): [0-9A-F]{2}|Data (?:read|write): [0-9A-F]{2})$"
+      expect: [Start, "Address write: 50", ACK, "Data write: 12", ACK, "Data write: 34", ACK,
+               "Data write: B9", ACK, Stop, Start, "Address read: 0C", ACK, "Data read: A0", NACK, Stop, Start]

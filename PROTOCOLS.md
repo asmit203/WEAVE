@@ -156,6 +156,7 @@ Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is track
 | 41 | `swim`, low-speed debug host | Pass | Pass | Pass | 15 and 16 core clocks per modeled SWIM clock. The pin model checks entry cadence at both settings. Sigrok `swim` checks synchronization, ROTF, address and reply at both, and entry detection at the default. |
 | 38 | `cec`, polling initiator | Pass | Pass | Pass | 2.3, 2.4 and 2.5 ms nominal data bits on the 600 kHz core preset. After an initially stuck bus clears, two contenders start together, the losing initiator retries, and sigrok `cec` checks the winning frame and both directed polls. |
 | 35 | `ps2`, device TX and host-command RX | Pass | Pass | Pass | 32 and 40 us nominal clock halves on the 6 MHz core preset. Sigrok `ps2` checks the device byte and its odd parity. The fixture checks a 120 us inhibit, a host command on rising edges and the device's ACK. |
+| 34 | `smbus`, controller | Pass | Pass | Pass | 47 and 94 kHz modal SCL rates on 6 and 12 MHz cores, respectively. Sigrok `i2c` checks Write Byte with PEC and a polled Alert Response. The fixture holds SCL low and checks release within 25–35 ms. |
 
 ## 4. Pulse-time coded (pulse codec block)
 

@@ -418,3 +418,5 @@ wire values, peer transactions and host RX values for profiles that receive.
 - **HDMI-CEC.** The bench covers a stuck bus at startup, one competing initiator and directed header-only polls with ACK. Multi-block messages, follower mode, NACK retry and stuck-low detection during a frame remain open. [HDMI 1.3, CEC arbitration](https://fpga.mit.edu/6205/_static/F24/default_files/CEC_HDMI_Specification.pdf#page=189)
 
 - **PS/2.** The device clocks an outbound byte and then accepts a host command after request-to-send. Host-mode emulation, in-flight inhibit/retransmit and command semantics remain open. [PS/2 device and host communications](https://www-ug.eecg.toronto.edu/msl/nios_devices/datasheets/PS2%20Protocol.htm)
+
+- **SMBus.** The host supplies PEC, checks returned data in software and polls one ARA responder. The 60 MHz configuration compiles. PEC NACK handling, SMBALERT# monitoring, competing responders and recovery with subsequent transactions remain open. [SMBus 3.3.1, sections 4.3, 6.4 and Appendix A.2](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf)

@@ -2686,3 +2686,58 @@ def factory_ps2_device(spec, params, data, evaluate):
 
 DEVICES["factory_ps2"] = factory_ps2_device
 # END factory hooks: ps2
+
+
+# BEGIN factory hooks: smbus
+def factory_smbus_oracle(cap, params, **opts):
+    """SMBus 3.3.1 section 6.4.1.3 and Appendix A.2."""
+    messages = i2c_oracle(cap, params, **opts)
+    assert len(messages) == 2, "SMBus Write Byte and ARA expected"
+    addr, read, octets = messages[0]
+    assert not read and len(octets) == 3, "SMBus Write Byte with PEC"
+    # The transmitted message including its PEC has a zero polynomial residue.
+    remainder = int.from_bytes(bytes([addr << 1, *octets]), "big")
+    while remainder.bit_length() > 8:
+        remainder ^= 0x107 << (remainder.bit_length() - 9)
+    assert remainder == 0, "SMBus incorrect PEC"
+    ara, read, data = messages[1]
+    assert (ara, read) == (0x0C, 1) and len(data) == 1 and data[0] >> 1 == addr, "SMBus ARA response"
+    return messages
+
+
+ORACLES["factory_smbus"] = factory_smbus_oracle
+
+
+class SmbusTarget(I2cTarget):
+    def __init__(self, scl, sda, clocks_us):
+        super().__init__(scl, sda, 0x50, [0xA0])
+        self.clocks_us = clocks_us
+        self.starts = 0
+        self.hold_from = None
+        self.released = False
+
+    def step(self, out):
+        scl, sda = out[self.scl], out[self.sda]
+        b_sda = sda & self.t_sda
+        if self.p_scl and self.p_sda and scl and not b_sda:
+            self.starts += 1
+        if self.starts == 3 and self.hold_from is None and self.p_scl and not scl:
+            self.hold_from = self.cyc
+            self.t_scl_until = self.cyc + 34000 * self.clocks_us
+        if self.hold_from is not None and not self.released and scl and sda:
+            elapsed = self.cyc - self.hold_from
+            assert 25000 * self.clocks_us <= elapsed <= 35000 * self.clocks_us, "SMBus release outside tTIMEOUT"
+            self.got.append([0x200])
+            self.released = True
+        # A target asserting SMBALERT also responds to read address 0x0C.
+        if self.mode == "addr" and self.idx == 8 and self.p_scl and not scl:
+            self.addr = 0x0C if self.byte == 0x19 else 0x50
+        return super().step(out)
+
+
+def factory_smbus_device(spec, params, data, evaluate):
+    return SmbusTarget(spec["scl"], spec["sda"], params["core_mhz"])
+
+
+DEVICES["factory_smbus"] = factory_smbus_device
+# END factory hooks: smbus
