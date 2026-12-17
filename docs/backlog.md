@@ -402,3 +402,5 @@ wire values, peer transactions and host RX values for profiles that receive.
 ### B-next: factory batch 1 limits
 
 - **IRIG-B.** Keep the FIFO supplied for continuous second boundaries. Straight binary seconds, control functions, modulation and receive remain open. The 60 MHz configuration compiles, and the pin proofs use 600 kHz and 1 MHz cores. [RCC 200-16, section 5.3](https://www.irig106.org/docs/rcc/200-16_IRIG_Serial_Time_Code_Formats.pdf#page=35)
+
+- **Morse.** The host supplies mark and space lengths to the keyer. Adaptive receive speed, symbol decoding on chip and a keyed RF output remain open. The 60 MHz configuration compiles. [ITU-R M.1677-1, Annex 1](https://www.itu.int/rec/R-REC-M.1677-1-200910-I)

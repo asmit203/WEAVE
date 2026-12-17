@@ -2032,3 +2032,39 @@ def factory_irig_b_oracle(cap, params, pin, check):
 
 ORACLES["factory_irig_b"] = factory_irig_b_oracle
 # END factory hooks: irig_b
+
+
+# BEGIN factory hooks: morse
+def factory_morse_oracle(cap, params, pin):
+    """ITU-R M.1677-1 Annex 1 section 2, mark and gap durations."""
+    import sigrok
+
+    dit = params["core_khz"] * 1200 / params["wpm"]
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == runs[-1][0] == 0, "Morse line must idle low"
+    result = []
+    for i in range(1, len(runs), 2):
+        mark, gap = runs[i][1], runs[i + 1][1]
+        mark_units = round(mark / dit)
+        gap_units = round(gap / dit)
+        assert mark_units in (1, 3) and abs(mark - mark_units * dit) <= dit / 20, "Morse mark"
+        if i + 2 == len(runs):
+            assert gap >= 7 * dit, "Morse trailing word space"
+            gap_units = 7
+        else:
+            assert gap_units in (1, 3, 7) and abs(gap - gap_units * dit) <= dit / 20, "Morse gap"
+        result.append([mark_units, gap_units])
+    # The capture helper always labels samples as 60 MHz. The decoder's
+    # initial unit estimate must use that samplerate, even in a slow core run.
+    if params["core_khz"] != 60 or params["wpm"] not in (5, 40):
+        print(sigrok.check({
+            "pins": [pin],
+            "stack": f"morse:data=0:timeunit={dit / sigrok.CLK_HZ:.9f}",
+            "ann": "morse=letter",
+            "expect": ["e", "t", "a"],
+        }, cap, params))
+    return result
+
+
+ORACLES["factory_morse"] = factory_morse_oracle
+# END factory hooks: morse
