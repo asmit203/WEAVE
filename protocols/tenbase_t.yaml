@@ -32,6 +32,7 @@ lanes:
           li r0, 0xAAAA
           li r1, 0xAAAA
           mov sh_load, r0
+      fault_fire:
           act tmr_restart, bc_clear
           clrf bdone
           ; BDone fires on bit 31. Clear after bit 32 has launched and load
@@ -139,3 +140,22 @@ test:
     expect_list:
       - "02000000000102000000000288b5000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d"
   drain_cycles: 1300 * half
+fault_profiles:
+  - name: mac_bit_glitch
+    type: glitch
+    lane: tx
+    pos: 156
+    mag: 2 * half
+    test: &ethernet_fault_fixture
+      spec_oracle: null
+      decode: {oracle: tenbase_t_fault}
+    expect:
+      decode: {reject: "Ethernet FCS mismatch"}
+  - name: manchester_half_stretch
+    type: stretch
+    lane: tx
+    pos: 157
+    mag: half
+    test: *ethernet_fault_fixture
+    expect:
+      decode: {reject: "Ethernet missing mid-bit transition"}

@@ -35,6 +35,7 @@ lanes:
           shr r0, r0, 12
           mov pool_in, r2
           clrf bdone
+      fault_fire:
           act tmr_restart
       load_next_pattern:
           mov r1, bcnt
@@ -74,3 +75,24 @@ test:
 
       match: "^Audio (0x1297a|0x6c5b53|0xddf206|0x4923df|0xdf1b80|0x4a4d59)$"
       expect: ["0x1297a", "0x6c5b53", "0xddf206", "0x4923df", "0xdf1b80", "0x4a4d59"]
+fault_profiles:
+  - name: parity_stretch
+    type: stretch
+    lane: tx
+    # Two groups of 28 pool strobes, excluding the preambles. The second
+    # subframe has parity one, so delaying its midbit edge makes it zero.
+    pos: 56
+    mag: (div + 255) // 256
+    test: &spdif_fault_fixture
+      frames: {kind: spdif_burst}
+      sigrok: []
+    expect:
+      decode: {reject: "S/PDIF subframe parity"}
+  - name: bmc_glitch
+    type: glitch
+    lane: tx
+    pos: 11
+    mag: 12
+    test: *spdif_fault_fixture
+    expect:
+      decode: {reject: "broken S/PDIF BMC"}

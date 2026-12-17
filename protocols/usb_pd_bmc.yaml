@@ -78,6 +78,7 @@ lanes:
           li r1, 0xAAAA
           mov sh_load, r0
           clrf bdone
+      fault_fire:
           act tmr_restart, bc_clear
       preamble:
           mov r3, bcnt
@@ -216,3 +217,26 @@ test:
       forbid: "(?i)bad crc|no eop|truncated|no start"
       expect: ["SOP", "H:308f", "[0]12345678", "[1]90abcdef", "[2]fedcba09",
                "CRC:c5e809db", "EOP", "SOP", "H:0281", "CRC:8d4fdad9", "EOP"]
+fault_profiles:
+  - name: symbol_boundary_flip
+    type: flip
+    lane: tx
+    pos: 85
+    mag: 1
+    test: &pd_fault_fixture
+      frames: {list: [[0x0286]]}
+      receive: null
+      sigrok: []
+      drain_cycles: 300 * half
+    expect:
+      decode: {reject: "missing PD BMC boundary"}
+  - name: crc_symbol_stretch
+    type: stretch
+    lane: tx
+    # The final CRC code group is 11010 (C), sent LSB first. Delay its
+    # final midbit transition so the receiver samples 01010 (4).
+    pos: 144
+    mag: half
+    test: *pd_fault_fixture
+    expect:
+      decode: {reject: "PD CRC-32"}

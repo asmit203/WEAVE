@@ -10,12 +10,13 @@ faults: []
 params:
   tick_clocks: 180
   legacy: 0
+  tx_phase: 0
 checks:
   - {expr: "tick_clocks == min(216, max(180, tick_clocks))", msg: "SENT tick is 3.0 to 3.6 us"}
   - {expr: "legacy * (1 - legacy) == 0", msg: "legacy must be 0 or 1"}
 lanes:
   tx:
-    config: {div: "tick_clocks * 256", bps: 2, msb: 1, manual_rx_commit: 1}
+    config: {div: "tick_clocks * 256", phase: tx_phase, bps: 2, msb: 1, manual_rx_commit: 1}
     misc: [tmr_on, seq_pins]
     mux: {lane_out2: sout}
     pins:
@@ -26,6 +27,7 @@ lanes:
       idle:
           wait !tx_empty
           clrf tick
+      fault_fire:
           act tmr_restart
       sync:
           setp 4, 4, 0
@@ -70,3 +72,30 @@ test:
     list: [[1, 7, 4, 8, 7, 4, 8], [5, 0, 15, 2, 13, 10, 3]]
   send: {lane: tx, word: d}
   decode: {oracle: factory_sent, pin: SENT}
+fault_profiles:
+  - name: data_interval_stretch
+    type: stretch
+    lane: tx
+    manual_shift: true
+    # After sync and status, stretch the first data interval by one tick.
+    pos: 75
+    mag: tick_clocks
+    test: &sent_fault_fixture
+      spec_oracle: null
+      decode: {oracle: sent_fault}
+      frames: {list: [[1, 7, 4, 8, 7, 4, 8]]}
+      drain_cycles: 250 * tick_clocks
+    expect:
+      decode: {reject: "SENT CRC mismatch"}
+  - name: short_low_kick
+    type: shorten
+    lane: tx
+    manual_shift: true
+    # Kick during the first data nibble's low portion with an advanced phase.
+    pos: 77
+    params: {tx_phase: 162}
+    test:
+      <<: *sent_fault_fixture
+      frames: {list: [[5, 0, 15, 2, 13, 10, 3]]}
+    expect:
+      decode: {reject: "SENT low pulse is no longer than four ticks"}

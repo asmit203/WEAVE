@@ -1732,6 +1732,15 @@ def factory_hdlc_oracle(cap, params, nrz, nrzi, **opts):
 ORACLES["factory_hdlc"] = factory_hdlc_oracle
 
 
+def hdlc_fault_oracle(cap, params, nrz, nrzi, **opts):
+    from spec_oracles import hdlc_single
+
+    return hdlc_single({"NRZ": cap[nrz], "NRZI": cap[nrzi]}, params)
+
+
+ORACLES["hdlc_fault"] = hdlc_fault_oracle
+
+
 class HdlcPeer:
     def __init__(self, params):
         self.params = params
@@ -1887,6 +1896,15 @@ def factory_arinc429_oracle(cap, params, hi, lo, check):
 
 
 ORACLES["factory_arinc429"] = factory_arinc429_oracle
+
+
+def arinc429_fault_oracle(cap, params, hi, lo, check):
+    from spec_oracles import arinc429
+
+    return arinc429({"HI": cap[hi], "LO": cap[lo]}, params)
+
+
+ORACLES["arinc429_fault"] = arinc429_fault_oracle
 
 
 def run_spec_oracle(test, cap, params, vectors, log=print):
@@ -2080,6 +2098,15 @@ def factory_sent_oracle(cap, params, pin):
 
 
 ORACLES["factory_sent"] = factory_sent_oracle
+
+
+def sent_fault_oracle(cap, params, pin):
+    from spec_oracles import sent
+
+    return sent({"SENT": cap[pin]}, params)
+
+
+ORACLES["sent_fault"] = sent_fault_oracle
 # END factory hooks: sent
 
 
@@ -2337,6 +2364,23 @@ class UsbLsHost:
     @property
     def got(self):
         return [p[0] for _, _, p in frames.usb_ls_decode(self.reply, self.period) if p]
+
+
+class UsbLsFaultHost(UsbLsHost):
+    @property
+    def got(self):
+        try:
+            return super().got
+        except AssertionError as error:
+            # Cocotb assertion rewriting can append details to the verdict.
+            return [str(error).partition("\n")[0]]
+
+
+def usb_ls_fault_host(spec, params, data, evaluate):
+    return UsbLsFaultHost(params["period"])
+
+
+DEVICES["usb_ls_fault_host"] = usb_ls_fault_host
 # END factory hooks: usb_ls
 
 
@@ -2347,6 +2391,24 @@ def factory_tenbase_t_oracle(cap, params, **opts):
 
 
 ORACLES["factory_tenbase_t"] = factory_tenbase_t_oracle
+
+
+def tenbase_t_fault_oracle(cap, params):
+    """Recover Manchester half cells at their centers despite edge jitter."""
+    half = params["half"]
+    plus, minus = cap["TXP"], cap["TXM"]
+    preamble_start = next((i for i in range(half, len(plus)) if plus[i-1] and not plus[i]), None)
+    assert preamble_start is not None, "Ethernet preamble missing"
+    # Keep differential polarity, preamble, Manchester and FCS checks in
+    # the existing decoder. Reconstruct each cell from its center sample.
+    pos, neg = plus[:preamble_start], minus[:preamble_start]
+    for i in range(preamble_start + half // 2, len(plus), half):
+        pos += [plus[i]] * half
+        neg += [minus[i]] * half
+    return [frames.ethernet_manchester_frame(pos, neg, half, 72).hex()]
+
+
+ORACLES["tenbase_t_fault"] = tenbase_t_fault_oracle
 # END factory hooks: tenbase_t
 
 
