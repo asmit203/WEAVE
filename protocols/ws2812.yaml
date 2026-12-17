@@ -31,6 +31,7 @@ lanes:
           wait !tx_empty
           act sh_load_tx, bc_clear
           clrf bdone
+      fault_fire:
           act pulse_start
           wait bdone
           act pulse_stop
@@ -57,3 +58,21 @@ test:
       ann: "rgb_led_ws281x=rgb"
       match: "(#[0-9a-f]{6})"
       expect: ["#000000", "#ffffff", "#3ca579"]
+fault_profiles:
+  - name: high_pulse_stretch
+    type: stretch
+    lane: tx
+    pos: 1
+    mag: 10
+    test: &one_pixel
+      data: [0]
+      sigrok: []
+    expect:
+      decode: {reject: "^invalid LED high pulse"}
+  - name: pixel_drop
+    type: drop
+    lane: tx
+    idle: 0
+    test: *one_pixel
+    expect:
+      decode: {expect_list: []}
