@@ -406,3 +406,5 @@ wire values, peer transactions and host RX values for profiles that receive.
 - **Morse.** The host supplies mark and space lengths to the keyer. Adaptive receive speed, symbol decoding on chip and a keyed RF output remain open. The 60 MHz configuration compiles. [ITU-R M.1677-1, Annex 1](https://www.itu.int/rec/R-REC-M.1677-1-200910-I)
 
 - **Wiegand.** The host supplies parity-framed pulse commands. The profile covers the H10301 and H10306 field layouts, with receive and physical rise-time characterization still open. [Hikvision Wiegand format guide](https://ftp.distriseg.uy/HIKVISION/2021-24/06%20%20Access%20Control/05%20%20FAQ/Hikvision%20Access%20Control%20Wiegand%20Format.pdf#page=3)
+
+- **DHT11 / DHT22.** The host validates the checksum on the returned bytes and enforces the sensor's polling interval. Digital sweeps cover 22/78 us and 26/70 us zero/one high pulses. Timeout paths and physical pull-up behavior need separate proofs.

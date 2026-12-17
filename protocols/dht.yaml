@@ -1,0 +1,117 @@
+# Aosong single-bus DHT11 and AM2302 (DHT22) controller.
+# Push one command word to start. RX yields four measurement octets and
+# the checksum octet for host validation (0x101 for edge timeout).
+name: dht
+title: DHT11 / DHT22
+extends: _templates/pulse_time
+family: pulse_time
+roles: [single-bus controller]
+speeds: [DHT11 20 ms start and DHT22 1.2 ms start at 60 MHz core]
+oracle: sigrok am230x and host check of raw octets and checksum
+faults: []
+params:
+  sensor: 22
+  short_us: 26
+  long_us: 70
+checks:
+  - {expr: "(sensor - 11) * (sensor - 22) == 0", msg: "select DHT11 or DHT22"}
+  - {expr: "short_us == min(26, max(22, short_us))", msg: "zero high time must be 22 to 26 us"}
+  - {expr: "long_us == min(78, max(70, long_us))", msg: "one high time must be 70 to 78 us"}
+slots: [2, 3, 3, 3, 2, 3, 6, 3]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "240 * 256", bcn: 28, msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      DQ: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+      DQ_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          setp 4, 4, 4
+      next:
+          act tmr_stop
+          wait !tx_empty
+          act sh_load_tx
+          li r0, 300
+          ldi r1, sensor
+          cmpi r1, 11
+          jnf eq, start
+          li r0, 5000
+      start:
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+      hold:
+          wait tick
+          djnz r0, hold
+          setp 4, 4, 4
+          clrf bdone
+          act tmr_restart, bc_clear
+      response:
+          jf bdone, timeout
+          jf pin0, response
+          ; Wait for the response low/high and the first data low.
+          clrf bdone
+          act tmr_restart, bc_clear
+          wait pin0 | bdone keep
+          jf bdone, timeout
+          clrf bdone
+          act tmr_restart, bc_clear
+      preamble_high:
+          jf bdone, timeout
+          jf pin0, preamble_high
+          ldi r2, 5
+      byte:
+          ldi r0, 0
+          ldi r1, 8
+      bit:
+          clrf bdone
+          act tmr_restart, bc_clear
+          wait pin0 | bdone keep
+          jf bdone, timeout
+          clrf bdone
+          act tmr_restart, bc_clear
+      high:
+          jf bdone, timeout
+          jf pin0, high
+          shl r0, r0, 1
+          mov r3, bcnt
+          cmpi r3, 11
+          jf lt, stored
+          ori r0, 1
+      stored:
+          djnz r1, bit
+          wait !rx_full
+          mov rx_push, r0
+          djnz r2, byte
+          jmp next
+      report:
+          wait !rx_full
+          mov rx_push, r0
+          jmp next
+      timeout:
+          li r0, 0x101
+          jmp report
+pool: {}
+test:
+  timeout_cycles: 1600000
+  frames:
+    kind: dht
+    list: [[55, 0, 23, 0], [2, 41, 128, 123]]
+  send: {lane: tx, word: d}
+  receive: {lane: tx, word: "w & 0x1FF"}
+  device: {model: factory_dht, pin: DQ}
+  device_expect: [0]
+  sigrok:
+    - pins: [DQ]
+      when: {sensor: 11}
+      stack: "am230x:sda=0:device=dht11"
+      resample: 60
+      ann: "am230x=results"
+      expect: ["Humidity: 55.0 %", "Temperature: 23.0 °C", "Checksum: OK"]
+    - pins: [DQ]
+      when: {sensor: 22}
+      stack: "am230x:sda=0:device=am230x/rht"
+      resample: 60
+      ann: "am230x=results"
+      expect: ["Humidity: 55.3 %", "Temperature: -12.3 °C", "Checksum: OK"]

@@ -2121,3 +2121,51 @@ def factory_wiegand_pullups(spec, params, data, evaluate):
 
 DEVICES["factory_wiegand_pullups"] = factory_wiegand_pullups
 # END factory hooks: wiegand
+
+
+# BEGIN factory hooks: dht
+class DhtSensor:
+    """Aosong AM2302 section 8.2 and DHT11 section 5 single-bus transaction."""
+
+    def __init__(self, pin, sensor, short, long):
+        self.pin = pin
+        self.minimum = 60 * (18000 if sensor == 11 else 1000)
+        # Fixed humidity/temperature frames from a virtual sensor.
+        payload = bytes.fromhex("370017004e" if sensor == 11 else "0229807b26")
+        self.reply = [(1, 30), (0, 80), (1, 80)]
+        for octet in payload:
+            for i in range(7, -1, -1):
+                self.reply.extend(((0, 50), (1, long if (octet >> i) & 1 else short)))
+        self.reply.append((0, 50))
+        self.got = []
+        self.low = 0
+        self.pending = iter(())
+        self.remaining = 0
+        self.level = 1
+
+    def initial(self):
+        return {self.pin: 1}
+
+    def step(self, out):
+        host = out[self.pin]
+        if not host:
+            self.low += 1
+        elif self.low:
+            if self.low >= self.minimum:
+                self.got.append(0)
+                self.pending = iter(self.reply)
+                self.remaining = 0
+            self.low = 0
+        if not self.remaining:
+            self.level, duration = next(self.pending, (1, 0))
+            self.remaining = duration * 60
+        self.remaining = max(0, self.remaining - 1)
+        return {self.pin: host & self.level}
+
+
+def factory_dht_device(spec, params, data, evaluate):
+    return DhtSensor(spec["pin"], params["sensor"], params["short_us"], params["long_us"])
+
+
+DEVICES["factory_dht"] = factory_dht_device
+# END factory hooks: dht

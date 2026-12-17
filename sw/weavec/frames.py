@@ -1157,3 +1157,12 @@ def build_wiegand(spec, params):
 
 
 BUILDERS["wiegand"] = build_wiegand
+
+
+def build_dht(spec, params):
+    payload = spec["list"][params["sensor"] == 22]
+    checksum = sum(payload) & 255
+    return {"tx": [0], "line": [*payload, checksum], "messages": [payload], "device": None}
+
+
+BUILDERS["dht"] = build_dht
