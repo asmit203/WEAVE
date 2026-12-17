@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import pytest
 
-from spec_oracles import iso7816_t0
+from spec_oracles import _hdlc_fcs, hdlc, iso7816_t0
 
 
 def _iso_capture(*attempts):
@@ -32,3 +32,24 @@ def test_iso7816_error_signal_and_repetition():
     with pytest.raises(AssertionError, match="error signal starts"):
         late = [1] * 20 + [0] * 20 + [1] * 20
         iso7816_t0(_iso_capture(ts, (corrupt_t0[0], late), t0), {"period": 20})
+
+
+def test_hdlc_fcs_and_residue():
+    # CRC-16/IBM-SDLC check value 0x906E, on-wire FCS low octet first.
+    assert _hdlc_fcs(b"123456789") ^ 0xFFFF == 0x906E
+    assert _hdlc_fcs(b"123456789\x6e\x90") == 0xF0B8
+
+
+def test_hdlc_flag_stuffing_abort_and_nrzi():
+    flag = "01111110"
+    # Two 0xFF payload octets force stuffing across the octet boundary.
+    # Their complemented FCS is 0xFFFF, also requiring stuffing.
+    frame = "111110" * 6 + "11"
+    wire = flag + "0011111110" + flag + frame + flag
+    cap = {"NRZ": [], "NRZI": []}
+    level = 1
+    for bit in map(int, wire):
+        level ^= 1 - bit
+        cap["NRZ"].extend([bit] * 16)
+        cap["NRZI"].extend([level] * 16)
+    assert hdlc(cap, {"period": 16}) == [b"\xff\xff"]

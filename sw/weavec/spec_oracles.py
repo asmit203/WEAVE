@@ -103,3 +103,64 @@ def iso7816_t0(cap, params):
     assert len(accepted) >= 2, "ATR is missing T0"
     _atr_length(accepted)
     return result
+
+
+def _hdlc_fcs(octets):
+    residue = 0xFFFF
+    for octet in octets:
+        residue ^= octet
+        for _ in range(8):
+            residue = (residue >> 1) ^ (0x8408 if residue & 1 else 0)
+    return residue
+
+
+def _hdlc_bits(samples, period, nrzi):
+    runs = list(_runs(samples))
+    bits = []
+    for index, (start, end, level) in enumerate(runs):
+        clocks = end - start
+        count = (clocks + period // 2) // period
+        if 0 < index < len(runs) - 1:
+            assert count and abs(clocks - count * period) <= period // 10 + 1, (
+                f"HDLC run of {clocks} clocks is off the {period}-clock bit grid"
+            )
+        if nrzi and count:
+            bits.extend("0" + "1" * (count - 1))
+        else:
+            bits.extend(str(level) * count)
+    return "".join(bits)
+
+
+def _hdlc_frames(bits):
+    # Retain a delimiter's trailing zero so shared-zero reception works.
+    flag = "01111110"
+    opening = bits.find(flag)
+    while opening >= 0:
+        closing = bits.find(flag, opening + 7)
+        if closing < 0:
+            return
+        stuffed = bits[opening + 8:closing]
+        opening = closing
+        if not stuffed or "111111" in stuffed or stuffed.endswith("11111"):
+            continue
+        frame = stuffed.replace("111110", "11111")
+        if len(frame) < 32 or len(frame) % 8:
+            continue
+        octets = bytes(
+            int(frame[i:i + 8][::-1], 2) for i in range(0, len(frame), 8)
+        )
+        if _hdlc_fcs(octets) == 0xF0B8:
+            yield octets[:-2]
+
+
+def hdlc(cap, params):
+    """RFC 1662 §§3.1, 5.1–5.5 and Appendix C.2, HDLC with 16-bit FCS.
+
+    Return the frame bodies seen on NRZ. Require the same accepted frames
+    on NRZI (zero toggles, one holds), irrespective of initial polarity.
+    """
+    period = params["period"]
+    bodies = list(_hdlc_frames(_hdlc_bits(cap["NRZ"], period, nrzi=False)))
+    encoded = list(_hdlc_frames(_hdlc_bits(cap["NRZI"], period, nrzi=True)))
+    assert bodies == encoded, f"NRZ frames {bodies!r} differ from NRZI frames {encoded!r}"
+    return bodies
