@@ -118,3 +118,20 @@ def test_baseline_check_and_update(tmp_path, monkeypatch):
     assert json.loads(baseline.read_text(encoding="utf-8")) == {"counted_total": 1}
     report = tmp_path / "docs" / "scoreboard.md"
     assert "**1 / 60 counted protocols**" in report.read_text(encoding="utf-8")
+
+
+def test_own_model_requires_wired_independent_oracle(tmp_path):
+    fixture(tmp_path)
+    results = tmp_path / "test"
+    row = scoreboard.catalogue(tmp_path / "PROTOCOLS.md")["2"]
+    assert scoreboard.reviewed_oracle(row, {
+        "decode": {"oracle": "uart"}, "oracle_author": "Independent session",
+    }) == "Missing independent oracle test"
+    assert scoreboard.reviewed_oracle(row, {
+        "decode": {"oracle": "uart"}, "sigrok": [{"uart_format": True}],
+    }) is None
+    protocol(tmp_path, "modbus_rtu")
+    junit(results, "modbus_rtu")
+    report = scoreboard.markdown(scoreboard.scoreboard(tmp_path, results))
+    assert "| Independent oracle |" in report
+    assert "| Independent session |" in report

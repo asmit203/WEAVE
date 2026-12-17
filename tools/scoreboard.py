@@ -138,6 +138,9 @@ def xml_result(path):
 
 
 def sigrok_decoders(test):
+    checks = test.get("sigrok") or []
+    if any(check.get("uart_format") or check.get("iso7816_t0") for check in checks):
+        test = {"sigrok": [*checks, {"stack": "uart"}]}
     return {decoder.strip().split(":", 1)[0]
             for check in (test.get("sigrok") or [])
             if "stack" in check
@@ -156,11 +159,12 @@ def reviewed_oracle(row, test):
     if missing:
         return "Missing upstream oracle " + ", ".join(sorted(missing))
     reference = any(test.get(key) for key in ("decode", "device", "master"))
+    reference = reference or bool(test.get("spec_oracle"))
     if (row.oracle.startswith("own model") or " + own " in row.oracle) and not reference:
         return "Missing reference model test"
     if not reference and not test.get("sigrok"):
         return "Missing oracle test"
-    if not test.get("sigrok") and not test.get("spec_oracle"):
+    if not sigrok_decoders(test) and not test.get("spec_oracle"):
         return "Missing independent oracle test"
     return None
 

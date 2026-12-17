@@ -74,8 +74,9 @@ def iso7816_t0(cap, params):
         good = sum(bits) % 2 == 0
         if previous is not None:
             prior_start, prior_value, prior_error = previous
-            guard = 13 if prior_error else 12
-            assert start - prior_start >= guard * etu - 1, (
+            # The bus does not expose the actual sample instant (11 ± 0.2 ETU).
+            guard = 12.8 if prior_error else 12
+            assert 5 * (start - prior_start) >= (64 if prior_error else 60) * etu - 5, (
                 f"character spacing {(start - prior_start) / etu:.3f} ETU, minimum {guard} ETU"
             )
             if prior_error:
@@ -354,13 +355,16 @@ def iolink(cap, params):
     """
     period = params["period"]
     # 75–85 µs at the design's 60 MHz sample clock.
-    symbols = iter(_async_bytes(cap["CQ_OUT"], period, parity=1, stops=1,
-                                break_range=(4500 - 1, 5100 + 1)))
-    values = []
+    line = cap["CQ_OUT"]
+    wake_start, wake_end = next(
+        ((start, end) for start, end, level in _runs(line) if not level), (0, 0)
+    )
+    assert 4500 - 1 <= wake_end - wake_start <= 5100 + 1, (
+        f"IO-Link wake-up lasts {(wake_end - wake_start) / 60:.3f} µs, expected 75–85"
+    )
+    symbols = iter(_async_bytes(line[wake_end:], period, parity=1, stops=1))
+    values = [["wurq"]]
     for _, mc in symbols:
-        if mc is None:
-            values.append(["wurq"])
-            continue
         _, ckt = next(symbols, (None, None))
         assert ckt is not None, "missing IO-Link CKT"
         kind = ckt >> 6
@@ -371,6 +375,10 @@ def iolink(cap, params):
             assert octet is not None, "truncated IO-Link on-request data"
             od.append(octet)
         assert ckt & 0x3F == _ck6(mc, ckt, od), "incorrect IO-Link CK6"
+        if ((mc >> 5) & 3) in (1, 2):
+            assert not any(od[1:]), (
+                f"IO-Link page/diagnosis write padding must be zero, got {od[1:]!r}"
+            )
         values.append([kind, mc, *od])
     return values
 
@@ -422,3 +430,17 @@ def debugwire(cap, params):
         assert None not in reply, f"truncated debugWIRE reply to {command:#04x}"
         messages.append([command, *reply])
     return messages
+
+
+ORACLES = {
+    "arinc429": arinc429,
+    "debugwire": debugwire,
+    "hdlc": hdlc,
+    "iolink": iolink,
+    "irda_sir": irda_sir,
+    "iso7816_t0": iso7816_t0,
+    "pdm": pdm,
+    "psx": psx,
+    "sgpio": sgpio,
+    "updi": updi,
+}

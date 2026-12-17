@@ -1763,7 +1763,7 @@ def run_spec_oracle(test, cap, params, vectors, log=print):
 
     import spec_oracles
 
-    oracle = getattr(spec_oracles, name, None) if not name.startswith("_") else None
+    oracle = spec_oracles.ORACLES.get(name)
     if not callable(oracle):
         return [f"unknown independent oracle {name!r}"]
 

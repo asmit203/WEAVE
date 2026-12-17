@@ -134,7 +134,7 @@ def _async_line(values, period, parity=0, stops=1):
     return line
 
 
-def test_iolink_type0_write_with_Annex_A_checksum():
+def test_iolink_type0_write_with_annex_a_checksum():
     # Figure A.5 master write, with 0x52 ^ 0x21 ^ 0x55 = 0x26.
     # Equation A.1 compresses 0x26 to 010111.
     period = 1562
@@ -145,6 +145,12 @@ def test_iolink_type0_write_with_Annex_A_checksum():
     ]
     capture = wake + _async_line([0x21, 0x16, 0x55], period, parity=1)
     with pytest.raises(AssertionError, match="CK6"):
+        iolink({"CQ_OUT": capture}, {"period": period})
+
+    # Figure A.7 multi-octet page write. With data [0x55, 0x01],
+    # the XOR is 0x67 and CK6 is 0x1E even though the padding is invalid.
+    capture = wake + _async_line([0x21, 0x5E, 0x55, 0x01], period, parity=1)
+    with pytest.raises(AssertionError, match="padding"):
         iolink({"CQ_OUT": capture}, {"period": period})
 
 
