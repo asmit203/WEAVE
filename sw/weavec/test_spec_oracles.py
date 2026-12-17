@@ -347,3 +347,22 @@ def test_hub75_panel_scan():
     cap["B2"][9] = 0
     with pytest.raises(AssertionError, match="setup/hold"):
         hub75(cap, params)
+
+
+def _test_1553_word(word, data_sync=False):
+    sync = [0, 0, 0, 1, 1, 1] if data_sync else [1, 1, 1, 0, 0, 0]
+    bits = [word >> bit & 1 for bit in range(15, -1, -1)] + [1 - word.bit_count() % 2]
+    cells = sync + [level for bit in bits for level in (bit, 1 - bit)]
+    return [level for level in cells for _ in range(30)]
+
+
+def test_mil1553_receive_and_status():
+    from spec_oracles import mil1553
+
+    command, data, status = 0x1841, 0xA631, 0x1800
+    bc = [0] * 60 + _test_1553_word(command) + _test_1553_word(data, True) + [0] * 1600
+    rt = [0] * 2700 + _test_1553_word(status) + [0] * 160
+    assert mil1553({"COMMAND": bc, "STATUS": rt}, {}) == [command, data, status]
+    rt[-220:-160] = [1 - level for level in rt[-220:-160]]
+    with pytest.raises(AssertionError, match="odd parity"):
+        mil1553({"COMMAND": bc, "STATUS": rt}, {})

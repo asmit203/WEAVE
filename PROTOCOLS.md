@@ -244,7 +244,7 @@ Timing references for the bench profiles. [DS18B20 Rev. 6](https://www.analog.co
 | 61 | `tenbase_t` | 10 Mbit/s | 10 Mbit/s | 10 Mbit/s | Fixed 64-byte MAC frame from IMEM, Manchester, preamble, SFD and hardware CRC-32. Digital TX pair checked against [IEEE 802.3 clauses 3 and 14](https://www.my-wire.de/schnittstellenbeschreibung/ethernet.pdf#page=382). Packet SRAM TX, zero differential idle, NLP and RX remain open. |
 | 65 | `smpte_ltc` | 24, 25 and 30 fps | 24, 25 and 30 fps | 30 fps | One 80-bit word at 20x simulation speed. ST 12-1 model checks the BCD address, user nibbles, sync and polarity correction. |
 | 66 | `dali` | Pass | Pass | Nominal | Forward 16-bit query and backward 8-bit reply. Upstream sigrok `dali` checked both at 390, 417 and 440 us nominal half cells in 60x simulation. |
-| 62 | `mil1553` | 1 Mbit/s | 1 Mbit/s | phase=25 | An addressed BC command and one data word followed by terminal status, plus Transmit Status Word. Independent sync, Manchester II, parity and turnaround checks. RX phases 24, 25 and 26 for both transfers. |
+| 62 | `mil1553` | 1 Mbit/s | 1 Mbit/s | phase=25 | An addressed BC command and one data word followed by terminal status, plus Transmit Status Word. Independent sync, Manchester II, parity and turnaround checks. RX phases 24, 25 and 26 for both transfers. W16 independently checks MIL-STD-1553B word sync, Manchester II, parity, addressing and response time. |
 | 67 | `arm_swo`, `arm_swo_manchester` | Pass | Pass | Both defaults | Direct ITM NRZ at 1 and 3 Mbit/s with sigrok `uart`/`arm_itm`. Matched-clock Manchester at 250 and 500 kbit/s with one- and two-byte blocks checked against Arm DDI0314H. |
 
 These design-set rows still need L3. The HDLC oracle was written from RFC 1662

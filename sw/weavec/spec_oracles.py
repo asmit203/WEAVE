@@ -833,3 +833,65 @@ def hub75(cap, params):
 
 
 ORACLES["hub75"] = hub75
+
+
+def _mil1553_word(pin, start, data_sync):
+    # These capture lanes expose the two logic levels before the bus transceiver.
+    half = 30
+    assert start + 40 * half <= len(pin), "truncated 1553 word"
+    cells = [pin[start + i * half + half // 2] for i in range(40)]
+    sync = [0, 0, 0, 1, 1, 1] if data_sync else [1, 1, 1, 0, 0, 0]
+    assert cells[:6] == sync, "wrong 1553 sync polarity or width"
+    for a, b, _ in _runs(pin[start:start + 40 * half]):
+        if a:
+            phase = a % half
+            assert min(phase, half - phase) <= 2, f"1553 off-grid transition at {a} clocks"
+    bits = cells[6::2]
+    assert all(a != b for a, b in zip(bits, cells[7::2])), "invalid 1553 Manchester II bit"
+    assert sum(bits) % 2 == 1, "1553 odd parity error"
+    return sum(bit << (15 - i) for i, bit in enumerate(bits[:16]))
+
+
+def mil1553(cap, params):
+    """MIL-STD-1553B §§4.3.2–4.3.3, figures 2–8.
+
+    https://snebulos.mit.edu/projects/reference/MIL-STD/MIL-STD-1553B.pdf
+    Check receive-data and Transmit Status Word transactions on logical pins.
+    Return each command, its data words and the responding status word.
+    """
+    commands, statuses = cap["COMMAND"], cap["STATUS"]
+    command_edges = iter(a for a, _, level in _runs(commands) if level and a)
+    status_edges = iter(a for a, _, level in _runs(statuses) if level and a)
+    words, end = [], None
+    for start in command_edges:
+        if end is not None:
+            if start < end:
+                continue
+            assert start - end >= 120, "1553 intermessage gap below 4 us"
+        command = _mil1553_word(commands, start, False)
+        address, transmit, subaddr, count = command >> 11, command & 0x400, command >> 5 & 31, command & 31
+        assert address != 31, "broadcast command in addressed 1553 profile"
+        words.append(command)
+        end = start + 1200
+        if subaddr in (0, 31):
+            assert transmit and count == 2, "expected 1553 Transmit Status Word mode code"
+        else:
+            assert not transmit, "expected a BC-to-RT 1553 transfer"
+            for _ in range(count or 32):
+                words.append(_mil1553_word(commands, end, True))
+                end += 1200
+        response = next((edge for edge in status_edges if edge >= start), None)
+        assert response is not None, "missing 1553 status word"
+        turnaround = response + 90 - (end - 30)
+        assert 240 <= turnaround <= 720, f"1553 turnaround {turnaround / 60:.3f} us, expected 4–12 us"
+        status = _mil1553_word(statuses, response, False)
+        assert status >> 11 == address, "1553 status terminal address mismatch"
+        assert not status & 0xE0, "1553 reserved status bits set"
+        words.append(status)
+        end = response + 1200
+    assert words, "missing 1553 command"
+    assert not any(edge >= end for edge in status_edges), "unsolicited 1553 status"
+    return words
+
+
+ORACLES["mil1553"] = mil1553
