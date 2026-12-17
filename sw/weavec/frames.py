@@ -1267,3 +1267,20 @@ def build_endat_22(spec, params):
 
 
 BUILDERS["endat_22"] = build_endat_22
+
+
+
+def build_xy2_100(spec, params):
+    """Position mode uses 001, 16 MSB-first bits and total even parity."""
+    positions = [(0x0000, 0xFFFF), (0x963B, 0x0123), (0x4000, 0x8003)]
+    words = []
+    for x, y in positions:
+        axis = [(0x10000 | v) << 1 | ((v.bit_count() + 1) & 1) for v in (x, y)]
+        symbols = [((axis[0] >> k) & 1) | (((axis[1] >> k) & 1) << 1)
+                   for k in range(19, -1, -1)]
+        words += [sum(symbol << (2 * i) for i, symbol in enumerate(chunk))
+                  for chunk in (symbols[:16], symbols[16:])]
+    return words, [list(pair) for pair in positions]
+
+
+BUILDERS["xy2_100"] = build_xy2_100

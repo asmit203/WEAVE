@@ -1,0 +1,78 @@
+# Two FIFO words queue a complete pair of XY2-100 position words. Each
+# two-bit symbol carries X in bit 0 and Y in bit 1, earliest symbol first.
+# The first word supplies 16 symbols, the second supplies four.
+name: xy2_100
+title: XY2-100 galvo
+family: sync
+roles: [controller (16-bit X/Y position)]
+speeds: [1 MHz, 2 MHz]
+oracle: XY2-100 protocol description p. 2 pin model
+faults: []
+params: {half: 15}
+checks:
+  - {expr: "(half == 15) | (half == 30)", msg: "XY2-100 half period must be 15 or 30 core clocks"}
+slots: [2, 2, 2, 2, 2, 2, 2, 2]
+lanes:
+  axis:
+    thread: 2
+    config: {div: "half * 256", msb: 1, manual_rx_commit: 1}
+    misc: [seq_pins, tmr_on]
+    pins:
+      X: {dir: out, pin: uio0, from: lane_out0}
+      Y: {dir: out, pin: uio1, from: lane_out1}
+      SYNC: {dir: out, pin: uio2, from: lane_out2}
+      CLK: {dir: out, pin: uio3, from: lane_out3}
+    program: |2
+          setp 15, 15, 0
+          act tmr_stop
+      next:
+          wait tx_full
+          act sh_load_tx
+          ldi r3, 20
+          nop
+          mov r0, sh_lo
+          mov r1, sh_hi
+          act sh_load_tx
+          setp 4, 4, 4
+          clrf tick
+          mov r2, sh_lo
+          act tmr_restart
+      bit:
+          jtab r0, 4, values
+      values:
+          jmp zero
+          jmp x
+          jmp y
+          jmp xy
+      zero: setp 3, 3, 0
+          jmp rise
+      x: setp 3, 3, 1
+          jmp rise
+      y: setp 3, 3, 2
+          jmp rise
+      xy: setp 3, 3, 3
+      rise:
+          wait tick
+          setp 8, 8, 8
+          shr r0, r0, 2
+          cmpi r3, 13
+          jnf eq, second_boundary
+          mov r0, r1
+      second_boundary:
+          cmpi r3, 5
+          jnf eq, fall
+          mov r0, r2
+      fall:
+          wait tick
+          setp 8, 8, 0
+          cmpi r3, 2
+          jnf eq, advance
+          setp 4, 4, 0
+      advance:
+          djnz r3, bit
+          act tmr_stop
+          jmp next
+test:
+  frames: {kind: xy2_100}
+  send: {lane: axis, word: d}
+  decode: {oracle: factory_xy2_100, check: true}

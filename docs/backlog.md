@@ -454,3 +454,10 @@ wire values, peer transactions and host RX values for profiles that receive.
   additional data, cable delay compensation and the 4 MHz target remain open.
   [TI TIDUAL5, §5.3](https://www.ti.com/lit/ug/tidual5/tidual5.pdf#page=18)
   [Analog Devices AN-2634, read encoder data](https://www.analog.com/en/resources/app-notes/an-2634.html)
+- **XY2-100.** The host preloads two words for each pair of 16-bit axis
+  positions, including parity. The sequencer parks CLK between frames, with
+  up to two core clocks of period variation within a frame. Continuous galvo
+  updates and the RS-422 fixture remain open. The installed sigrok package
+  lacks `xy2-100`. The scoreboard requires that upstream oracle to count #25.
+  [XY2-100 protocol description, p. 2](https://lasia.org/LIA202001/xy2_100_specification.pdf#page=2)
+  [Upstream decoder list](https://sigrok.org/wiki/Protocol_decoders)

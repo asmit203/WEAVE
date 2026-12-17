@@ -2409,3 +2409,31 @@ def factory_endat_22_oracle(cap, params, **opts):
 
 ORACLES["factory_endat_22"] = factory_endat_22_oracle
 # END factory hooks: endat_22
+
+
+# BEGIN factory hooks: xy2_100
+def factory_xy2_100_oracle(cap, params, **opts):
+    """XY2-100 protocol description p. 2, standard 16-bit case."""
+    clk, sync = cap["CLK"], cap["SYNC"]
+    falls = [i for i in range(1, len(clk)) if not clk[i] and clk[i - 1]]
+    assert len(falls) % 20 == 0, "partial XY2-100 frame"
+    positions = []
+    for first in range(0, len(falls), 20):
+        frame = falls[first:first + 20]
+        assert [sync[i] for i in frame] == [1] * 19 + [0], "XY2-100 SYNC bit"
+        half = params["half"]
+        assert all(abs(b - a - 2 * half) <= 2 for a, b in zip(frame, frame[1:])), "XY2-100 clock period"
+        pair = []
+        for axis in ("X", "Y"):
+            bits = [cap[axis][i] for i in frame]
+            assert all(cap[axis][i - 3:i + 3] == [value] * 6 for i, value in zip(frame, bits)), (
+                f"XY2-100 {axis} setup/hold")
+            assert bits[:3] == [0, 0, 1], f"XY2-100 {axis} control word"
+            assert sum(bits) % 2 == 0, f"XY2-100 {axis} even parity"
+            pair.append(int("".join(str(bit) for bit in bits[3:19]), 2))
+        positions.append(pair)
+    return positions
+
+
+ORACLES["factory_xy2_100"] = factory_xy2_100_oracle
+# END factory hooks: xy2_100
