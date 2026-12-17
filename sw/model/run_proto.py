@@ -337,6 +337,7 @@ def run(name, overrides=None, seed=1, log=print):
             errs.append(f"receive {rcv['lane']}: {n_inv[0]} invalid words (max {max_inv})")
         else:
             log(f"receive {rcv['lane']}: {len(got_rx)} values match, {n_inv[0]} invalid")
+    errs += bench.run_spec_oracle(t, samples, params, vec, log)
     log(f"{name}: {b.chip.cycles} model clocks")
     return errs, b
 

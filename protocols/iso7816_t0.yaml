@@ -145,6 +145,8 @@ lanes:
           sig 0
           halt
 test:
+  spec_oracle: iso7816_t0
+  oracle_author: spec_oracles (W11, independent session)
   frames:
     kind: iso7816_t0
     header: [0x00, 0x84, 0x00, 0x00, 0x08]

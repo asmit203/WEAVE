@@ -163,7 +163,7 @@ def hdlc(cap, params):
     bodies = list(_hdlc_frames(_hdlc_bits(cap["NRZ"], period, nrzi=False)))
     encoded = list(_hdlc_frames(_hdlc_bits(cap["NRZI"], period, nrzi=True)))
     assert bodies == encoded, f"NRZ frames {bodies!r} differ from NRZI frames {encoded!r}"
-    return bodies
+    return [list(body) for body in bodies]
 
 
 def arinc429(cap, params):
@@ -171,6 +171,7 @@ def arinc429(cap, params):
 
     HI and LO are driver controls. Decode 32-bit bipolar RZ words to a
     numeric label in bits 0–7 and the remaining data in bits 8–30.
+    Include the parity verdict for each word, including injected faults.
     """
     period = params["period"]
     active = []
@@ -200,8 +201,7 @@ def arinc429(cap, params):
                 f"ARINC bit cell lasts {right - left} clocks, expected {period}"
             )
         bits = [bit for _, _, bit in chunk]
-        assert sum(bits) % 2 == 1, f"ARINC word at sample {start} has even parity"
         label = int("".join(map(str, bits[:8])), 2)
         data = sum(bit << i for i, bit in enumerate(bits[8:31], start=8))
-        words.append(label | data)
+        words.append([label | data, sum(bits) % 2])
     return words

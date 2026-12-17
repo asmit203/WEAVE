@@ -52,7 +52,7 @@ def test_hdlc_flag_stuffing_abort_and_nrzi():
         level ^= 1 - bit
         cap["NRZ"].extend([bit] * 16)
         cap["NRZI"].extend([level] * 16)
-    assert hdlc(cap, {"period": 16}) == [b"\xff\xff"]
+    assert hdlc(cap, {"period": 16}) == [[255, 255]]
 
 
 def test_arinc429_label_parity_and_null_gap():
@@ -70,8 +70,7 @@ def test_arinc429_label_parity_and_null_gap():
             lo.extend([0] * gap)
         return {"HI": hi, "LO": lo}
 
-    assert arinc429(capture(word, 64), {"period": 16}) == [0x100 | 0o260] * 2
-    with pytest.raises(AssertionError, match="odd|even parity"):
-        arinc429(capture(word[:-1] + "0", 64), {"period": 16})
+    assert arinc429(capture(word, 64), {"period": 16}) == [[0x100 | 0o260, 1]] * 2
+    assert arinc429(capture(word[:-1] + "0", 64), {"period": 16}) == [[0x100 | 0o260, 0]] * 2
     with pytest.raises(AssertionError, match="interword gap"):
         arinc429(capture(word, 48), {"period": 16})

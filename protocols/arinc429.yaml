@@ -93,6 +93,8 @@ lanes:
 pool:
   crc: {lane: rx, rx: true, w: 1, poly: 1, chk: 1}
 test:
+  spec_oracle: arinc429
+  oracle_author: spec_oracles (W11, independent session)
   loopback: {HI: HI_RX, LO: LO_RX}
   loopback_idle_level: 0
   loopback_jitter: 1

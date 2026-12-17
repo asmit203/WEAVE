@@ -1755,6 +1755,31 @@ def factory_arinc429_oracle(cap, params, hi, lo, check):
 ORACLES["factory_arinc429"] = factory_arinc429_oracle
 
 
+def run_spec_oracle(test, cap, params, vectors, log=print):
+    """Check the same capture and expected vectors with an independent oracle."""
+    name = test.get("spec_oracle")
+    if not name:
+        return []
+
+    import spec_oracles
+
+    oracle = getattr(spec_oracles, name, None) if not name.startswith("_") else None
+    if not callable(oracle):
+        return [f"unknown independent oracle {name!r}"]
+
+    decode = test.get("decode") or {}
+    expected = decode.get("expect_list")
+    if expected is None:
+        expected = vectors.messages if decode.get("check") else vectors.line
+    try:
+        got = oracle(cap, params)
+        assert got == expected, f"decoded {got!r}, expected {expected!r}"
+    except AssertionError as error:
+        return [f"independent oracle {name}: {error}"]
+    log(f"independent oracle {name}: {len(got)} values match")
+    return []
+
+
 
 def spdif_acquisition_capture(cap, pin):
     # libsigrokdecode's S/PDIF startup discards the first edge, but measures

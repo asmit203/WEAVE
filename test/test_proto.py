@@ -313,3 +313,5 @@ async def run_proto(dut, name=None, overrides=None):
         max_inv = int(rcv.get("max_invalid", 0))
         assert n_invalid <= max_inv, f"RX lane {rcv['lane']}: {n_invalid} invalid words (max {max_inv})"
         dut._log.info(f"receive {rcv['lane']}: {len(got_rx)} values match, {n_invalid} invalid")
+    spec_errs = bench.run_spec_oracle(t, samples, params, vec, dut._log.info)
+    assert not spec_errs, "; ".join(spec_errs)

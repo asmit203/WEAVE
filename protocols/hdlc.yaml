@@ -238,6 +238,8 @@ pool:
   st: {lane: rx, rx: true, n: 5, val: 1}
   nz: {lane: rx, rx: true, cfg: {toggle_on: 0, idle: 1}}
 test:
+  spec_oracle: hdlc
+  oracle_author: spec_oracles (W11, independent session)
   frames: {kind: hdlc}
   device: {model: hdlc}
   send: {lane: tx}

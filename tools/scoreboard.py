@@ -140,6 +140,7 @@ def xml_result(path):
 def sigrok_decoders(test):
     return {decoder.strip().split(":", 1)[0]
             for check in (test.get("sigrok") or [])
+            if "stack" in check
             for decoder in check["stack"].split(",")}
 
 
@@ -159,6 +160,8 @@ def reviewed_oracle(row, test):
         return "Missing reference model test"
     if not reference and not test.get("sigrok"):
         return "Missing oracle test"
+    if not test.get("sigrok") and not test.get("spec_oracle"):
+        return "Missing independent oracle test"
     return None
 
 
@@ -206,6 +209,8 @@ def protocol_entry(row, spec, protocol, results):
     else:
         reason = reviewed_oracle(row, test)
     return {"yaml": protocol, "extends": spec.get("extends"), "roles": roles, "speeds": speeds,
+            "independent_oracle": (test.get("oracle_author") or test.get("spec_oracle"))
+                                  if test.get("spec_oracle") else None,
             "oracle": oracle, "fault_profile": faults, "fault_coverage": coverage,
             "commit_verified": verified, "evidence": evidence, "reason": reason}
 
@@ -337,12 +342,16 @@ def markdown(board):
     lines += ["", "## Catalogue", "",
               "| # | Protocol | YAML | Family | Phase | L1 | L2 | L3 | L4 | Roles | Speeds | Oracle | Fault coverage | Commit verified | Counted or reason |",
               "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    lines[-2] += " Independent oracle |"
+    lines[-1] += "---|"
     rows = [(row, entry) for row in board["protocols"] for entry in row["profiles"] or [None]]
     rows += [({"number": "-", "name": entry["yaml"], "family": "-", "phase": "-"}, entry)
              for entry in board["unmapped"]]
     for row, entry in rows:
         lines.append("| " + " | ".join(str(cell or "-").replace("|", r"\|")
                                        for cell in row_cells(row, entry)) + " |")
+        author = (entry or {}).get("independent_oracle") or "-"
+        lines[-1] += " " + author.replace("|", r"\|") + " |"
     return "\n".join(lines) + "\n"
 
 
