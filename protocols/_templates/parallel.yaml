@@ -1,0 +1,215 @@
+# 8080-style write bus. Two kits drive one nibble each, a third drives strobes.
+# The host queues each byte in the low kit. The kits pass the upper nibble over
+# four sequencer signal handshakes before the strobe kit asserts WR_N.
+name: parallel
+title: "TODO protocol title"
+family: parallel             # TODO: confirm the catalogue family
+roles: []                    # TODO: list the roles exercised by the bench
+speeds: []                   # TODO: list the rates tested in the sweep
+oracle: model                # TODO: cite the independent decoder or reference spec section
+faults: []                   # TODO: list fault cases actually verified
+params:
+  phase_cycles: 24           # TODO: timer clocks per phase, plus sequencer overhead on the bus
+
+# BEGIN INHERITED
+checks:
+  # TODO: constrain setup, width and hold to the device timing windows.
+  - {expr: "phase_cycles >= 12", msg: "strobe delays need at least 12 core clocks"}
+lanes:
+  low:
+    config: {msb: 1}        # raw FIFO word visible in sh_lo
+    misc: [seq_pins]
+    pins:                    # TODO: map the low nibble
+      D0: {dir: out, pin: uio0, from: lane_out0}
+      D1: {dir: out, pin: uio1, from: lane_out1}
+      D2: {dir: out, pin: uio2, from: lane_out2}
+      D3: {dir: out, pin: uio3, from: lane_out3}
+    program: |2
+          setp 0xF, 0xF, 0
+      next:
+          wait !tx_empty
+          act sh_load_tx
+          mov r0, sh_lo       ; TODO: adapt host word layout
+          jtab r0, 16, lotable
+      lotable:
+          jmp lo0
+          jmp lo1
+          jmp lo2
+          jmp lo3
+          jmp lo4
+          jmp lo5
+          jmp lo6
+          jmp lo7
+          jmp lo8
+          jmp lo9
+          jmp lo10
+          jmp lo11
+          jmp lo12
+          jmp lo13
+          jmp lo14
+          jmp lo15
+      lo0: setp 0xF, 0xF, 0
+          jmp send
+      lo1: setp 0xF, 0xF, 1
+          jmp send
+      lo2: setp 0xF, 0xF, 2
+          jmp send
+      lo3: setp 0xF, 0xF, 3
+          jmp send
+      lo4: setp 0xF, 0xF, 4
+          jmp send
+      lo5: setp 0xF, 0xF, 5
+          jmp send
+      lo6: setp 0xF, 0xF, 6
+          jmp send
+      lo7: setp 0xF, 0xF, 7
+          jmp send
+      lo8: setp 0xF, 0xF, 8
+          jmp send
+      lo9: setp 0xF, 0xF, 9
+          jmp send
+      lo10: setp 0xF, 0xF, 10
+          jmp send
+      lo11: setp 0xF, 0xF, 11
+          jmp send
+      lo12: setp 0xF, 0xF, 12
+          jmp send
+      lo13: setp 0xF, 0xF, 13
+          jmp send
+      lo14: setp 0xF, 0xF, 14
+          jmp send
+      lo15: setp 0xF, 0xF, 15
+          jmp send
+      send:
+          ldi r1, 4
+          ldi r2, 0x80
+      bit:
+          tst r0, r2
+          jf eq, zero
+          sig 1
+          jmp ack
+      zero:
+          sig 0
+      ack:
+          wait sig2          ; strobe thread acknowledges the final bit after hold
+          shl r0, r0, 1
+          djnz r1, bit
+          jmp next
+  high:
+    misc: [seq_pins]
+    pins:                    # TODO: map the high nibble
+      D4: {dir: out, pin: uio4, from: lane_out0}
+      D5: {dir: out, pin: uio5, from: lane_out1}
+      D6: {dir: out, pin: uio6, from: lane_out2}
+      D7: {dir: out, pin: uio7, from: lane_out3}
+    program: |2
+          setp 0xF, 0xF, 0
+      next:
+          ldi r0, 0
+          ldi r1, 4
+      bit:
+          shl r0, r0, 1
+          wait sig0 | sig1 keep
+          jnf sig1, zero
+          wait sig1
+          ori r0, 1
+          jmp ack
+      zero:
+          wait sig0
+      ack:
+          djnz r1, more
+          jtab r0, 16, hitable
+      hitable:
+          jmp hi0
+          jmp hi1
+          jmp hi2
+          jmp hi3
+          jmp hi4
+          jmp hi5
+          jmp hi6
+          jmp hi7
+          jmp hi8
+          jmp hi9
+          jmp hi10
+          jmp hi11
+          jmp hi12
+          jmp hi13
+          jmp hi14
+          jmp hi15
+      hi0: setp 0xF, 0xF, 0
+          jmp ready
+      hi1: setp 0xF, 0xF, 1
+          jmp ready
+      hi2: setp 0xF, 0xF, 2
+          jmp ready
+      hi3: setp 0xF, 0xF, 3
+          jmp ready
+      hi4: setp 0xF, 0xF, 4
+          jmp ready
+      hi5: setp 0xF, 0xF, 5
+          jmp ready
+      hi6: setp 0xF, 0xF, 6
+          jmp ready
+      hi7: setp 0xF, 0xF, 7
+          jmp ready
+      hi8: setp 0xF, 0xF, 8
+          jmp ready
+      hi9: setp 0xF, 0xF, 9
+          jmp ready
+      hi10: setp 0xF, 0xF, 10
+          jmp ready
+      hi11: setp 0xF, 0xF, 11
+          jmp ready
+      hi12: setp 0xF, 0xF, 12
+          jmp ready
+      hi13: setp 0xF, 0xF, 13
+          jmp ready
+      hi14: setp 0xF, 0xF, 14
+          jmp ready
+      hi15: setp 0xF, 0xF, 15
+          jmp ready
+      more:
+          sig 2
+          jmp bit
+      ready:
+          sig 3
+          jmp next
+  strobe:
+    config: {div: phase_cycles * 256}
+    misc: [tmr_on, seq_pins]
+    pins:                    # TODO: map select and write strobe for the target device
+      CS_N: {dir: out, pin: uo0, from: lane_out0}
+      WR_N: {dir: out, pin: uo1, from: lane_out1}
+    program: |2
+          setp 3, 3, 3       ; TODO: choose idle and active strobe polarity
+      next:
+          wait sig3         ; both nibbles are already stable
+          setp 3, 3, 2
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          act tmr_stop
+          setp 3, 3, 0
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          act tmr_stop
+          setp 3, 3, 2
+          act tmr_restart, bc_clear
+          clrf tick
+          wait tick
+          act tmr_stop
+          setp 3, 3, 3
+          sig 2
+          jmp next
+# END INHERITED
+
+test:                        # TODO: verify strobe edges and setup/hold with a capture oracle
+  data: [0x00, 0xA5, 0x5A, 0xFF]
+  send: {lane: low, word: d}
+  drain_cycles: "4 * (3 * phase_cycles + 512)"
+  decode:
+    oracle: template_oracle
+    pins: [D0, D1, D2, D3, D4, D5, D6, D7]
+    cs: CS_N
+    wr: WR_N

@@ -1,0 +1,51 @@
+# Open drain family starter.
+name: open_drain
+title: "TODO protocol title"
+extends: ../i2c
+family: open_drain        # TODO: confirm the catalogue family
+roles: []                   # TODO: list the roles exercised by the bench
+speeds: []                  # TODO: list the rates tested in the sweep
+oracle: model               # TODO: cite the independent decoder or reference spec section
+faults: []                  # TODO: list fault cases actually verified
+params:
+  half: 19                   # TODO: timer cycles per half period (-D half=...)
+
+# BEGIN INHERITED
+checks: []                  # TODO: add bus timing limits alongside the inherited I2C check
+lanes:
+  ctl:
+    pins:                   # TODO: keep matching output/input routes on each wired line
+      SCL:    {dir: out, pin: uio2, from: lane_out2, mode: open_drain}
+      SDA:    {dir: out, pin: uio3, from: lane_out3, mode: open_drain}
+      SCL_IN: {dir: in,  pin: uio2, to: lane_in2}
+      SDA_IN: {dir: in,  pin: uio3, to: lane_in3}
+    # TODO: override the program for alternate frame boundaries or turnaround.
+    # Inherited program: release both lines -> START -> drive/sample each bit
+    # (wait for released SCL to read high) -> ACK slot -> repeated START or STOP.
+    # See updi.yaml for a single-wire turnaround example.
+# END INHERITED
+
+# TODO: fill the target address/replies/stretch, command words and ACK/NACK expectations.
+test:
+  device: {model: template_device, scl: SCL, sda: SDA, addr: 0x50, reply: [0xC3, 0x5A], stretch: 300}
+  data:          # S = 0x100, P = 0x200, R = 0x400, N = 0x800
+    - 0x1A0      # S, 0x50 write
+    - 0x012
+    - 0x034
+    - 0x2A5      # 0xA5, P
+    - 0x1A1      # S, 0x50 read
+    - 0x400      # read, ACK
+    - 0xE00      # read, NACK, P
+    - 0x1A2      # S, 0x51 write: no target
+    - 0x200      # P (write 0x00 to nobody, then STOP)
+  send: {lane: ctl, word: "d"}
+  receive:
+    lane: ctl
+    word: "w & 0x1FF"
+    expect_list: [0x140, 0x024, 0x068, 0x14A, 0x142, 0x186, 0x0B5, 0x145, 0x001]
+  decode:
+    oracle: template_oracle
+    scl: SCL
+    sda: SDA
+    expect_list: [[0x50, 0, [0x12, 0x34, 0xA5]], [0x50, 1, [0xC3, 0x5A]], [0x51, 0, [0x00]]]
+  device_expect: [[0x50, 0, [0x12, 0x34, 0xA5]], [0x50, 1, [0xC3, 0x5A]]]

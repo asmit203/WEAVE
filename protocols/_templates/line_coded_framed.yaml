@@ -1,0 +1,55 @@
+# CRC -> stuffer -> pin, based on test/test.py::test_can_chain_tx.
+name: line_coded_framed
+title: "TODO protocol title"
+family: line_coded_framed    # TODO: confirm the catalogue family
+roles: []                    # TODO: list the roles exercised by the bench
+speeds: []                   # TODO: list the rates tested in the sweep
+oracle: model                # TODO: cite the independent decoder or reference spec section
+faults: []                   # TODO: list fault cases actually verified
+params:
+  period: 64                 # TODO: clocks per line bit (-D period=...)
+  polynomial: 0x1021         # TODO: CRC polynomial
+  crc_initial: 0xFFFF        # TODO: CRC initialization value
+  stuff_run: 5               # TODO: run length that causes stuffing
+
+# BEGIN INHERITED
+checks:
+  # TODO: add framing and data-rate limits for the target spec.
+  - {expr: "period >= 64", msg: "allow the starter thread time to switch from payload to CRC"}
+  - {expr: "(stuff_run >= 2) & (stuff_run <= 15)", msg: "stuffing run must be 2..15"}
+lanes:
+  tx:
+    config: {div: period * 256, bcn: 16}  # TODO: payload and CRC are both 16 bits in this starter
+    misc: [tmr_on, oe_all]
+    mux: {lane_out2: pool_line}
+    pins:                    # TODO: map TX and any transceiver or RX pins
+      TXD: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop
+          li r0, 0xFFFF
+          li r1, 0xFFFF
+      idle:
+          mov sh_load, r0     ; TODO: set idle level
+          act crc_init, stuff_off
+          wait !tx_empty
+          act crc_init, stuff_on
+          act tmr_restart, bc_clear, sh_load_tx
+          clrf bdone
+          wait bdone          ; TODO: add headers, delimiters and phase changes
+          act crc_out
+          act bc_clear
+          clrf bdone
+          wait bdone
+          act tmr_stop
+          jmp idle
+# END INHERITED
+
+pool:
+  crc: {lane: tx, w: 16, poly: polynomial, init: crc_initial}  # TODO: configure CRC width/direction
+  st: {lane: tx, n: stuff_run, any: 1}                         # TODO: set stuffing rule
+
+test:                        # TODO: add spec vectors, capture arguments and negative cases
+  data: [0x0000, 0xF83E]
+  send: {lane: tx, word: 0xFFFF0000 | d}
+  drain_cycles: 100 * period
+  decode: {oracle: template_oracle, pin: TXD}

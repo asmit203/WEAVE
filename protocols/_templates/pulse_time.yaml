@@ -1,0 +1,40 @@
+# Pulse time family starter.
+name: pulse_time
+title: "TODO protocol title"
+extends: ../irda_sir
+family: pulse_time          # TODO: confirm the catalogue family
+roles: []                   # TODO: list the roles exercised by the bench
+speeds: []                  # TODO: list the rates tested in the sweep
+oracle: model               # TODO: cite the independent decoder or reference spec section
+faults: []                  # TODO: list fault cases actually verified
+params:
+  period: 521                # TODO: core clocks per bit (-D period=...)
+  div: 8333                  # TODO: Q8 clocks per pulse tick (-D div=...)
+
+# BEGIN INHERITED
+checks:                     # TODO: constrain the codec tick and symbol lengths from the spec
+  - {expr: "div >= 512", msg: "pulse tick needs at least two core clocks"}
+lanes:
+  tx:
+    pins:                   # TODO: map the codec output pin and polarity
+      IR_TX: {dir: out, pin: uo0, from: lane_out2}
+    # TODO: override program to add leader, trailer or inter-frame idle.
+    # Inherited program: load symbols -> pulse_start -> wait bdone and pulse_done
+    # -> pulse_stop -> stop timer -> repeat.
+# END INHERITED
+
+pool:                       # TODO: encode the spec's symbol segments (pc_seg in the config map)
+  pc:
+    lane: tx
+    misc: 0                  # one-bit symbols, idle level 0 (dark)
+    # Packed IrDA SIR segments. Symbol 0 is 3 ticks high then 13 ticks low.
+    # Symbol 1 is 16 ticks low.
+    seg: [259, 525, 0, 0, 528, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+# TODO: fill symbol data, FIFO packing and waveform expectations.
+test:
+  timeout_cycles: 2000000
+  drain_cycles: "36 * period"   # FIFO holds 3 frames past the last push
+  data: [0x00, 0xFF, 0x55, 0xAA, 0xC0, 0x7E, 0x01, 0x80]
+  send: {lane: tx, codec: uart}
+  decode: {oracle: template_oracle, pin: IR_TX}

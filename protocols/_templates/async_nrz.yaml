@@ -1,0 +1,61 @@
+# Async nrz family starter.
+name: async_nrz
+title: "TODO protocol title"
+extends: ../uart
+family: async_nrz        # TODO: confirm the catalogue family
+roles: []                   # TODO: list the roles exercised by the bench
+speeds: []                  # TODO: list the rates tested in the sweep
+oracle: model               # TODO: cite the independent decoder or reference spec section
+faults: []                  # TODO: list fault cases actually verified
+params:
+  period: 20                 # TODO: core clocks per bit (-D period=...)
+  data_bits: 8               # TODO: payload width
+  parity: 0                  # TODO: parity mode (see uart.yaml)
+  stop_half_bits: 2          # TODO: stop length in half bits
+  rx_period_offset_pct: 0    # TODO: sweep independent RX clock offset
+  lat: 2                     # TODO: verify RX sampler latency for the chosen route
+
+# BEGIN INHERITED
+checks:                     # TODO: add break and idle-gap limits here
+  - {expr: "rx_period_offset_pct > -100", msg: "RX bit period must be positive"}
+lanes:
+  tx:
+    pins:                   # TODO: map TX and any driver-enable pin
+      TXD: {dir: out, pin: uo0, from: lane_out2}
+    # TODO: override program for breaks, frame gaps or driver enable (modbus_rtu.yaml).
+    # Inherited TX program: idle high -> wait !tx_empty -> load word and restart timer
+    # -> wait bdone -> stop timer -> repeat.
+  rx:
+    pins:                   # TODO: map RX and configure edge polarity / inversion
+      RXD: {dir: in, pin: ui0, to: lane_in0}
+    # Inherited edge_frame config handles RX without a program.
+# END INHERITED
+
+# TODO: replace loopback, data, FIFO codecs and capture pins for the wire framing.
+test:
+  loopback: {TXD: RXD}
+  loopback_idle_high: true    # hold RX at idle until the transmitter has initialized
+  loopback_jitter: 8         # random 0..7-cycle loopback delay per frame
+  loopback_idle: "(data_bits + 4) * period"
+  timeout_cycles: "max(2000000, 40 * period)"
+  drain_cycles: "max(2000, 4 * period)"
+  data:
+    - "0x155 & ((1 << data_bits) - 1)"
+    - "0x0A3 & ((1 << data_bits) - 1)"
+    - 0
+    - "(1 << data_bits) - 1"
+    - 0x0F
+    - "1 << (data_bits - 1)"
+    - 1
+    - "(1 << data_bits) - 2"
+    - "(1 << (data_bits - 1)) - 1"
+    - "0x13C & ((1 << data_bits) - 1)"
+    - "0x0C3 & ((1 << data_bits) - 1)"
+    - "0x15A & ((1 << data_bits) - 1)"
+    - "0x096 & ((1 << data_bits) - 1)"
+    - "0x169 & ((1 << data_bits) - 1)"
+    - 0x10
+    - "0x0EF & ((1 << data_bits) - 1)"
+  send: {lane: tx, codec: uart}
+  decode: {oracle: template_oracle, pin: TXD}
+  receive: {lane: rx, codec: uart}
