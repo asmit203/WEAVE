@@ -1,15 +1,15 @@
 {
-  "counted_total": 60,
+  "counted_total": 62,
   "target": 60,
   "design_set": {
-    "l2_and_l3": 0,
+    "l2_and_l3": 19,
     "total": 20
   },
   "families": {
     "Async NRZ family (UART core)": 13,
     "Synchronous clocked serial": 19,
     "Open-drain / multi-drop": 7,
-    "Pulse-time coded (pulse codec block)": 8,
+    "Pulse-time coded (pulse codec block)": 10,
     "Line-coded / framed": 10,
     "Parallel / display": 3,
     "Stretch": 0
@@ -57,7 +57,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -707,7 +707,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -756,7 +756,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -805,7 +805,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -1056,7 +1056,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -1494,7 +1494,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -1547,7 +1547,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -1697,7 +1697,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -1887,7 +1887,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -2064,17 +2064,17 @@
           "oracle": "Commodore 64 Programmer's Reference Guide, chapter 6, figure 6-4 and Serial Bus Timing",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "commodore_iec"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
@@ -2114,17 +2114,17 @@
           "oracle": "Apple ADB Manager chapter 5 and Microchip AN591 timing diagrams",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "apple_adb"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
@@ -2226,7 +2226,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -2297,7 +2297,7 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F",
       "oracle_target": "own model",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "rc_ppm",
@@ -2312,18 +2312,18 @@
           "oracle": "independent RC CPPM edge-interval model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": null,
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
-              "status": "FAIL",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
-              "detail": "FAIL independent oracle rc_ppm: CPPM frame period 22517 us, expected 22500 us",
+              "status": "PASS",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "detail": null,
               "protocol": "rc_ppm"
             },
             "L2": {
-              "status": "FAIL",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
-              "detail": "independent oracle rc_ppm: CPPM frame period 22517 us, expected 22500 us"
+              "status": "PASS",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "detail": null
             },
             "L3": {
               "status": "-",
@@ -2336,7 +2336,7 @@
               "detail": null
             }
           },
-          "reason": "Missing passing L2 or L3 evidence"
+          "reason": null
         }
       ]
     },
@@ -2346,7 +2346,7 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "D",
       "oracle_target": "sigrok `ir_nec`",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "nec_ir",
@@ -2362,16 +2362,17 @@
           "oracle": "sigrok ir_nec (address, command, inverses and repeat)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": null,
+          "commit_verified": "0354a98e294883431303ed4bc42e40338fddca13",
           "evidence": {
             "L1": {
-              "status": "-",
-              "commit": null,
-              "detail": null
+              "status": "PASS",
+              "commit": "0354a98e294883431303ed4bc42e40338fddca13",
+              "detail": null,
+              "protocol": "nec_ir"
             },
             "L2": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "0354a98e294883431303ed4bc42e40338fddca13",
               "detail": null
             },
             "L3": {
@@ -2385,7 +2386,7 @@
               "detail": null
             }
           },
-          "reason": "Missing passing L2 or L3 evidence"
+          "reason": null
         }
       ]
     },
@@ -2459,17 +2460,17 @@
           "oracle": "SIRC timing and field model (Realtek Ameba IR Sony Data, figures 2-3)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "sony_sirc"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
@@ -2622,7 +2623,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -2657,17 +2658,17 @@
           "oracle": "NXP AN1731 figure 2, table 3 and Message Structure",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "j1850_vpw"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
@@ -2904,17 +2905,17 @@
           "oracle": "Kansas City format, Tarbell Cassette Interface manual, Using the Tarbell Cassette Interface for the Kansas City Format",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "kansas_city"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
@@ -2972,7 +2973,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -3026,7 +3027,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -3078,7 +3079,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -3130,7 +3131,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -3179,7 +3180,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -3215,17 +3216,17 @@
           "oracle": "MIL-STD-1553B sections 4.3.3.2-4.3.3.5 and 4.3.3.8",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "mil1553"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
@@ -3282,7 +3283,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -3332,7 +3333,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -3369,17 +3370,17 @@
           "oracle": "SMPTE ST 12-1:2014 sections 9.1-9.3 and tables 2-4",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "smpte_ltc"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
@@ -3508,17 +3509,17 @@
           "oracle": "Arm DDI0314H table 11.11, direct ITM software stimulus",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "arm_swo_manchester"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
@@ -3573,7 +3574,7 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
+              "status": "PASS",
               "commit": null,
               "detail": null
             },
@@ -3657,17 +3658,17 @@
           "oracle": "HUB75 shift-register and latch/blanking panel model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null,
               "protocol": "hub75"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
               "detail": null
             },
             "L3": {
