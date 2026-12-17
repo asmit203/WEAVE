@@ -599,11 +599,16 @@ def make_device(spec, params, data, evaluate):
 
 # BEGIN factory hooks: onewire
 class OneWireTarget:
-    """DS18B20 standard-speed Read ROM on a single pulled-up DQ line."""
+    """DS18B20 standard or preconfigured DS2431 overdrive Read ROM."""
 
-    def __init__(self, sig, serial):
+    def __init__(self, sig, serial, overdrive=False):
         self.sig = sig
-        prefix = bytes([0x28, *serial])
+        self.reset_min = 48 if overdrive else 480
+        self.presence_delay, self.presence_width = (4, 16) if overdrive else (30, 120)
+        self.read_start, self.read_end = (30, 360) if overdrive else (120, 3300)
+        self.short_max = 2 if overdrive else 15
+        self.zero_min, self.zero_max = (6, 16) if overdrive else (60, 120)
+        prefix = bytes([0x2D if overdrive else 0x28, *serial])
         rom = prefix + bytes([frames.crc8_maxim(prefix)])
         self.rom_bits = [(byte >> bit) & 1 for byte in rom for bit in range(8)]
         self.got = []
@@ -626,24 +631,24 @@ class OneWireTarget:
             if self.read_index is not None:
                 assert self.read_index < len(self.rom_bits), "extra 1-Wire read slot"
                 if not self.rom_bits[self.read_index]:
-                    self.pull_from = self.clock + 120      # respond 2 us into the slot
-                    self.pull_until = self.clock + 3300    # release before end of slot
+                    self.pull_from = self.clock + self.read_start
+                    self.pull_until = self.clock + self.read_end
         elif not self.prev and master:
             low = self.clock - self.fall
-            if low >= 480 * 60:
+            if low >= self.reset_min * 60:
                 self.command = []
                 self.read_index = None
                 self.ready = True
-                self.pull_from = self.clock + 30 * 60
-                self.pull_until = self.clock + 150 * 60
+                self.pull_from = self.clock + self.presence_delay * 60
+                self.pull_until = self.pull_from + self.presence_width * 60
             elif self.read_index is not None:
-                assert 60 <= low <= 15 * 60, f"bad 1-Wire read initiation: {low} clocks"
+                assert 60 <= low <= self.short_max * 60, f"bad 1-Wire read initiation: {low} clocks"
                 self.read_index += 1
             elif self.ready:
-                if 60 <= low <= 15 * 60:
+                if 60 <= low <= self.short_max * 60:
                     self.command.append(1)
                 else:
-                    assert 60 * 60 <= low <= 120 * 60, f"bad 1-Wire write slot: {low} clocks"
+                    assert self.zero_min * 60 <= low <= self.zero_max * 60, f"bad 1-Wire write slot: {low} clocks"
                     self.command.append(0)
                 if len(self.command) == 8:
                     opcode = sum(bit << i for i, bit in enumerate(self.command))
@@ -655,7 +660,7 @@ class OneWireTarget:
 
 
 def factory_onewire_device(spec, params, data, evaluate):
-    return OneWireTarget(spec["sig"], spec["serial"])
+    return OneWireTarget(spec["sig"], spec["serial"], spec.get("overdrive", False))
 # END factory hooks: onewire
 
 
