@@ -205,3 +205,31 @@ def arinc429(cap, params):
         data = sum(bit << i for i, bit in enumerate(bits[8:31], start=8))
         words.append([label | data, sum(bits) % 2])
     return words
+
+
+def irda_sir(cap, params):
+    """IrDA Serial Infrared Physical Layer v1.4 §4.2 Tables 2–3 and B.3 Fig. 13.
+
+    Decode active-high encoder pulses at the 60 MHz design clock, anchored
+    to the start pulse of each 8N1 character.
+    """
+    period = params["period"]
+    pulses = [(start, end) for start, end, level in _runs(cap["IR_TX"]) if level]
+    values = []
+    anchor = None
+    for start, end in pulses:
+        width = end - start
+        # Table 2 allows the fixed shortest SIR pulse even at slower baud rates.
+        assert 60 * 1.41 - 1 <= width <= 0.257 * period + 1, (
+            f"IrDA pulse of {width} clocks outside SIR limits"
+        )
+        if anchor is None or start - anchor >= 19 * period // 2:
+            anchor = start
+            values.append(0xFF)
+            continue
+        index = (start - anchor + period // 2) // period
+        assert 1 <= index <= 8 and abs(start - anchor - index * period) <= period // 25 + 1, (
+            f"IrDA pulse at {(start - anchor) / period:.3f} bits outside data grid"
+        )
+        values[-1] &= ~(1 << (index - 1))
+    return values

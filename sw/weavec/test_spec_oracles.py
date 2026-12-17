@@ -2,6 +2,7 @@
 import pytest
 
 from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
+from spec_oracles import irda_sir
 
 
 def _iso_capture(*attempts):
@@ -74,3 +75,14 @@ def test_arinc429_label_parity_and_null_gap():
     assert arinc429(capture(word[:-1] + "0", 64), {"period": 16}) == [[0x100 | 0o260, 0]] * 2
     with pytest.raises(AssertionError, match="interword gap"):
         arinc429(capture(word, 48), {"period": 16})
+
+
+def test_irda_sir_fig13_pulse_encoding():
+    # Start, data 0xAA LSB first, stop. Optical pulses encode the zeros.
+    line = [0] * 520
+    for symbol in "0010101011":
+        line.extend(([1] * 98 + [0] * 422) if symbol == "0" else [0] * 520)
+    assert irda_sir({"IR_TX": line}, {"period": 520}) == [0xAA]
+    line[520 + 9 * 520:520 + 9 * 520 + 98] = [1] * 98
+    with pytest.raises(AssertionError, match="data grid"):
+        irda_sir({"IR_TX": line}, {"period": 520})
