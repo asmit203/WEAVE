@@ -487,3 +487,8 @@ wire values, peer transactions and host RX values for profiles that receive.
   listener hold-off. Talk turnaround, multiple devices, timeout recovery and
   5 V electrical behavior remain open.
   [Commodore 64 Programmer's Reference Guide, figure 6-4](https://www.commodore.ca/manuals/c64_programmers_reference/c64_programmers_reference_guide-06-input_output_guide.pdf#page=30)
+- **Apple Desktop Bus.** This controller exercises two-byte Listen and Talk
+  data packets and a stop-bit service request from the fixture. Reset,
+  collision detection, wider packets and the 5 V level shifter remain open.
+  [Apple ADB Manager, chapter 5](https://developer.apple.com/library/archive/documentation/mac/pdf/Devices/ADB_Manager.pdf#page=7)
+  [Microchip AN591 timing](https://ww1.microchip.com/downloads/en/AppNotes/00591b.pdf#page=2)

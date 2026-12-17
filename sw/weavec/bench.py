@@ -2781,3 +2781,96 @@ def factory_commodore_iec_device(spec, params, data, evaluate):
 
 DEVICES["factory_commodore_iec"] = factory_commodore_iec_device
 # END factory hooks: commodore_iec
+
+
+# BEGIN factory hooks: apple_adb
+class AppleAdbPeripheral:
+    """Listen register 2, Talk register 0, and a service request at address 2."""
+
+    def __init__(self):
+        self.got = []
+        self.clock = 0
+        self.host = 1
+        self.line = 1
+        self.last_edge = 0
+        self.state = "idle"
+        self.bits = []
+        from collections import deque
+
+        self.events = deque()
+        self.peer = 1
+
+    def initial(self):
+        return {"ADB": 1}
+
+    def step(self, out):
+        self.clock += 1
+        host = out["ADB"]
+        if host != self.host:
+            self.edge(host, self.clock - self.last_edge)
+            self.host = host
+            self.last_edge = self.clock
+        peer = self.peer_level()
+        resolved = host & peer
+        if resolved == self.line:
+            return {}
+        self.line = resolved
+        return {"ADB": resolved}
+
+    def edge(self, host, width):
+        if self.state == "idle" and host and width >= 750 * 60:
+            assert width <= 850 * 60, "ADB attention too long"
+            self.state = "sync"
+        elif self.state == "sync" and not host:
+            assert 65 * 60 <= width <= 75 * 60, "ADB sync duration"
+            self.bits.clear()
+            self.state = "command"
+        elif self.state == "command" and host:
+            assert 30 * 60 <= width <= 72 * 60, "ADB command low duration"
+            self.bits.append(int(width < 50 * 60))
+            if len(self.bits) == 9:
+                assert self.bits[-1] == 0, "ADB command stop must be zero"
+                command = int("".join(map(str, self.bits[:8])), 2)
+                self.got.append(command)
+                self.state = "idle"
+                if command == 0x2A:
+                    self.state = "listen_sync"
+                elif command == 0x3C:
+                    self.events.append((self.last_edge + 300 * 60, 1))
+                elif command == 0x2C:
+                    self.reply(self.clock + 200 * 60, 0xA631)
+        elif self.state == "command" and not host and len(self.bits) == 8:
+            command = int("".join(map(str, self.bits)), 2)
+            if command == 0x3C:
+                self.events.append((self.clock + 30 * 60, 0))
+
+        elif self.state == "listen_sync" and not host:
+            assert 140 * 60 <= width <= 260 * 60, "ADB Listen stop-to-start delay"
+            self.bits.clear()
+            self.state = "listen"
+        elif self.state == "listen" and host:
+            assert 30 * 60 <= width <= 72 * 60, "ADB Listen bit width"
+            self.bits.append(int(width < 50 * 60))
+            if len(self.bits) == 18:
+                assert self.bits[0] == 1 and self.bits[-1] == 0, "ADB Listen start or stop"
+                self.got.append(int("".join(map(str, self.bits[1:-1])), 2))
+                self.state = "idle"
+
+    def reply(self, start, word):
+        for bit in [1, *((word >> i) & 1 for i in range(15, -1, -1)), 0]:
+            self.events.append((start, 0))
+            self.events.append((start + (35 if bit else 65) * 60, 1))
+            start += 100 * 60
+
+    def peer_level(self):
+        while self.events and self.events[0][0] <= self.clock:
+            _, self.peer = self.events.popleft()
+        return self.peer
+
+
+def factory_apple_adb_device(spec, params, data, evaluate):
+    return AppleAdbPeripheral()
+
+
+DEVICES["factory_apple_adb"] = factory_apple_adb_device
+# END factory hooks: apple_adb
