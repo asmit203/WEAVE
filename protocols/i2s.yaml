@@ -26,6 +26,7 @@ lanes:
       BCLK: {dir: out, pin: uio3, from: lane_out3}
     program: |2
           wait tx_full
+      fault_fire:
           act tmr_restart
           wait sig3
   capture:
@@ -52,3 +53,26 @@ test:
       match: "^(?:Left|Right) channel: [0-9a-f]{8}$"
       expect: ["Left channel: 96a53c77", "Right channel: e182d940"]
   drain_cycles: "div * 200 / 256"
+fault_profiles:
+  - name: left_sign_flip
+    type: flip
+    lane: data
+    pos: 1
+    mag: 2                  # two half strobes span one BCLK sample
+    params: {div: 3750}
+    test: &silence
+      frames: {kind: i2s, words: [0, 0]}
+      sigrok: []
+    expect:
+      decode: {expect_list: [0x80000000, 0]}
+      device_expect: [0x80000000, 0]
+  - name: right_sample_glitch
+    type: glitch
+    lane: data
+    pos: 69
+    mag: div / 128          # start after the preceding sample and cover one BCLK period
+    params: {div: 3750}
+    test: *silence
+    expect:
+      decode: {expect_list: [0, 0x20000000]}
+      device_expect: [0, 0x20000000]
