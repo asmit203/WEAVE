@@ -708,3 +708,58 @@ def build_i2c_target(spec, params):
 
 
 BUILDERS["i2c_target"] = build_i2c_target
+# Bosch CAN Specification 2.0, Part B, sections 3.2.1 and 5.
+def can_bits(identifier, extended, payload):
+    def field(value, width):
+        return [int(bit) for bit in f"{value:0{width}b}"]
+
+    if extended:
+        header = field(identifier >> 18, 11) + [1, 1] + field(identifier & 0x3FFFF, 18) + [0, 0, 0]
+    else:
+        header = field(identifier, 11) + [0, 0, 0]
+    data = [bit for octet in payload for bit in field(octet, 8)]
+    return [0] + header + field(len(payload), 4) + data
+
+
+def can_crc15(bits):
+    # Polynomial long division of the unstuffed frame followed by 15 zeros.
+    value = int("".join(map(str, bits)), 2) << 15
+    divisor = 0xC599
+    while value.bit_length() >= divisor.bit_length():
+        value ^= divisor << (value.bit_length() - divisor.bit_length())
+    return [int(bit) for bit in f"{value:015b}"]
+
+
+def can_wire_frame(message):
+    data = can_bits(*message)
+    result = []
+    for bit in data + can_crc15(data):
+        result.append(bit)
+        if len(result) >= 5 and result[-5:] == [bit] * 5:
+            result.append(1 - bit)
+    return result + [1] * 13
+
+
+def can_test_messages():
+    # The final comparison differs inside the base identifier. The winning
+    # extended identifier and payload cannot be reconstructed from the TX word.
+    return [(0x301, False, [0x00]), (0x1C00023F, True, [0xFF, 0xF8]),
+            (0x601, False, [0xAA])], (0x04200001, True, [0xF0])
+
+
+def build_can(spec, params):
+    sent, contender = can_test_messages()
+    tx = []
+    for message in sent:
+        bits = can_bits(*message)
+        for pos in range(0, len(bits), 16):
+            chunk = bits[pos:pos + 16]
+            word = int("".join(map(str, chunk)), 2) << (32 - len(chunk))
+            tx.append(Raw(word | len(chunk) | (32 if pos + 16 >= len(bits) else 0)))
+    messages = sent[:2] + [contender]
+    received = [item for identifier, _, data in messages
+                for item in (identifier, int.from_bytes(bytes(data), "big"))]
+    return {"tx": tx, "line": received, "messages": messages, "device": messages}
+
+
+BUILDERS["can"] = build_can

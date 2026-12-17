@@ -1,0 +1,326 @@
+# TX FIFO chunks contain up to 16 unstuffed bits in the upper half (MSB first).
+# The low half is the bit count, plus 32 on the final chunk. Keep each
+# frame's next chunk queued. RX publishes the identifier and a big-endian
+# payload word after CRC and EOF verification, with a two-octet RX limit.
+name: can
+title: Classical CAN 2.0A/B
+family: line_coded_framed
+roles: [transmitter, receiver, arbitration loser]
+speeds: [500 kbit/s, 125 kbit/s]
+oracle: sigrok can + Bosch CAN 2.0 Part B framing and CRC-15
+faults: [arbitration loss]
+params:
+  period: 120
+  sample: 60
+checks:
+  - {expr: "(period == 120) | (period == 480)", msg: "select 500 or 125 kbit/s at 60 MHz"}
+  - {expr: "(sample == 60) | (sample == 70)", msg: "select the 60 or 70 percent RX sample point"}
+slots: [2, 3, 2, 4, 2, 3, 2, 6]
+lanes:
+  tx:
+    thread: 2
+    config: {div: period * 256, msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      TX: {dir: out, pin: uio0, from: lane_out0, mode: open_drain}
+      TX_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          act tmr_stop
+          setp 1, 1, 1
+      idle:
+          wait !tx_empty
+          wait !sig3             ; RX owns the bus until EOF or recovery
+          wait pin0
+          act sh_load_tx
+          ldi r0, 0               ; left-aligned CRC-15
+          ldi r2, 21              ; last five physical bits, initially alternating
+          mov r1, sh_lo
+          sig 0
+          clrf tick
+          act tmr_restart
+      bit:
+          cmpi r2, 0
+          jf eq, stuff_one
+          cmpi r2, 31
+          jf eq, stuff_zero
+          mov r3, sh_hi
+          shr r3, r3, 15
+          jnz r3, one_bit
+      zero_bit:
+          shr r3, r0, 15
+          shl r0, r0, 1
+          jz r3, zero_crc
+          li r3, 0x8B32
+          xor r0, r3
+      zero_crc:
+          shl r2, r2, 1
+          andi r2, 31
+          act sh_step
+          wait tick
+          setp 1, 1, 0
+          jmp sent
+      one_bit:
+          shr r3, r0, 15
+          shl r0, r0, 1
+          jnz r3, one_crc
+          li r3, 0x8B32
+          xor r0, r3
+      one_crc:
+          shl r2, r2, 1
+          andi r2, 31
+          ori r2, 1
+          act sh_step
+          wait tick
+          setp 1, 1, 1
+          nop
+          nop
+          nop
+          jf pin0, sent
+          jmp lost
+      sent:
+          djnz r1, check_stage
+          jmp chunk
+      check_stage:
+          jz r1, chunk
+          cmpi r1, 32
+          jf eq, crc
+          cmpi r1, 64
+          jf eq, tail
+          jmp bit
+      stuff_one:
+          ldi r2, 1
+          wait tick
+          setp 1, 1, 1
+          nop
+          nop
+          nop
+          jf pin0, bit
+          jmp lost
+      stuff_zero:
+          ldi r2, 30
+          wait tick
+          setp 1, 1, 0
+          jmp bit
+      chunk:
+          wait !tx_empty
+          act sh_load_tx
+          nop
+          mov r1, sh_lo
+          jmp bit
+      crc:
+          mov r3, r0
+          mov sh_load, r2        ; the high half is r3, the low half is unused
+          ldi r1, 79
+          jmp bit
+      tail:
+          cmpi r2, 0
+          jf eq, last_one
+          cmpi r2, 31
+          jf eq, last_zero
+          jmp trailer
+      last_one:
+          wait tick
+          setp 1, 1, 1
+          jmp trailer
+      last_zero:
+          wait tick
+          setp 1, 1, 0
+      trailer:
+          wait tick
+          setp 1, 1, 1           ; CRC delimiter, ACK slot, EOF and IFS
+          ldi r0, 12
+      intermission:
+          wait tick
+          djnz r0, intermission
+          act tmr_stop
+          wait sig0
+          jmp idle
+      lost:
+          act tmr_stop
+          wait sig0
+          cmpi r1, 32
+          jf lt, discard
+          jmp idle
+      discard:
+          wait !tx_empty
+          act sh_load_tx
+          nop
+          mov r1, sh_lo
+          cmpi r1, 32
+          jf lt, discard
+          jmp idle
+  rx:
+    thread: 3
+    config:
+      div: period * 256
+      phase: period - period * sample // 100 + 10
+      emode0: 2
+      msb: 1
+      rxdir: 1
+      manual_rx_commit: 1
+    misc: [tmr_on]
+    mux: {edge0_in: lane_in0, sampler_in: lane_in0}
+    pins:
+      RX_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          act tmr_stop
+      arm:
+          act bc_clear, sh_clear
+          act coder_reset
+          act stuff_on
+          clrf edge0
+          clrf stuff_err
+          clrf crc_ok
+          clrf crc_bad
+          wait edge0
+          act tmr_restart
+          sig 3
+          sig 1
+      prefix:
+          mov r2, bcnt
+          cmpi r2, 14
+          jnf eq, prefix
+          mov r0, sh_lo
+          mov r2, r0
+          andi r2, 1
+          shr r0, r0, 2
+          ldi r1, 0
+          jz r2, standard
+      extension:
+          mov r2, bcnt
+          cmpi r2, 32
+          jnf eq, extension
+          mov r2, sh_hi
+          andi r2, 3
+          shl r1, r0, 2
+          or r1, r2
+          mov r0, sh_lo
+      ext_dlc:
+          mov r2, bcnt
+          cmpi r2, 39
+          jnf eq, ext_dlc
+          jmp dlc
+      standard:
+          mov r2, bcnt
+          cmpi r2, 19
+          jnf eq, standard
+      dlc:
+          mov r3, sh_lo
+          andi r3, 15
+          cmpi r3, 3
+          jnf lt, bad_frame
+          shl r3, r3, 3
+          addi r3, 15
+          act bc_clear
+      crc_end:
+          mov r2, bcnt
+          cmp r2, r3
+          jnf eq, crc_end
+          act crc_check
+          wait crc_ok | crc_bad keep
+          jf crc_bad, bad_frame
+          jf stuff_err, bad_frame
+          clrf smp
+          wait smp
+          nop
+          mov r2, bcnt
+          cmp r2, r3
+          jnf eq, delimiter
+          wait smp
+          nop
+      delimiter:
+          jnf pin0, bad_frame
+          jf stuff_err, bad_frame
+          act stuff_off
+          jf sig0, no_ack
+          sig 2
+      no_ack:
+          mov r2, sh_hi          ; last two data octets before 15 CRC bits and delimiter
+          cmpi r3, 31
+          jf eq, ack_slot
+          andi r2, 255
+          cmpi r3, 23
+          jf eq, ack_slot
+          ldi r2, 0
+      ack_slot:
+          wait smp               ; ACK slot
+          ldi r3, 8
+      eof:
+          wait smp
+          jnf pin0, bad_frame
+          djnz r3, eof
+          mov rx_push, r0
+          mov rx_push, r2
+          wait sig3
+          act tmr_stop
+          jmp arm
+      bad_frame:
+          act stuff_off
+          ldi r3, 12
+      recessive:
+          wait smp
+          jnf pin0, bad_frame
+          djnz r3, recessive
+          wait sig3
+          act tmr_stop
+          jmp arm
+  ack:
+    thread: 4
+    config: {div: period * 256, phase: 16, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      ACK: {dir: out, pin: uio1, from: lane_out0, mode: open_drain}
+    program: |2
+          act tmr_stop
+          setp 1, 1, 1
+      idle:
+          wait sig1 | sig2 keep
+          jf sig2, ack
+          wait sig1
+          act tmr_restart
+          jmp idle
+      ack:
+          wait sig2
+          clrf tick
+          wait tick
+          setp 1, 1, 0
+          wait tick
+          setp 1, 1, 1
+          jmp idle
+pool:
+  crc: {lane: rx, rx: true, w: 15, poly: 0x4599}
+  st: {lane: rx, rx: true, n: 5, any: 1}
+test:
+  frames: {kind: can}
+  device: {model: can}
+  send: {lane: tx}
+  receive: {lane: rx, word: w}
+  decode: {oracle: factory_can, check: can, pin: TX}
+  sigrok:
+    - pins: [TX]
+      stack: "can:can_rx=0:nominal_bitrate={baud}:sample_point={sample}"
+      ann: can
+      forbid: "(?i)invalid|error|must be|NACK"
+      match: "^(Start of frame|Identifier: 769 .*|Full Identifier: .*|Data byte .*|CRC-15 sequence: .*|ACK slot: ACK|End of frame)$"
+      expect:
+        - Start of frame
+        - "Identifier: 769 (0x301)"
+        - "Data byte 0: 0x00"
+        - "CRC-15 sequence: 0x6da8"
+        - "ACK slot: ACK"
+        - End of frame
+        - Start of frame
+        - "Full Identifier: 469762623 (0x1c00023f)"
+        - "Data byte 0: 0xff"
+        - "Data byte 1: 0xf8"
+        - "CRC-15 sequence: 0x6bdf"
+        - "ACK slot: ACK"
+        - End of frame
+        - Start of frame
+        - "Full Identifier: 69206017 (0x4200001)"
+        - "Data byte 0: 0xf0"
+        - "CRC-15 sequence: 0x76ea"
+        - "ACK slot: ACK"
+        - End of frame
+  timeout_cycles: 300 * period
+  drain_cycles: 30 * period
