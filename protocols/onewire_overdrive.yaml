@@ -1,0 +1,41 @@
+# DS2431 Read ROM with the target already in overdrive mode.
+# Entering overdrive from a standard-speed bus is outside this profile.
+name: onewire_overdrive
+title: 1-Wire Read ROM controller (overdrive)
+extends: onewire
+family: pulse_time
+roles: [controller]
+speeds: ["125 kbps class (8.33 to 8.75 us nominal slot)"]
+oracle: "sigrok onewire_link + onewire_network, DS2431 target model"
+faults: []
+params:
+  od_slot_ticks: 20
+checks:
+  - {expr: "od_slot_ticks == min(21, max(20, od_slot_ticks))", msg: "overdrive slots use 20 to 21 ticks of 25 clocks"}
+lanes:
+  tx:
+    config: {div: "25 * 256"}
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1, idle: 1}
+    # Nominal low times are 6.25 us (write 0), 1.67 us (write 1 or read) and 50 us (reset).
+    seg: [15, "(od_slot_ticks - 15) | 768", 0, 0,
+          4, "(od_slot_ticks - 4) | 768", 0, 0,
+          4, "(od_slot_ticks - 4) | 768", 0, 0,
+          120, "120 | 768", 0, 0]
+test:
+  timeout_cycles: 80000
+  drain_cycles: 5000
+  data: [0x33]
+  send: {lane: tx, word: d}
+  receive:
+    lane: tx
+    word: w
+    expect_list: [0x2D, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xFA]
+  device: {model: factory_onewire, sig: DQ, overdrive: true, serial: [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB]}
+  sigrok:
+    - pins: [DQ]
+      stack: "onewire_link:overdrive=yes,onewire_network"
+      ann: "onewire_network"
+      expect: ["Reset/presence: true", "ROM command: 0x33 'Read ROM'", "ROM: 0xfaab89674523012d"]

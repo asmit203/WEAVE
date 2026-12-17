@@ -1,0 +1,59 @@
+# WS2812B and SK6812 RGBW. FIFO words are MSB first, in wire order GRB(W).
+name: ws2812
+title: WS2812 / SK6812 LED transmitter
+extends: _templates/pulse_time
+family: pulse_time
+roles: [transmitter]
+speeds: ["800 kbps"]
+oracle: "sigrok rgb_led_ws281x (RGB fields) and independent Worldsemi/SK6812 timing and word model"
+faults: []
+params:
+  word_bits: 24
+  reset_us: 280
+checks:
+  - {expr: "(word_bits - 24) * (word_bits - 32) == 0", msg: "choose 24-bit GRB or 32-bit GRBW"}
+  - {expr: "reset_us == min(280, max(80 if word_bits == 32 else 50, reset_us))", msg: "reset must be 50 to 280 us (80 to 280 us for SK6812 RGBW)"}
+lanes:
+  tx:
+    config: {div: 640, bcn: word_bits, msb: 1, manual_rx_commit: 1}
+    pins:
+      DIN: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act coder_reset
+          act tmr_restart
+      latch:
+          li r0, (reset_us * 3 + 31) >> 5
+          ldi r1, 2
+      dark:
+          mov pool_in, r1
+          wait pulse_done
+          djnz r0, dark
+          wait !tx_empty
+          act sh_load_tx, bc_clear
+          clrf bdone
+          act pulse_start
+          wait bdone
+          act pulse_stop
+          clrf pulse_done
+          wait pulse_done
+          jmp latch
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1}                   # two-bit symbol table, idle low
+    # 30 ticks of 2.5 clocks per bit. Symbol 2 holds low for 256 ticks.
+    seg: ["8 | 256", "22 | 512", 0, 0,
+          "16 | 256", "14 | 512", 0, 0,
+          512, 0, 0, 0,
+          0, 0, 0, 0]
+test:
+  drain_cycles: "4 * (reset_us * 60 + word_bits * 75 + 1500)"
+  data: [0, "(1 << word_bits) - 1", "(0xA53C79 << (word_bits - 24)) | (0x96 if word_bits == 32 else 0)"]
+  send: {lane: tx, word: "d << (32 - word_bits)"}
+  decode: {oracle: factory_ws2812, pin: DIN}
+  sigrok:
+    - pins: [DIN]
+      stack: rgb_led_ws281x
+      ann: "rgb_led_ws281x=rgb"
+      match: "(#[0-9a-f]{6})"
+      expect: ["#000000", "#ffffff", "#3ca579"]

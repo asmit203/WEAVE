@@ -1,0 +1,72 @@
+# Eight-channel CPPM profile. FIFO entries are channel intervals in us, eight
+# per frame. The sync interval fills out a constant frame period.
+name: rc_ppm
+title: RC CPPM transmitter
+extends: _templates/pulse_time
+family: pulse_time
+roles: [transmitter]
+speeds: ["20 to 22.5 ms frame period"]
+oracle: "independent RC CPPM edge-interval model"
+faults: []
+params:
+  frame_us: 22500
+checks:
+  - {expr: "frame_us == min(22500, max(20000, frame_us))", msg: "CPPM frame period must be 20 to 22.5 ms"}
+lanes:
+  tx:
+    config: {div: "60 * 256", msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    mux: {lane_out2: sout}
+    pins:
+      PPM: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          setp 4, 4, 0
+          act tmr_stop
+      next:
+          wait !tx_empty
+          li r3, frame_us
+          ldi r1, 8
+      channel:
+          wait !tx_empty
+          act sh_load_tx
+          mov r0, sh_lo
+          sub r3, r0
+      interval:
+          li r2, 300
+          sub r0, r2
+          setp 4, 4, 4
+          act tmr_restart
+          clrf tick
+      marker:
+          wait tick
+          djnz r2, marker
+          setp 4, 4, 0
+      space:
+          wait tick
+          djnz r0, space
+          cmpi r1, 0
+          jf eq, end
+          djnz r1, channel
+          mov r0, r3
+          jmp interval
+      end:
+          jnf tx_empty, next
+          ; A final marker closes the preceding sync interval on an idle bus.
+          li r2, 300
+          setp 4, 4, 4
+          act tmr_restart
+          clrf tick
+      trailing:
+          wait tick
+          djnz r2, trailing
+          setp 4, 4, 0
+          act tmr_stop
+          jmp next
+pool: {}
+test:
+  drain_cycles: "(frame_us - 1500) * 60"
+  frames:
+    kind: rc_ppm
+    list: [[1000, 2000, 1100, 1900, 1250, 1750, 1490, 1510]]
+  send: {lane: tx, word: d}
+  decode: {oracle: factory_rc_ppm, pin: PPM}

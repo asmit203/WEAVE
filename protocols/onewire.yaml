@@ -1,0 +1,95 @@
+# DS18B20 Rev. 6, Initialization and 1-Wire Signaling: standard-speed Read ROM.
+name: onewire
+title: 1-Wire Read ROM controller
+extends: _templates/pulse_time
+family: pulse_time
+roles: [controller]
+speeds: ["standard speed (65 to 75 us nominal slot)"]
+oracle: "sigrok onewire_link + onewire_network, DS18B20 target model"
+faults: []
+params:
+  slot_ticks: 26
+checks:
+  - {expr: "slot_ticks == min(30, max(26, slot_ticks))", msg: "standard-speed slots use 26 to 30 ticks of 2.5 us"}
+lanes:
+  tx:
+    config: {div: "150 * 256", bcn: 8, emode0: 1, emode1: 2, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all]
+    mux: {edge0_in: lane_in0, edge1_in: lane_in0, lane_out2: pool_line}
+    # Edge detector 0 sees the reset release; 1 then sees the target presence.
+    pins:
+      DQ: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+      DQ_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          act tmr_stop
+          act coder_reset
+      next:
+          wait !tx_empty
+          act sh_load_tx, bc_clear, tmr_restart
+          ldi r0, 3
+          clrf edge0
+          clrf pulse_done
+          mov pool_in, r0
+          wait edge0
+          clrf edge1
+          wait edge1 | pulse_done keep
+          jnf edge1, absent
+          wait pulse_done
+          clrf bdone
+          act pulse_start
+          wait bdone
+          act pulse_stop
+          clrf pulse_done
+          wait pulse_done
+          ldi r1, 8
+      byte:
+          ldi r2, 0
+          ldi r3, 0
+          ldi r0, 8
+      bit:
+          ldi r3, 2
+          clrf tick
+          act tmr_restart
+          mov pool_in, r3
+          wait tick
+          wait tick
+          wait tick
+          wait tick
+          shr r2, r2, 1
+          jnf pin0, sample_done
+          ori r2, 128
+      sample_done:
+          wait pulse_done
+          djnz r0, bit
+          ldi r3, 0
+          wait !rx_full
+          mov rx_push, r2
+          djnz r1, byte
+          jmp next
+      absent:
+          clrf pulse_done
+          jmp next
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1, idle: 1}                  # two-bit symbols, high when idle
+    # 0: write 0; 1: write 1; 2: read slot; 3: reset plus recovery.
+    seg: [25, "(slot_ticks - 25) | 768", 0, 0,
+          2, "(slot_ticks - 2) | 768", 0, 0,
+          2, "(slot_ticks - 2) | 768", 0, 0,
+          200, "200 | 768", 0, 0]
+test:
+  timeout_cycles: 450000
+  drain_cycles: 5000
+  data: [0x33]
+  send: {lane: tx, word: d}
+  receive:
+    lane: tx
+    word: w
+    expect_list: [0x28, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0x33]
+  device: {model: factory_onewire, sig: DQ, serial: [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB]}
+  sigrok:
+    - pins: [DQ]
+      stack: "onewire_link,onewire_network"
+      ann: "onewire_network"
+      expect: ["Reset/presence: true", "ROM command: 0x33 'Read ROM'", "ROM: 0x33ab896745230128"]

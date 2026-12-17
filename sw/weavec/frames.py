@@ -1051,3 +1051,65 @@ def build_arinc429(spec, params):
 
 
 BUILDERS["arinc429"] = build_arinc429
+def crc8_maxim(data):
+    """DS18B20 ROM CRC, x^8 + x^5 + x^4 + 1, LSB first and zero seed."""
+    crc = 0
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x8C if crc & 1 else 0)
+    return crc
+
+
+
+def sent_crc4(data, legacy=False):
+    """SAE J2716 5.4.2 polynomial division with seed 5."""
+    crc = 5
+    for nibble in [*data, *([] if legacy else [0])]:
+        crc = (crc << 4) | nibble
+        for shift in range(3, -1, -1):
+            if crc & (0x10 << shift):
+                crc ^= 0x1D << shift
+    return crc
+
+
+def build_sent(spec, params):
+    words, payloads = [], []
+    for status, *data in spec["list"]:
+        if len(data) != 6 or any(not 0 <= n <= 15 for n in [status, *data]):
+            raise ValueError("SENT fast frame needs a status nibble and six data nibbles")
+        payload = sum(n << (4 * i) for i, n in enumerate(reversed([status, *data])))
+        payloads.append(payload)
+        words.append((payload << 4) | sent_crc4(data, legacy=params["legacy"]))
+    return {"tx": words, "line": payloads, "messages": spec["list"], "device": None}
+
+
+BUILDERS["sent"] = build_sent
+
+
+def build_rc_ppm(spec, params):
+    channels = []
+    for frame in spec["list"]:
+        if len(frame) != 8 or any(n < 1000 or n > 2000 or n % 10 for n in frame):
+            raise ValueError("CPPM needs eight channel intervals of 1000..2000 us in 10 us steps")
+        channels.extend(frame)
+    return {"tx": channels, "line": channels, "messages": spec["list"], "device": None}
+
+
+BUILDERS["rc_ppm"] = build_rc_ppm
+
+
+def dshot_packet(throttle, telemetry):
+    if not 0 <= throttle <= 2047 or telemetry not in (0, 1):
+        raise ValueError("DShot command needs an 11-bit value and a one-bit telemetry request")
+    payload = throttle * 2 + telemetry
+    check = (payload ^ (payload >> 4) ^ (payload >> 8)) & 15
+    return (payload << 4) | check
+
+
+def build_dshot(spec, params):
+    words = [dshot_packet(throttle, telemetry) for throttle, telemetry in spec["list"]]
+    return {"tx": words, "line": [word >> 4 for word in words], "messages": spec["list"], "device": None}
+
+
+BUILDERS["dshot"] = build_dshot
