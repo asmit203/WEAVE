@@ -4115,11 +4115,13 @@ class AppleAdbPeripheral:
             assert width <= 850 * 60, "ADB attention too long"
             self.state = "sync"
         elif self.state == "sync" and not host:
-            assert 65 * 60 <= width <= 75 * 60, "ADB sync duration"
+            # Apple Table 8-14 gives 63.05 to 66.95 us at 60 clocks per us.
+            assert 3783 <= width <= 4017, "ADB sync duration"
             self.bits.clear()
             self.state = "command"
         elif self.state == "command" and host:
-            assert 30 * 60 <= width <= 72 * 60, "ADB command low duration"
+            # The 97 to 103 us host cells allow 30% to 70% low duty.
+            assert 291 * 6 <= width <= 721 * 6, "ADB command low duration"
             self.bits.append(int(width < 50 * 60))
             if len(self.bits) == 9:
                 assert self.bits[-1] == 0, "ADB command stop must be zero"
@@ -4142,7 +4144,7 @@ class AppleAdbPeripheral:
             self.bits.clear()
             self.state = "listen"
         elif self.state == "listen" and host:
-            assert 30 * 60 <= width <= 72 * 60, "ADB Listen bit width"
+            assert 291 * 6 <= width <= 721 * 6, "ADB Listen bit width"
             self.bits.append(int(width < 50 * 60))
             if len(self.bits) == 18:
                 assert self.bits[0] == 1 and self.bits[-1] == 0, "ADB Listen start or stop"
