@@ -193,3 +193,19 @@ def test_sent_figure_5_2_1_and_appendix_b():
     assert sent({"SENT": line + [0] * 50}, params) == [[0, 15, 5, 10, 2, 8, 0]]
     with pytest.raises(AssertionError, match="CRC mismatch"):
         sent({"SENT": line + [1] * 10 + [0] * 50}, params)
+
+
+def test_dshot_documented_frame():
+    from spec_oracles import dshot
+
+    # Throttle 1046 and telemetry clear: 0x82C, XOR checksum 6.
+    def capture(word):
+        line = [0] * 100
+        for bit in f"{word:016b}":
+            high = 75 if bit == "1" else 38
+            line.extend([1] * high + [0] * (100 - high))
+        return {"DSHOT": line}
+
+    assert dshot(capture(0x82C6), {"rate": 600}) == [0x82C6]
+    with pytest.raises(AssertionError, match="checksum"):
+        dshot(capture(0x82C7), {"rate": 600})

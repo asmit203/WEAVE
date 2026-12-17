@@ -486,3 +486,28 @@ def sent(cap, params):
 
 
 ORACLES["sent"] = sent
+
+
+def dshot(cap, params):
+    """Betaflight DShot API, Frame Structure, Timing, and Calculating the Checksum."""
+    period = 60000 / params["rate"]
+    pulses = [(a, b) for a, b, level in _runs(cap["DSHOT"]) if level and a]
+    assert len(pulses) % 16 == 0, "incomplete DShot frame"
+    frames = []
+    for base in range(0, len(pulses), 16):
+        cells = pulses[base:base + 16]
+        value = 0
+        for start, end in cells:
+            one = end - start > 9 * period / 16
+            nominal = period * (0.75 if one else 0.375)
+            assert abs(end - start - nominal) <= period / 16 + 1, "DShot pulse width"
+            value = (value << 1) | one
+        for (start, _), (following, _) in zip(cells, cells[1:]):
+            assert abs(following - start - period) <= 2, "DShot bit period"
+        data, check = value >> 4, value & 15
+        assert check == (data ^ (data >> 4) ^ (data >> 8)) & 15, "DShot checksum"
+        frames.append(value)
+    return frames
+
+
+ORACLES["dshot"] = dshot
