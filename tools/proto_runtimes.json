@@ -1,0 +1,12 @@
+{
+  "default": {"minutes": 10, "simulator": "icarus"},
+  "protocols": {
+    "apple_adb": {"minutes": 40, "simulator": "icarus"},
+    "commodore_iec": {"minutes": 23, "simulator": "icarus"},
+    "dcf77": {"minutes": 25, "simulator": "icarus"},
+    "j1850_vpw": {"minutes": 15, "simulator": "icarus"},
+    "nec_ir": {"minutes": 51, "simulator": "verilator"},
+    "smpte_ltc": {"minutes": 15, "simulator": "icarus"},
+    "sony_sirc": {"minutes": 12, "simulator": "icarus"}
+  }
+}

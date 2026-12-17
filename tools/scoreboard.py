@@ -281,7 +281,7 @@ def failure_line(log):
     return "See protocol run log"
 
 
-def run_protocols(root, commit, protocols=None):
+def run_protocols(root, commit, protocols=None, simulator=None):
     results = root / "test"
     env = {**os.environ, "PWD": str(results), "PYTHONUNBUFFERED": "1", "SIGROK_REQUIRED": "1"}
     sigrok = env.get("SIGROK_CLI") or shutil.which("sigrok-cli")
@@ -289,6 +289,12 @@ def run_protocols(root, commit, protocols=None):
         env["SIGROK_CLI"] = sigrok
     scratch = results / "results_proto.xml"
     names = protocols if protocols is not None else sorted(path.stem for path in (root / "protocols").glob("*.yaml"))
+    make_args = ["GATES=no"]
+    if simulator:
+        make_args.append(f"SIM={simulator}")
+    if simulator == "verilator":
+        make_args.extend(["SIM_BUILD=sim_build/verilator", "EXTRA_ARGS=--timing -Wno-fatal"])
+    passed = True
     for name in names:
         folder = evidence_path(results, name, "run.log").parent
         folder.mkdir(parents=True, exist_ok=True)
@@ -297,7 +303,7 @@ def run_protocols(root, commit, protocols=None):
             old.unlink(missing_ok=True)
         log_path = folder / "run.log"
         with log_path.open("w", encoding="utf-8") as log:
-            subprocess.run(["make", "proto", f"P={name}", "D=", "GATES=no"], cwd=results, env=env,
+            subprocess.run(["make", "proto", f"P={name}", "D=", *make_args], cwd=results, env=env,
                            stdout=log, stderr=subprocess.STDOUT)
         log = log_path.read_text(encoding="utf-8", errors="replace")
         l1_passed = f"{name}: L1 (model) PASS" in log.splitlines()
@@ -308,7 +314,7 @@ def run_protocols(root, commit, protocols=None):
             # `make proto` stops on L1 failure. Independently attempt L2 so
             # one failure cannot mask the other evidence level.
             with log_path.open("a", encoding="utf-8") as log_file:
-                subprocess.run(["make", "-B", "GATES=no", "COCOTB_TEST_MODULES=test_proto",
+                subprocess.run(["make", "-B", *make_args, "COCOTB_TEST_MODULES=test_proto",
                                 f"COCOTB_RESULTS_FILE={scratch.name}", f"PROTO={name}", "PROTO_D="],
                                cwd=results, env=env, stdout=log_file, stderr=subprocess.STDOUT)
         if scratch.exists():
@@ -329,6 +335,8 @@ def run_protocols(root, commit, protocols=None):
         for level, item in (("L1", l1), ("L2", l2)):
             if item["detail"]:
                 print(f"  {level} {item['detail']}", flush=True)
+        passed &= l1["status"] == l2["status"] == "PASS"
+    return passed
 
 
 def row_cells(row, entry):
@@ -385,10 +393,15 @@ def main(argv=None):
     parser.add_argument("--run", action="store_true", help="run weavec, L1 and L2 before scoring")
     parser.add_argument("--commit", help="commit verified by --run, for a copy without Git metadata")
     parser.add_argument("--only", help="comma-separated protocols for --run (parallel shards)")
+    parser.add_argument("--simulator", choices=("icarus", "verilator"), help="override the simulator for --run")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--check", action="store_true", help="check the baseline without writing docs")
     modes.add_argument("--update-baseline", action="store_true", help="regenerate docs and raise the baseline")
+    modes.add_argument("--evidence-only", action="store_true",
+                       help="with --run, exit after collecting evidence and fail on any failed L1 or L2")
     args = parser.parse_args(argv)
+    if (args.evidence_only or args.simulator) and not args.run:
+        parser.error("--evidence-only and --simulator require --run")
     results = (args.results_dir or ROOT / "test").resolve()
     baseline = ROOT / "docs" / BASELINE
     if args.check and not baseline.is_file():
@@ -399,8 +412,10 @@ def main(argv=None):
         source = results.parent
         if results.name != "test" or not (source / "protocols").is_dir():
             parser.error("--run expects the test directory of a simulation copy")
-        run_protocols(source, args.commit or os.environ.get("GITHUB_SHA") or git_commit(source),
-                      args.only.split(",") if args.only else None)
+        passed = run_protocols(source, args.commit or os.environ.get("GITHUB_SHA") or git_commit(source),
+                               args.only.split(",") if args.only else None, args.simulator)
+        if args.evidence_only:
+            return 0 if passed else 1
     board = scoreboard(source, results)
     total = board["counted_total"]
     old = json.loads(baseline.read_text(encoding="utf-8"))["counted_total"] if baseline.exists() else 0
