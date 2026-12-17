@@ -524,7 +524,7 @@ wire values, peer transactions and host RX values for profiles that receive.
 - **PS/2.** The device clocks an outbound byte and then accepts a host command after request-to-send. Host-mode emulation, in-flight inhibit/retransmit and command semantics remain open. [PS/2 device and host communications](https://www-ug.eecg.toronto.edu/msl/nios_devices/datasheets/PS2%20Protocol.htm)
 
 - **SMBus.** The host supplies PEC, checks returned data in software and polls one ARA responder. The 60 MHz configuration compiles. PEC NACK handling, SMBALERT# monitoring, competing responders and recovery with subsequent transactions remain open. [SMBus 3.3.1, sections 4.3, 6.4 and Appendix A.2](https://smbus.org/specs/SMBus_3_3_1_20241020.pdf)
-### B-next: factory batch 3 limits
+### B19: factory batch 3 limits
 
 - **RC-5.** The host sets the toggle bit and paces FIFO words. Use `sim_scale=1`
   for the physical divider. The 36 kHz carrier fixture, repeat cadence and RX
