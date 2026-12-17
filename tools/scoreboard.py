@@ -146,6 +146,23 @@ def xml_result(path):
     return result("-", commit, "No executed test cases")
 
 
+def fault_coverage(path, profiles):
+    if not profiles or not path.exists():
+        return None
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError:
+        return None
+    if root.tag not in {"testsuite", "testsuites"}:
+        return None
+    cases = defaultdict(list)
+    for case in root.iter("testcase"):
+        cases[case.get("name")].append(case)
+    return [profile["name"] for profile in profiles if cases[profile["name"]] and all(
+        all(case.find(tag) is None for tag in ("failure", "error", "skipped"))
+        for case in cases[profile["name"]])]
+
+
 def sigrok_decoders(test):
     checks = test.get("sigrok") or []
     if any(check.get("uart_format") or check.get("iso7816_t0") for check in checks):
@@ -188,7 +205,8 @@ def protocol_entry(row, spec, protocol, results):
     l1 = recorded_result(evidence_path(results, protocol, "l1.json"))
     l2 = xml_result(results / f"results_{protocol}.xml")
     l3 = xml_result(results / f"results_gl_{protocol}.xml")
-    l4 = xml_result(results / f"results_fault_{protocol}.xml")
+    l4_path = results / f"results_fault_{protocol}.xml"
+    l4 = xml_result(l4_path)
     if l2["status"] == "-":
         fallback = recorded_result(evidence_path(results, protocol, "l2.json"))
         if fallback["status"] == "FAIL":
@@ -207,7 +225,7 @@ def protocol_entry(row, spec, protocol, results):
     verified = next((item["commit"] for item in (l2, l3, l1)
                      if item["status"] == "PASS" and item.get("commit")), None)
     faults = spec.get("faults")
-    coverage = faults if l4["status"] == "PASS" else None
+    coverage = fault_coverage(l4_path, spec.get("fault_profiles"))
 
     # PROTOCOLS.md, Counting rule:
     # A protocol **counts** only if all of these hold:
@@ -329,6 +347,15 @@ def run_protocols(root, commit, protocols=None):
         for level, item in (("L1", l1), ("L2", l2)):
             if item["detail"]:
                 print(f"  {level} {item['detail']}", flush=True)
+        spec = yaml.safe_load((root / "protocols" / f"{name}.yaml").read_text(encoding="utf-8"))
+        if spec.get("fault_profiles"):
+            fault_log = folder / "fault.log"
+            with fault_log.open("w", encoding="utf-8") as log_file:
+                subprocess.run(["make", "proto-fault", f"P={name}", "D=", "F=", "GATES=no"],
+                               cwd=results, env={**env, "WEAVE_COMMIT": commit or ""},
+                               stdout=log_file, stderr=subprocess.STDOUT)
+            l4 = xml_result(results / f"results_fault_{name}.xml")
+            print(f"{name}: L4 {l4['status']}", flush=True)
 
 
 def row_cells(row, entry):
@@ -382,7 +409,7 @@ def git_commit(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results-dir", type=Path, help="read evidence from this test directory")
-    parser.add_argument("--run", action="store_true", help="run weavec, L1 and L2 before scoring")
+    parser.add_argument("--run", action="store_true", help="run weavec, L1, L2 and available L4 profiles before scoring")
     parser.add_argument("--commit", help="commit verified by --run, for a copy without Git metadata")
     parser.add_argument("--only", help="comma-separated protocols for --run (parallel shards)")
     modes = parser.add_mutually_exclusive_group()

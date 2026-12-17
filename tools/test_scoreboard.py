@@ -92,11 +92,26 @@ def test_l1_fault_or_failed_and_empty_junit_do_not_count(tmp_path):
     assert profile["evidence"]["L1"]["status"] == "PASS"
     assert profile["evidence"]["L2"]["detail"] == "CRC mismatch"
     assert profile["evidence"]["L3"]["status"] == "-"
-    assert profile["fault_coverage"] == ["bad CRC"]
+    assert profile["fault_coverage"] is None
     (results / "results_gl_modbus_rtu.xml").write_text("<testsuites/>", encoding="utf-8")
     assert scoreboard.scoreboard(tmp_path, results)["counted_total"] == 0
     junit(results, "gl_modbus_rtu")
     assert scoreboard.scoreboard(tmp_path, results)["counted_total"] == 1
+
+
+def test_fault_coverage_uses_only_passing_yaml_profiles(tmp_path):
+    fixture(tmp_path)
+    results = tmp_path / "test"
+    protocol(tmp_path, "uart", fault_profiles=[{"name": name} for name in
+                                             ("parity", "stop", "stretch", "unrun", "skew")])
+    (results / "results_fault_uart.xml").write_text("""<testsuite weave_commit="abc123">
+        <testcase name="parity"/><testcase name="stop"><failure message="missed"/></testcase>
+        <testcase name="stretch"><skipped/></testcase><testcase name="skew"><error/></testcase>
+        <testcase name="undeclared"/>
+    </testsuite>""", encoding="utf-8")
+    entry = scoreboard.scoreboard(tmp_path, results)["protocols"][0]["profiles"][0]
+    assert entry["evidence"]["L4"] == scoreboard.result("FAIL", "abc123", "missed")
+    assert entry["fault_coverage"] == ["parity"]
 
 
 def test_baseline_check_and_update(tmp_path, monkeypatch):
