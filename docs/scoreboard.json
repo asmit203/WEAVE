@@ -1,5 +1,5 @@
 {
-  "counted_total": 62,
+  "counted_total": 68,
   "target": 60,
   "design_set": {
     "l2_and_l3": 19,
@@ -8,9 +8,9 @@
   "families": {
     "Async NRZ family (UART core)": 13,
     "Synchronous clocked serial": 19,
-    "Open-drain / multi-drop": 7,
-    "Pulse-time coded (pulse codec block)": 10,
-    "Line-coded / framed": 10,
+    "Open-drain / multi-drop": 9,
+    "Pulse-time coded (pulse codec block)": 13,
+    "Line-coded / framed": 11,
     "Parallel / display": 3,
     "Stretch": 0
   },
@@ -1946,7 +1946,7 @@
       "family": "Open-drain / multi-drop",
       "phase": "F C",
       "oracle_target": "own model",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "hdq",
@@ -1957,23 +1957,23 @@
           "speeds": [
             "200 and 210 us nominal bit cells"
           ],
-          "independent_oracle": null,
+          "independent_oracle": "spec_oracles (W17, independent session)",
           "oracle": "TI SLUA408A Figures 1-4 and Table 1 pin timing and transaction model",
           "fault_profile": [
             "missing response"
           ],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null,
               "protocol": "hdq"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null
             },
             "L3": {
@@ -1987,7 +1987,7 @@
               "detail": null
             }
           },
-          "reason": "Missing independent oracle test"
+          "reason": null
         }
       ]
     },
@@ -2098,7 +2098,7 @@
       "family": "Open-drain / multi-drop",
       "phase": "F C",
       "oracle_target": "own model",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "apple_adb",
@@ -2110,21 +2110,21 @@
           "speeds": [
             "10 kbit/s, host clock tolerance endpoints"
           ],
-          "independent_oracle": null,
-          "oracle": "Apple ADB Manager chapter 5 and Microchip AN591 timing diagrams",
+          "independent_oracle": "spec_oracles (W16, independent session)",
+          "oracle": "Apple Guide to the Macintosh Family Hardware chapter 8, Table 8-14",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null,
               "protocol": "apple_adb"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null
             },
             "L3": {
@@ -2138,7 +2138,7 @@
               "detail": null
             }
           },
-          "reason": "Missing independent oracle test"
+          "reason": null
         }
       ]
     },
@@ -2445,7 +2445,7 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F",
       "oracle_target": "sigrok `ir_sirc`",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "sony_sirc",
@@ -2460,17 +2460,17 @@
           "oracle": "SIRC timing and field model (Realtek Ameba IR Sony Data, figures 2-3)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
               "detail": null,
               "protocol": "sony_sirc"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
               "detail": null
             },
             "L3": {
@@ -2484,7 +2484,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle ir_sirc"
+          "reason": null
         }
       ]
     },
@@ -2560,17 +2560,17 @@
             "missing reply"
           ],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null,
               "protocol": "joybus"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null
             },
             "L3": {
@@ -2642,8 +2642,8 @@
       "name": "SAE J1850 VPW",
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F",
-      "oracle_target": "sigrok `sae_j1850`",
-      "counted": false,
+      "oracle_target": "sigrok `sae_j1850_vpw`",
+      "counted": true,
       "profiles": [
         {
           "yaml": "j1850_vpw",
@@ -2658,17 +2658,17 @@
           "oracle": "NXP AN1731 figure 2, table 3 and Message Structure",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
               "detail": null,
               "protocol": "j1850_vpw"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
               "detail": null
             },
             "L3": {
@@ -2682,7 +2682,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle sae_j1850"
+          "reason": null
         }
       ]
     },
@@ -2707,17 +2707,17 @@
           "oracle": "RCC 200-16 section 5.3 pin timing and BCD time model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null,
               "protocol": "irig_b"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null
             },
             "L3": {
@@ -2741,7 +2741,7 @@
       "family": "Pulse-time coded (pulse codec block)",
       "phase": "F",
       "oracle_target": "sigrok `dcf77`",
-      "counted": false,
+      "counted": true,
       "profiles": [
         {
           "yaml": "dcf77",
@@ -2757,17 +2757,17 @@
           "oracle": "sigrok dcf77 on the time-scaled receiver input",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null,
               "protocol": "dcf77"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
               "detail": null
             },
             "L3": {
@@ -2781,7 +2781,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle dcf77"
+          "reason": null
         }
       ]
     },
@@ -3454,8 +3454,8 @@
       "name": "ARM SWO (Manchester or NRZ)",
       "family": "Line-coded / framed",
       "phase": "F",
-      "oracle_target": "sigrok `arm_tpiu`/`arm_itm`",
-      "counted": false,
+      "oracle_target": "sigrok `arm_itm` (direct SWO bypasses the TPIU formatter, Arm DDI 0337H §11.2.3)",
+      "counted": true,
       "profiles": [
         {
           "yaml": "arm_swo",
@@ -3470,17 +3470,17 @@
           "oracle": "sigrok uart and arm_itm (direct unformatted ITM)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
               "detail": null,
               "protocol": "arm_swo"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
               "detail": null
             },
             "L3": {
@@ -3494,7 +3494,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle arm_tpiu"
+          "reason": null
         },
         {
           "yaml": "arm_swo_manchester",
@@ -3533,7 +3533,7 @@
               "detail": null
             }
           },
-          "reason": "Missing upstream oracle arm_itm, arm_tpiu"
+          "reason": "Missing upstream oracle arm_itm"
         }
       ]
     },
