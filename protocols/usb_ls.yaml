@@ -64,6 +64,7 @@ lanes:
           cmpi r0, 2
           jnf eq, idle
           ; A response starts at least two bit times after SE0-to-J.
+      fault_fire:
           wait tick
           li r2, 0xAB39        ; NRZI K/J levels for SYNC 80h, NAK PID 5Ah, LSB first
           li r3, 0x8000
@@ -112,3 +113,23 @@ test:
       expect: ['PID: IN', 'PID: IN', 'CRC5 ERROR: 0x03', 'PID: IN', 'PID: NAK']
   timeout_cycles: 11000
   drain_cycles: 1000
+fault_profiles:
+  - name: nak_sync_stretch
+    type: stretch
+    lane: wire
+    pos: 3
+    mag: period
+    test: &usb_ls_fault_fixture
+      device: {model: usb_ls_fault_host}
+      sigrok: []
+    expect:
+      decode: {reject: "USB packet ends mid-byte"}
+      device_expect: [USB packet ends mid-byte]
+  - name: nak_eop_kick
+    type: shorten
+    lane: wire
+    pos: 19
+    test: *usb_ls_fault_fixture
+    expect:
+      decode: {reject: "USB SE0 interrupted"}
+      device_expect: [USB SE0 interrupted]

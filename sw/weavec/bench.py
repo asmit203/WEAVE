@@ -2364,6 +2364,23 @@ class UsbLsHost:
     @property
     def got(self):
         return [p[0] for _, _, p in frames.usb_ls_decode(self.reply, self.period) if p]
+
+
+class UsbLsFaultHost(UsbLsHost):
+    @property
+    def got(self):
+        try:
+            return super().got
+        except AssertionError as error:
+            # Cocotb assertion rewriting can append details to the verdict.
+            return [str(error).partition("\n")[0]]
+
+
+def usb_ls_fault_host(spec, params, data, evaluate):
+    return UsbLsFaultHost(params["period"])
+
+
+DEVICES["usb_ls_fault_host"] = usb_ls_fault_host
 # END factory hooks: usb_ls
 
 
