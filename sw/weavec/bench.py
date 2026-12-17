@@ -2616,3 +2616,39 @@ def factory_arm_swo_manchester_oracle(cap, params):
 ORACLES["factory_arm_swo_manchester"] = factory_arm_swo_manchester_oracle
 DEVICES["factory_arm_swo_manchester"] = factory_arm_swo_manchester_device
 # END factory hooks: arm_swo_manchester
+
+
+# BEGIN factory hooks: j1850_vpw
+def factory_j1850_vpw_oracle(cap, params, pin, check):
+    """Decode VPW against AN1731 Figure 2, Table 3 and Message Structure."""
+    runs = list(pulse_runs(cap[pin]))
+    clocks_per_us = 60 / params["sim_scale"]
+    assert runs[0][0] == runs[-1][0] == 0, "VPW idle must be passive"
+    assert runs[-1][1] >= 280 * clocks_per_us, "short VPW EOF/IFS"
+    frames = []
+    bits = []
+    for level, clocks in runs[1:]:
+        width = clocks / clocks_per_us
+        if not bits and level and 182 <= width <= 218:
+            continue
+        if not level and width >= 280:
+            assert bits and len(bits) % 8 == 0, "VPW frame contains a partial octet"
+            residue = 0xFF
+            # Polynomial long division, including the transmitted CRC octet.
+            for bit in bits:
+                residue = (residue << 1) ^ (bit << 8)
+                if residue & 0x100:
+                    residue ^= 0x11D
+            assert residue == 0xC4, f"wrong VPW CRC residue {residue:#04x} for {lsb_value(bits[::-1]):#x}"
+            frames.append([int("".join(map(str, bits[i:i+8])), 2)
+                           for i in range(0, len(bits) - 8, 8)])
+            bits.clear()
+            continue
+        short = 49 <= width <= 79
+        assert short or 112 <= width <= 145, f"invalid VPW data pulse {width:.1f} us"
+        bits.append(int(short == level))
+    return frames
+
+
+ORACLES["factory_j1850_vpw"] = factory_j1850_vpw_oracle
+# END factory hooks: j1850_vpw

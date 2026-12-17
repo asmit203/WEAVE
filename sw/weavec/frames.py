@@ -1289,3 +1289,19 @@ def build_mil1553(spec, params):
 
 
 BUILDERS["mil1553"] = build_mil1553
+
+
+def build_j1850_vpw(spec, params):
+    """Append CRC-8/SAE-J1850 to the header and application byte."""
+    tx = []
+    for message in spec["list"]:
+        crc = 0xFF
+        for byte in message:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc << 1) ^ (0x1D if crc & 0x80 else 0)) & 0xFF
+        tx.extend([*message, crc ^ 0xFF])
+    return tx, spec["list"]
+
+
+BUILDERS["j1850_vpw"] = build_j1850_vpw

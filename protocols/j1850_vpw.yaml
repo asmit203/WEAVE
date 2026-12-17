@@ -1,0 +1,88 @@
+# SAE J1850 VPW at a digital transceiver interface. Queue five wire octets
+# (three-byte header, one application byte and CRC) per frame, MSB first.
+name: j1850_vpw
+title: SAE J1850 variable pulse width
+family: pulse_time
+roles: [transmitter]
+speeds: ["10.4 kbit/s nominal VPW"]
+oracle: "NXP AN1731 figure 2, table 3 and Message Structure"
+faults: []
+params:
+  quantum: 480
+  sim_scale: 4
+checks:
+  - {expr: "(sim_scale == 1) | (sim_scale == 4)", msg: "select physical or 4x simulation speed"}
+  - {expr: "(quantum == 450) | (quantum == 480) | (quantum == 510)", msg: "select a verified VPW pulse-timing quantum"}
+slots: [2, 2, 2, 2, 2, 2, 6, 2]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "quantum * 256 / sim_scale", len: 32, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    mux: {lane_out2: sout}
+    pins:
+      VPW: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          setp 4, 4, 0
+          act tmr_stop
+      idle:
+          wait !tx_empty
+          clrf tick
+          act tmr_restart
+          wait tick
+          setp 4, 4, 4
+          ldi r0, 25
+      sof:
+          wait tick
+          djnz r0, sof
+          ldi r3, 5
+      octet:
+          setp 4, 4, 0
+          wait !tx_empty
+          act sh_load_tx
+          nop
+          nop
+          mov r2, sh_lo
+          ldi r1, 4
+          jmp low_width
+      low:
+          setp 4, 4, 0
+      low_width:
+          mov r0, r2
+          andi r0, 128
+          jf eq, low_short
+          ldi r0, 16
+          jmp low_wait
+      low_short:
+          ldi r0, 8
+      low_wait:
+          wait tick
+          djnz r0, low_wait
+          setp 4, 4, 4
+          shl r2, r2, 1
+          mov r0, r2
+          andi r0, 128
+          jnf eq, high_short
+          ldi r0, 16
+          jmp high_wait
+      high_short:
+          ldi r0, 8
+      high_wait:
+          wait tick
+          djnz r0, high_wait
+          shl r2, r2, 1
+          djnz r1, low
+          djnz r3, octet
+          setp 4, 4, 0
+          ldi r0, 40
+      gap:
+          wait tick
+          djnz r0, gap
+          act tmr_stop
+          jmp idle
+pool: {}
+test:
+  frames: {kind: j1850_vpw, list: [[0x68, 0x49, 0x6A, 0x01]]}
+  send: {lane: tx, word: d}
+  drain_cycles: "900 * quantum / sim_scale"
+  decode: {oracle: factory_j1850_vpw, pin: VPW, check: j1850}

@@ -472,3 +472,8 @@ wire values, peer transactions and host RX values for profiles that receive.
   Formatted TPIU, variable-rate acquisition, wider stimulus packets and
   sustained intake remain open.
   [Arm CoreSight physical pin protocol, table 11.11](https://support.arm.com/documentation/ddi0314/h/Serial-Wire-Output/SWO-trace-port/Physical-pin-protocol)
+- **J1850 VPW.** The transmitter accepts a three-byte header, one application
+  byte and host-generated CRC. Use `sim_scale=1` for the physical divider.
+  Variable length, in-frame replies, arbitration, receive qualification and
+  the transceiver remain open. The installed sigrok lacks `sae_j1850`.
+  [NXP AN1731, figure 2, table 3 and Message Structure](https://www.nxp.com/docs/en/application-note/AN1731.pdf#page=6)
