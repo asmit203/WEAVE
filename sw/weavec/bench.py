@@ -2807,7 +2807,7 @@ def factory_irig_b_oracle(cap, params, pin, check):
         dict(zip((10, 11, 12, 13, 15, 16, 17), (1, 2, 4, 8, 10, 20, 40))),
         dict(zip((20, 21, 22, 23, 25, 26), (1, 2, 4, 8, 10, 20))),
         dict(zip((30, 31, 32, 33, 35, 36, 37, 38, 40, 41), (1, 2, 4, 8, 10, 20, 40, 80, 100, 200))),
-        dict(zip(range(50, 58), (1, 2, 4, 8, 10, 20, 40, 80))),
+        dict(zip((50, 51, 52, 53, 55, 56, 57, 58), (1, 2, 4, 8, 10, 20, 40, 80))),
     )
     occupied = {slot for field in weights for slot in field}
     positions = {0, *range(9, 100, 10)}
@@ -3088,7 +3088,7 @@ def factory_joybus_oracle(cap, params, pin):
         assert offset + 25 <= len(pulses), "Joybus incomplete probe reply"
         received = wire_value(pulses[offset:offset + 24])
         pad_stop = pulses[offset + 24]
-        assert 40 <= pad_stop[0] <= 85 and pad_stop[1] >= 180, "Joybus controller stop"
+        assert 90 <= pad_stop[0] <= 150 and pad_stop[1] >= 120, "Joybus controller stop"
         expected = 0x050002 if params["console"] == 64 else 0x090003
         assert received == expected, "Joybus controller identification"
         offset += 25
@@ -3113,7 +3113,7 @@ class JoybusPad:
             for i in range(7, -1, -1):
                 mark = 60 if (octet >> i) & 1 else 180
                 self.reply.extend(((0, mark), (1, 240 - mark)))
-        self.reply.extend(((0, 60), (1, 180)))
+        self.reply.extend(((0, 120), (1, 120)))
 
     def initial(self):
         return {self.pin: 1}

@@ -89,9 +89,8 @@ pool:
     # 0 and 1 data pulses, then the host stop (1 us low, at least 2 us high).
     seg: [3, 769, 0, 0, 1, 771, 0, 0, 1, 770, 0, 0, 0, 0, 0, 0]
 test:
-  # Enable the W17 oracle after the probe fixture emits the 2 us controller stop.
-  # spec_oracle: joybus
-  # oracle_author: spec_oracles (W17, independent session)
+  spec_oracle: joybus
+  oracle_author: spec_oracles (W17, independent session)
   data: [0x00, 0xFF, 0x55]
   timeout_cycles: 20000
   drain_cycles: 1000
