@@ -1,0 +1,82 @@
+# Mode 7, with an encoder configured for position-only replies. The host
+# queues a dummy request and gets the chronological 16-bit reply in RX.
+name: endat_22
+title: EnDat 2.2
+family: sync
+roles: [master (mode 7 position read, no additional data selected)]
+speeds: [937.5 kHz, 1.875 MHz]
+oracle: TI TIDUAL5 section 5.3 and Analog Devices AN-2634 wire model
+faults: []
+params: {half: 16}
+checks:
+  - {expr: "(half == 16) | (half == 32)", msg: "EnDat half period must be 16 or 32 core clocks"}
+slots: [2, 2, 2, 2, 2, 2, 2, 6]
+lanes:
+  master:
+    thread: 2
+    config: {div: "half * 256", manual_rx_commit: 1}
+    misc: [seq_pins, tmr_on]
+    pins:
+      CLK: {dir: out, pin: uio3, from: lane_out3}
+      DATA: {dir: out, pin: uio0, from: lane_out0}
+      BUS: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+      .define IO 1
+      .define CLK 8
+      .define PINS 9
+          setp PINS, CLK, CLK
+          act tmr_stop
+      poll:
+          wait !tx_empty
+          wait !rx_full
+          act sh_load_tx
+          ldi r0, 0x1c            ; 00, then 111000, then two low guard bits
+          ldi r1, 1
+          ldi r3, 10
+          clrf tick
+          act tmr_restart
+      command:
+          tst r0, r1
+          jf eq, command_zero
+          wait tick
+          setp PINS, PINS, IO
+          jmp command_rise
+      command_zero:
+          wait tick
+          setp PINS, PINS, 0
+      command_rise:
+          wait tick
+          setp CLK, CLK, CLK
+          shr r0, r0, 1
+          djnz r3, command
+          ldi r3, 16
+          ldi r2, 0
+          wait tick
+          setp PINS, CLK, 0
+          wait tick
+          setp CLK, CLK, CLK
+      reply:
+          wait tick
+          setp CLK, CLK, 0
+          shl r2, r2, 1
+          jnf pin0, sampled
+          ori r2, 1
+      sampled:
+          wait tick
+          setp CLK, CLK, CLK
+          djnz r3, reply
+          mov rx_push, r2
+          ldi r0, 115              ; at least 30 us at the fast clock setting
+      recover:
+          wait tick
+          djnz r0, recover
+          act tmr_stop
+          jmp poll
+test:
+  frames: {kind: endat_22}
+  observe: [BUS]
+  send: {lane: master, word: 0, wait_rx: true}
+  receive: {lane: master, word: "w & 0xffff"}
+  device: {model: factory_endat_22}
+  decode: {oracle: factory_endat_22, check: true}
+  drain_cycles: 2000

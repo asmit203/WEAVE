@@ -2330,3 +2330,82 @@ def factory_biss_c_oracle(cap, params, **opts):
 
 ORACLES["factory_biss_c"] = factory_biss_c_oracle
 # END factory hooks: biss_c
+
+
+# BEGIN factory hooks: endat_22
+class EndatEncoder:
+    """TIDUAL5 Figure 17. Verify direction at the mode-to-reply handoff."""
+
+    oe_signals = ("DATA",)
+
+    def __init__(self, replies):
+        self.replies = iter(replies)
+        self.clock = 0
+        self.command = []
+        self.reply = []
+        self.level = 0
+        self.got = []
+
+    def initial(self):
+        return {"BUS": 0}
+
+    def step(self, out):
+        clock, drive = out["CLK"], out["DATA.oe"]
+        if clock and not self.clock:
+            if drive:
+                assert not self.reply, "EnDat bus driven by master during reply"
+                self.command.append(out["DATA"])
+                if len(self.command) == 10:
+                    assert self.command == [0, 0, 1, 1, 1, 0, 0, 0, 0, 0], "EnDat mode 7"
+                    self.got.append(7)
+            elif len(self.command) == 10:
+                self.reply = [int(bit) for bit in f"{next(self.replies):016b}"]
+                self.command.clear()
+                self.level = self.reply.pop(0)
+            elif self.reply:
+                self.level = self.reply.pop(0)
+            else:
+                assert not self.command, "EnDat master released DATA during command"
+                self.level = 0
+        self.clock = clock
+        return {"BUS": out["DATA"] if drive else self.level}
+
+
+def factory_endat_22_device(spec, params, data, evaluate):
+    return EndatEncoder(data)
+
+
+DEVICES["factory_endat_22"] = factory_endat_22_device
+
+
+def factory_endat_22_oracle(cap, params, **opts):
+    """Decode position LSB-first, F1/F2 and CRC; check long recovery mode."""
+    clk, bus = cap["CLK"], cap["BUS"]
+    half = params["half"]
+    rises = [i for i in range(1, len(clk)) if clk[i] and not clk[i - 1]]
+    positions = []
+    width = 10 + 16 + 1
+    if len(rises) % width == 1 and rises[1] - rises[0] > 2 * half + 2:
+        rises = rises[1:]  # Router asserted idle high before the first command.
+    assert len(rises) % width == 0, f"EnDat wrong pulse count ({len(rises)})"
+    for first in range(0, len(rises), width):
+        packet = rises[first:first + width]
+        if first:
+            assert packet[0] - rises[first - 1] > 1800, "EnDat recovery shorter than 30 us"
+        assert all(abs(b - a - 2 * half) <= 2 for a, b in zip(packet, packet[1:])), "EnDat clock period"
+        bits = [bus[i + half // 2] for i in packet]
+        assert bits[:10] == [0, 0, 1, 1, 1, 0, 0, 0, 0, 0] and bits[10], "EnDat command/start"
+        # Long division with the all-ones initial state XORed into the
+        # leading five bits. Recover the remainder from the inverted field.
+        field = int("".join(str(bit) for bit in bits[11:26]), 2)
+        field ^= (0x1F << 10) | 0x1F
+        for bit in range(14, 4, -1):
+            if field & (1 << bit):
+                field ^= 0x2B << (bit - 5)
+        assert not field, "EnDat CRC-5"
+        positions.append(lsb_value(bits[13:21]))
+    return positions
+
+
+ORACLES["factory_endat_22"] = factory_endat_22_oracle
+# END factory hooks: endat_22

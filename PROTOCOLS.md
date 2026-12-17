@@ -126,6 +126,7 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 | 30 | `swd` | pass | pass | SWJ entry, DPIDR read, AP WAIT and FAULT at nominal 469 and 938 kHz SWCLK, sigrok `swd` and ADIv5 target model |
 | 18 | `ssi` | pass | pass | 12-bit Gray at 1 MHz and 13-bit binary at 500 kHz, including the 25 µs monoflop, SICK SSI encoder and pin model |
 | 19 | `biss_c` | pass | pass | 5 and 10 MHz single-encoder frames, fixed ACK latency, CDS and CDM low, BP3 status and CRC-6, BiSS C rev D2 pin model |
+| 20 | `endat_22` | pass | pass | Mode 7 position and F1/F2 with CRC-5, bidirectional handoff and long recovery, nominal 937.5 kHz and 1.875 MHz, TI TIDUAL5 and ADI AN-2634 model |
 
 ## 3. Open-drain / multi-drop
 

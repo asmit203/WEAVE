@@ -447,3 +447,10 @@ wire values, peer transactions and host RX values for profiles that receive.
   The 10 MHz result uses a ten-core-clock linked sample delay in simulation.
   [BiSS C rev D2, Frame and Timeout](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/908/BiSS_5F00_C_5F00_protocol_5F00_D2en-_2800_1_2900_.pdf#page=6)
   [BiSS AN3, sensor-data polynomials](https://biss-interface.com/wp-content/uploads/2025/07/BiSS_AN3_appnote_E3en.pdf)
+- **EnDat 2.2.** The position-only fixture has an eight-bit position and
+  deterministic response latency. The sequencer generates the bidirectional
+  mode-7 transfer at nominal 937.5 kHz and 1.875 MHz. The normal recovery
+  interval exceeds 30 µs. The host checks CRC-5. Variable calculation latency,
+  additional data, cable delay compensation and the 4 MHz target remain open.
+  [TI TIDUAL5, §5.3](https://www.ti.com/lit/ug/tidual5/tidual5.pdf#page=18)
+  [Analog Devices AN-2634, read encoder data](https://www.analog.com/en/resources/app-notes/an-2634.html)

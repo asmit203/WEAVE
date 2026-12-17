@@ -1246,3 +1246,24 @@ def build_biss_c(spec, params):
 
 
 BUILDERS["biss_c"] = build_biss_c
+
+
+
+def endat_position_reply(position, errors):
+    """AN-2634 EnDat position framing and CRC-5, with two mode-7 error bits."""
+    data = f"{errors:02b}" + f"{position:08b}"[::-1]
+    crc = 0x1F
+    for bit in data:
+        feedback = int(bit) ^ (crc >> 4)
+        crc = ((crc << 1) & 0x1F) ^ (0x0B if feedback else 0)
+    return int(f"1{data}{crc ^ 0x1F:05b}", 2)
+
+
+def build_endat_22(spec, params):
+    positions = [0x00, 0x37, 0xC0, 0xFF]
+    replies = [endat_position_reply(position, error)
+               for position, error in zip(positions, (0, 1, 2, 3))]
+    return {"tx": replies, "line": replies, "messages": positions, "device": [7] * len(replies)}
+
+
+BUILDERS["endat_22"] = build_endat_22
