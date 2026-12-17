@@ -260,12 +260,29 @@ class Vectors:
             self.line = self.messages = self.tx
 
 
+def sigrok_uart_format(spec, params, values):
+    """Pin decoder options and labels for the configured UART format."""
+    bits = params["data_bits"]
+    parity = ("none", "even", "odd", "one", "zero")[params["parity"]]
+    # Sigrok 0.5.3 caps its choices at 1.5 stop bits. uart_frames checks
+    # the exact configured stop interval independently.
+    stop = min(params["stop_half_bits"], 3) / 2
+    return {
+        **spec,
+        "stack": f"uart:rx=0:baudrate={{baud}}:data_bits={bits}:parity={parity}:stop_bits={stop}",
+        "ann": "uart=rx-data:rx-parity-err:rx-warnings",
+        "expect": [f"{value:0{(bits + 3) // 4}X}" for value in values],
+    }
+
+
 def run_sigrok(specs, cap, params, log=print, vectors=None):
     """Run each test.sigrok entry; returns a list of error strings."""
     import sigrok
     errs = []
     for spec in specs or []:
         try:
+            if spec.get("uart_format"):
+                spec = sigrok_uart_format(spec, params, vectors.line)
             msg = sigrok.check(spec, cap, params, vectors)
             log(msg)
         except AssertionError as e:

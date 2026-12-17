@@ -160,9 +160,20 @@ than the two remaining kits. The current full-duplex UART uses both of them.
 - **B8c. Clock mismatch.** `rx_period_offset_pct` sets the RX bit period independently
   of TX. The RX phase accounts for the two clocks from edge detection through timer
   restart relative to the sampler input, with one clock of margin to rearm before
-  a back-to-back start bit. `make uart-check` in `test/` checks ±3% RX bit-period offsets
-  at 8 and 20 TX clocks per bit, corresponding to nominal TX rates of 7.5 and 3 Mbaud
-  at 60 MHz. It also drives back-to-back frames directly into RX at 7.5 Mbaud.
+  a back-to-back start bit. `make uart-check` passes every integer RX period offset
+  from −3% through +3% for each of these 8N1 TX periods at a nominal 60 MHz.
+
+  | TX clocks/bit | Nominal TX rate | Passing RX period offset |
+  | ---: | ---: | ---: |
+  | 8 | 7.5 Mbaud | −3% to +3% |
+  | 12 | 5 Mbaud | −3% to +3% |
+  | 20 | 3 Mbaud | −3% to +3% |
+  | 521 | 115.2 kbaud | −3% to +3% |
+
+  The suite also checks both endpoints with back-to-back 8N1 at 7.5 Mbaud and
+  9O1.5 bursts at 3 Mbaud. The separate `make uart-slow-check` runs full-duplex
+  5E1.5 at 300 baud with Verilator and completes in about 54 seconds of simulation
+  wall time after build.
 
 ### B9. Async family RTL fixes (2026-12-17, not yet hardened)
 

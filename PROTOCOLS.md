@@ -68,7 +68,7 @@ on the captured pins and compare against pinned annotations.
 
 | # | YAML | L1 | L2 | Oracle checks |
 |---|---|---|---|---|
-| 1 | `uart` | ✓ | ✓ (L3 ✓) | sigrok `uart`, 16 RTL cases |
+| 1 | `uart` | ✓ | ✓ (L3 ✓ on earlier 16-case suite) | sigrok `uart` + wire timing, all width/parity/stop classes, 40 fast RTL cases plus 300-baud 5E1.5 |
 | 2 | `modbus_rtu` | ✓ | ✓ | sigrok `uart`+`modbus` 20 annotations (CRC), 3.5-char gaps, DE timing |
 | 3 | `lin` | ✓ | ✓ | sigrok `lin` (break, sync, PID, checksum) |
 | 4 | `dmx512` | ✓ | ✓ | sigrok `dmx512` 526 annotations, break ≥ 88 µs, MAB ≥ 8 µs |
