@@ -153,7 +153,7 @@ requires L2 in CI. Gate-level and physical fixtures are pending.
 | 36 (overdrive) | `onewire_overdrive`, controller | Pass | Pass | Pass | Preconfigured DS2431 target, 8.33 and 8.75 us nominal slots. Sigrok decodes the reset, presence and ROM, and the host receives the CRC-bearing ROM. |
 | 42 | `ws2812`, transmitter | Pass | Pass | Pass | 800 kbps, one latched word per update. Tested GRB with 50 and 280 us reset and GRBW with 80 us reset. The timing model checks all bits and sigrok `rgb_led_ws281x` checks the RGB fields. |
 | 43 | `dshot`, transmitter | Pass | Pass | Pass | Tested 150, 300 and 600 kbps. Unidirectional throttle, telemetry request and XOR checksum. The pulse oracle checks both duties and rejects a corrupt checksum in its unit test. |
-| 44 | `rc_ppm`, transmitter | Pending | Pass | Pending | Eight 1 to 2 ms channel intervals with 300 us markers and a sync gap. RTL passed at 20 and 22.5 ms nominal frame periods. |
+| 44 | `rc_ppm`, transmitter | Pass | Pass | Pass | Eight 1 to 2 ms channel intervals with 300 us markers and a sync gap. Model and RTL passed at 20 and 22.5 ms nominal frame periods. |
 | 45 | `nec_ir`, envelope TX and demodulated RX | RX at 1:15 timing | Pass | Pass at 1:15 timing | Tested 557.5, 562.5 and 567.5 us marks in RTL. NEC address and command with inverse bytes, trailing mark and repeat. The RX sequencer checks both mark and space widths with a kit timer. Sigrok `ir_nec` checks the envelope. |
 | 50 | `sent`, sensor transmitter | Pass | Pass | Pass | SAE J2716 Fast Channel, 56-tick sync, status and six data nibbles, without a pause pulse. Tested recommended CRC-4 at 3.0 us and legacy at 3.6 us. The host packs the CRC and the independent pin decoder recomputes it. |
 
