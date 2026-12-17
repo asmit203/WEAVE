@@ -983,6 +983,20 @@ def build_hdlc(spec, params):
 
 
 BUILDERS["hdlc"] = build_hdlc
+
+
+def build_hdlc_single(spec, params):
+    """Transmit one two-octet HDLC frame before returning to idle flags."""
+    payload = spec["payload"]
+    if len(payload) != 2 or any(not 0 <= octet < 256 for octet in payload):
+        raise ValueError("HDLC fixture needs two payload octets")
+    bits = "".join(map(str, hdlc_lsb_bits(payload)))
+    return {"tx": [Raw(int(bits, 2) << 16)], "line": [], "messages": [payload], "device": None}
+
+
+BUILDERS["hdlc_single"] = build_hdlc_single
+
+
 def build_usb_pd_bmc(spec, params):
     from zlib import crc32
 

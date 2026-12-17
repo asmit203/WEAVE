@@ -167,6 +167,25 @@ def hdlc(cap, params):
     return [list(body) for body in bodies]
 
 
+def hdlc_single(cap, params):
+    """Identify the abort, alignment and FCS checks on a single HDLC frame."""
+    period = params["period"]
+    verdicts = []
+    for name, nrzi in (("NRZ", False), ("NRZI", True)):
+        bits = _hdlc_bits(cap[name], period, nrzi)
+        bodies = [body for body in bits.split("01111110")[1:-1] if body]
+        assert len(bodies) == 1, "HDLC missing frame or unexpected flag"
+        body = bodies[0]
+        assert "111111" not in body and not body.endswith("11111"), "HDLC stuffing violation"
+        body = body.replace("111110", "11111")
+        assert len(body) >= 32 and len(body) % 8 == 0, "HDLC frame octet alignment"
+        octets = bytes(int(body[i:i+8][::-1], 2) for i in range(0, len(body), 8))
+        assert _hdlc_fcs(octets) == 0xF0B8, "HDLC FCS mismatch"
+        verdicts.append(list(octets[:-2]))
+    assert verdicts[0] == verdicts[1], "HDLC NRZ and NRZI carry different frames"
+    return verdicts[:1]
+
+
 def arinc429(cap, params):
     """ARINC 429 Part 1 §§2.1.2–2.1.3, 2.3.4, 2.4.3–2.4.5, Attachments 6, 8.
 

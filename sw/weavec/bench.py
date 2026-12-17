@@ -1732,6 +1732,15 @@ def factory_hdlc_oracle(cap, params, nrz, nrzi, **opts):
 ORACLES["factory_hdlc"] = factory_hdlc_oracle
 
 
+def hdlc_fault_oracle(cap, params, nrz, nrzi, **opts):
+    from spec_oracles import hdlc_single
+
+    return hdlc_single({"NRZ": cap[nrz], "NRZI": cap[nrzi]}, params)
+
+
+ORACLES["hdlc_fault"] = hdlc_fault_oracle
+
+
 class HdlcPeer:
     def __init__(self, params):
         self.params = params

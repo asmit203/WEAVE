@@ -13,6 +13,7 @@ faults: [abort, bad FCS]
 params:
   period: 192
   idle_flags: 1
+  tx_phase: 0
 checks:
   - {expr: "(period == 192) | (period == 480)", msg: "select 312.5 or 125 kbit/s at 60 MHz"}
   - {expr: "(idle_flags == 0) | (idle_flags == 1)", msg: "select mark idle or repeated idle flags"}
@@ -20,7 +21,7 @@ slots: [2, 3, 2, 3, 2, 3, 2, 6]
 lanes:
   tx:
     thread: 2
-    config: {div: period * 256, manual_rx_commit: 1, msb: 1}
+    config: {div: period * 256, phase: tx_phase, manual_rx_commit: 1, msb: 1}
     misc: [tmr_on, seq_pins]
     pins:
       NRZ: {dir: out, pin: uo0, from: lane_out0}
@@ -43,6 +44,7 @@ lanes:
           jmp bit
       after_flag:
           jf tx_empty, idle
+      fault_fire:
           act sh_load_tx
           nop
           mov r0, sh_lo
@@ -247,3 +249,44 @@ test:
   decode: {oracle: factory_hdlc, check: hdlc, nrz: NRZ, nrzi: NRZI}
   timeout_cycles: 350 * period
   drain_cycles: 75 * period
+fault_profiles:
+  - name: fcs_bit_stretch
+    type: stretch
+    lane: tx
+    manual_shift: true
+    # A fifth one makes the original zero look like a stuff bit. The
+    # destuffed length is unchanged, but the payload no longer matches FCS.
+    pos: 4
+    mag: period
+    test:
+      spec_oracle: null
+      device: null
+      receive: null
+      frames: {kind: hdlc_single, payload: [0x0F, 0x00]}
+      decode: {oracle: hdlc_fault}
+    expect:
+      decode: {reject: "HDLC FCS mismatch"}
+  - name: stuffed_run_stretch
+    type: stretch
+    lane: tx
+    manual_shift: true
+    # Extending the fifth consecutive one yields six before the stuffed zero.
+    pos: 5
+    mag: period
+    test: &hdlc_fault_fixture
+      spec_oracle: null
+      device: null
+      receive: null
+      frames: {kind: hdlc_single, payload: [0xFF, 0x7E]}
+      decode: {oracle: hdlc_fault}
+    expect:
+      decode: {reject: "HDLC stuffing violation"}
+  - name: off_grid_kick
+    type: shorten
+    lane: tx
+    manual_shift: true
+    pos: 15
+    params: {tx_phase: 64}
+    test: *hdlc_fault_fixture
+    expect:
+      decode: {reject: "off the .*bit grid"}
