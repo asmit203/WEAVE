@@ -248,3 +248,17 @@ wire values, the peer transaction, and host RX values.
 | NES/SNES | 8- and 16-bit reports at 100 kHz. 16-bit at 50 kHz. |
 | SGPIO | Four slots at nominal 100 kHz and five slots at nominal 50 kHz. |
 | PSX | Five-byte digital poll at 250 kHz and 125 kHz. |
+
+### B13. CAN and HDLC profile limits
+
+- **CAN:** The receiver publishes a validated identifier and up to two data
+  octets. Longer receives need provisional FIFO words with a final CRC verdict,
+  or frame buffering. The profile uses a fixed receive bit grid after SOF and
+  a short local arbitration comparison delay. Add segment resynchronization,
+  retransmission, error frames and counters, ACK-error reporting, and remote
+  frames before exercising mixed traffic on a physical transceiver.
+- **HDLC:** The bit-oriented profile carries a fixed two-octet body and FCS-16.
+  It emits NRZ and NRZI and receives NRZI. The receiver uses a fixed sampling
+  grid acquired on the first flag edge. Add variable payload lengths, a
+  receive clock or clock recovery, NRZ receive, and FCS-32 for broader use.
+- Both design-set profiles need the gate-level netlist for L3.
