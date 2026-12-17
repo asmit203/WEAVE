@@ -62,6 +62,8 @@ lanes:
           jmp idle
 pool: {}
 test:
+  spec_oracle: sent
+  oracle_author: spec_oracles (W15, independent session)
   drain_cycles: "800 * tick_clocks"
   frames:
     kind: sent

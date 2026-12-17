@@ -89,6 +89,8 @@ lanes:
           ldi r3, 17              ; last 16 key bits and the 33rd entry clock
           jmp payload
 test:
+  spec_oracle: pic_icsp
+  oracle_author: spec_oracles (W15, independent session)
   frames: {kind: pic_icsp}
   send: {lane: programmer, word: d}
   decode: {oracle: factory_pic_icsp, check: true}

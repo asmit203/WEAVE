@@ -64,6 +64,8 @@ lanes:
           jmp next
 pool: {}
 test:
+  spec_oracle: rc_ppm
+  oracle_author: spec_oracles (W15, independent session)
   drain_cycles: "(frame_us - 1500) * 60"
   frames:
     kind: rc_ppm

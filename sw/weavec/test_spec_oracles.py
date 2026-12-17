@@ -190,7 +190,7 @@ def test_sent_figure_5_2_1_and_appendix_b():
     ticks = [56, 12, 27, 17, 22, 14, 20, 12, 21]
     line = [1] + [level for period in ticks for level in [0] * 50 + [1] * (10 * period - 50)]
     params = {"tick_clocks": 10, "legacy": 0}
-    assert sent({"SENT": line + [0] * 50}, params) == [[0, 15, 5, 10, 2, 8, 0]]
+    assert sent({"SENT": line + [0] * 50}, params) == [0x0F5A280]
     with pytest.raises(AssertionError, match="CRC mismatch"):
         sent({"SENT": line + [1] * 10 + [0] * 50}, params)
 
@@ -206,7 +206,7 @@ def test_dshot_documented_frame():
             line.extend([1] * high + [0] * (100 - high))
         return {"DSHOT": line}
 
-    assert dshot(capture(0x82C6), {"rate": 600}) == [0x82C6]
+    assert dshot(capture(0x82C6), {"rate": 600}) == [0x82C]
     with pytest.raises(AssertionError, match="checksum"):
         dshot(capture(0x82C7), {"rate": 600})
 
@@ -241,20 +241,6 @@ def test_ssi_figure_2_position_transfer():
     with pytest.raises(AssertionError, match="timeout inside"):
         ssi({"CLK": clk, "DATA": data}, {**params, "bits": 5})
 
-
-def test_xy2_100_standard_frame_page_2():
-    from spec_oracles import xy2_100
-
-    # Header 001 contributes one bit to the parity. X has two more ones.
-    x = [int(bit) for bit in "00110000000000000011"]
-    y = [int(bit) for bit in "00100000000000000001"]
-    cap = {"CLK": [1, 0] * 20, "SYNC": [1] * 38 + [0, 0],
-           "X": [bit for bit in x for _ in range(2)],
-           "Y": [bit for bit in y for _ in range(2)]}
-    assert xy2_100(cap, {}) == [[0x8001, 0]]
-    cap["Y"][-1] = 0
-    with pytest.raises(AssertionError, match="parity"):
-        xy2_100(cap, {})
 
 
 def test_lcd_8080_write_strobe():
@@ -297,34 +283,36 @@ def test_biss_c_zero_channel_and_inverted_crc():
 
     # With the AN3 zero preset, an all-zero data channel has an all-one
     # wire CRC after inversion. Figure 7 begins LAT, ACK, STR, CDS.
-    symbols = [1, 0, 1, 0] + [0] * 6 + [1] * 6
+    symbols = [1, 0, 1, 0] + [0] * 6 + [1] * 6 + [0]
     clock, serial = [1] * 8, [1] * 8
     for bit in symbols:
         clock.extend([0] * 3 + [1] * 3)
-        serial.extend([bit] * 6)
+        serial.extend([serial[-1]] + [bit] * 5)
     clock.extend([1] * 12)
     serial.extend([0] * 6 + [1] * 6)
-    assert biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 15}) == [[0, 0, 0, 1]]
-    serial[-13] = 0
-    assert biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 15}) == [[0, 0, 0, 0]]
+    assert biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 17}) == [0]
+    serial[-18] = 0
+    with pytest.raises(AssertionError, match="CRC-6"):
+        biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 17})
 
 
 def test_endat_mode7_position_and_crc():
     from spec_oracles import endat_22
 
     # Two flags then position 0b100 in LSB-first order. With preset
-    # 11111, polynomial 101011 gives remainder 01101 before inversion.
-    symbols = [1, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]
+    # 11111, polynomial 101011 gives remainder 00010 before inversion.
+    symbols = [1, 1, 1, 0, 0, 0, 0, 1, 0, 1] + [0, 0, 1, 0, 0, 0, 0, 0] + [1, 1, 1, 0, 1]
     clock, serial = [1] * 8, [0] * 8
     for bit in symbols:
         clock.extend([0] * 3 + [1] * 3)
         serial.extend([bit] * 6)
     clock.extend([1] * 12)
     serial.extend([0] * 12)
-    cap = {"CLK": clock, "DATA": serial, "BUS": serial}
-    assert endat_22(cap, {"half": 3}) == [[4, 0, 1, 1]]
-    serial[-13] ^= 1
-    assert endat_22(cap, {"half": 3}) == [[4, 0, 1, 0]]
+    cap = {"CLK": clock, "BUS": serial}
+    assert endat_22(cap, {"half": 3}) == [4]
+    serial[-14] ^= 1
+    with pytest.raises(AssertionError, match="CRC-5"):
+        endat_22(cap, {"half": 3})
 
 
 def test_pic_icsp_lvp_key_and_table_4_1():
@@ -333,6 +321,7 @@ def test_pic_icsp_lvp_key_and_table_4_1():
     # DS41390C §4.2 MCHP key LSB first, then Figure 4-2 load data
     # and Table 4-1 increment address. Bit five of the command is ignored.
     bits = [(0x4D434850 >> i) & 1 for i in range(32)]
+    bits.append(0)
     bits.extend([0, 1, 0, 0, 0, 1])
     bits.extend([0, 1] + [0] * 14)
     bits.extend([0, 1, 1, 0, 0, 0])

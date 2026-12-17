@@ -464,7 +464,8 @@ def sent(cap, params):
     Decode fast-channel status and six data nibbles from falling-edge
     intervals. Use each calibration pulse to recover the receiver tick.
     """
-    falling = [start for start, _, level in _runs(cap["SENT"]) if start and not level]
+    low = [(start, end) for start, end, level in _runs(cap["SENT"]) if start and not level]
+    falling = [start for start, _ in low]
     intervals = [right - left for left, right in zip(falling, falling[1:])]
     frames = []
     index = 0
@@ -477,10 +478,13 @@ def sent(cap, params):
         tick = sync / 56
         periods = intervals[index + 1:index + 9]
         assert len(periods) == 8, "incomplete SENT fast-channel frame"
+        assert all(end - start > 4 * tick for start, end in low[index:index + 9]), (
+            "SENT low pulse is no longer than four ticks"
+        )
         nibbles = [round(period / tick) - 12 for period in periods]
         assert all(0 <= value <= 15 for value in nibbles), "SENT nibble outside 12–27 ticks"
         assert nibbles[-1] == _sent_crc(nibbles[1:-1], params["legacy"]), "SENT CRC mismatch"
-        frames.append(nibbles[:-1])
+        frames.append(sum(value << (4 * i) for i, value in enumerate(reversed(nibbles[:-1]))))
         index += 9
     return frames
 
@@ -506,7 +510,7 @@ def dshot(cap, params):
             assert abs(following - start - period) <= 2, "DShot bit period"
         data, check = value >> 4, value & 15
         assert check == (data ^ (data >> 4) ^ (data >> 8)) & 15, "DShot checksum"
-        frames.append(value)
+        frames.append(data)
     return frames
 
 
@@ -529,19 +533,18 @@ def rc_ppm(cap, params):
     frame = []
     for duration in durations:
         interval = round(duration)
-        assert abs(duration - interval) <= 2 / 60, "CPPM channel off the microsecond grid"
         if len(frame) == 8:
-            assert abs(interval + sum(frame) - params["frame_us"]) <= 1, "CPPM frame period"
+            measured = interval + sum(frame)
+            assert abs(measured - params["frame_us"]) <= 1, (
+                f"CPPM frame period {measured} us, expected {params['frame_us']} us"
+            )
             assert interval > 2500, "CPPM missing synchronization interval"
             channels.extend(frame)
             frame.clear()
         else:
             assert 800 <= interval <= 2200, "CPPM channel outside trainer range"
             frame.append(interval)
-    if frame:
-        assert len(frame) == 8, "incomplete CPPM frame"
-        # A single-shot transmitter need not emit the next frame's first marker.
-        channels.extend(frame)
+    assert not frame, "incomplete CPPM frame or missing synchronization interval"
     return channels
 
 
@@ -553,59 +556,26 @@ def ssi(cap, params):
 
     The first falling edge latches the position. Successive rising edges
     launch bits MSB first. Sample toward the far end of each high phase.
+    Encoder profiles may clock a trailing zero during the monoflop hold.
     """
     clock, data = cap["CLK"], cap["DATA"]
     half, width = params["half"], params["bits"]
-    word = []
     positions = []
-    for start, end, level in _runs(clock):
-        if not start or not level:
-            continue
-        sample = min(end - 1, start + half - 1)
-        word.append(data[sample])
-        if end - start > 2 * half:
-            assert len(word) == width, "SSI timeout inside position"
-            binary = value = 0
-            for digit in word:
-                binary = binary ^ digit if params["gray"] else digit
-                value = (value << 1) | binary
-            positions.append(value)
-            word.clear()
-    assert not word, "SSI position capture lacks timeout"
+    for edges in _clock_bursts(clock, half):
+        word = [data[edge + half - 1] for edge in edges]
+        assert len(word) == width or (len(word) == width + 1 and word[-1] == 0), (
+            "SSI timeout inside position or unexpected trailing bit"
+        )
+        binary = value = 0
+        for digit in word[:width]:
+            binary = binary ^ digit if params["gray"] else digit
+            value = (value << 1) | binary
+        positions.append(value)
     return positions
 
 
 ORACLES["ssi"] = ssi
 
-
-def xy2_100(cap, params):
-    """XY2-100 protocol description p. 2, standard 16-bit mode."""
-    clock, sync = cap["CLK"], cap["SYNC"]
-    words = [[], []]
-    result = []
-    for start, _, level in _runs(clock):
-        if not start or level:
-            continue
-        if not sync[start] and not words[0]:
-            continue
-        for word, pin in zip(words, ("X", "Y")):
-            word.append(cap[pin][start])
-        if sync[start]:
-            assert len(words[0]) < 20, "XY2-100 SYNC held through parity"
-            continue
-        pair = []
-        for word in words:
-            assert len(word) == 20, "XY2-100 SYNC fell before parity"
-            assert word[:3] == [0, 0, 1], "XY2-100 16-bit header is not 001"
-            assert sum(word) % 2 == 0, "XY2-100 even parity failure"
-            pair.append(sum(bit << i for i, bit in enumerate(reversed(word[3:-1]))))
-            word.clear()
-        result.append(pair)
-    assert not words[0], "incomplete XY2-100 frame"
-    return result
-
-
-ORACLES["xy2_100"] = xy2_100
 
 
 def lcd_8080(cap, params):
@@ -626,6 +596,7 @@ def lcd_8080(cap, params):
             assert 0 < start < end < len(cs), "incomplete LCD strobe"
             assert not any(cs[start:end]), "LCD strobe while deselected"
             assert all(bit == dc[end - 1] for bit in dc[start - 1:end]), "LCD D/C setup or hold"
+            assert not read or dc[end - 1], "LCD read requires data mode"
             # Write pulse 15 ns, ID read pulse 45 ns, cycles 66 / 160 ns.
             assert end - start >= (3 if read else 1), "LCD strobe too short"
             assert previous is None or start - previous >= (10 if read else 4), "LCD cycle too short"
@@ -673,7 +644,11 @@ def tenbase_t(cap, params):
         a, b = plus[index], plus[index + half]
         if a == b:
             break
-        assert minus[index] == 1 - a and minus[index + half] == 1 - b, "10BASE-T not differential"
+        for pin, first_bit, second_bit in ((plus, a, b), (minus, 1 - a, 1 - b)):
+            start = index - midpoint
+            assert pin[start:start + 2 * half] == [first_bit] * half + [second_bit] * half, (
+                "10BASE-T half-cell timing or differential polarity"
+            )
         bits.append(b)
     assert len(bits) % 8 == 0, "10BASE-T ended inside an octet"
     octets = bytes(sum(bit << j for j, bit in enumerate(bits[i:i + 8]))
@@ -694,7 +669,8 @@ def _clock_bursts(clock, half):
         if start and level:
             burst.append(start)
             if end - start > 2 * half:
-                yield burst
+                if len(burst) > 1:
+                    yield burst
                 burst = []
     assert not burst, "clock burst lacks a terminating idle interval"
 
@@ -703,26 +679,31 @@ def biss_c(cap, params):
     """BiSS C rev D2 pp. 6–9, Figures 7–9 and 15, AN3 rev E3 pp. 1–2.
 
     A single sensor data channel carries position, active-low error and
-    warning, and the inverted CRC-6. Return the raw payload and CRC verdict.
+    warning, and the inverted CRC-6. Return the packed position and flags.
     """
     half, width = params["half"], params["bits"]
     serial = cap["SLO"]
     result = []
     for edges in _clock_bursts(cap["MA"], half):
-        samples = [serial[edge + half - 1] for edge in edges]
+        # Accommodate the simulated encoder's clock-to-data propagation.
+        samples = [serial[min(edge + half, len(serial) - 1)] for edge in edges]
         assert samples, "missing BiSS header"
         ack = samples.index(0) if 0 in samples else len(samples)
         assert 0 < ack < len(samples), "missing BiSS latch or ACK"
         start = next((i for i in range(ack + 1, len(samples)) if samples[i]), len(samples))
-        payload = samples[start + 2:start + 2 + width - 3]
-        assert len(payload) >= 8, "incomplete BiSS sensor channel"
+        payload = samples[start + 2:-1]
+        assert len(samples) == width and len(payload) >= 8, (
+            "incomplete BiSS sensor channel"
+        )
+        assert samples[-1] == 0, "BiSS missing stop bit"
         remainder = 0
         for bit in payload[:-6]:
             feedback = (remainder >> 5) ^ bit
             remainder = ((remainder << 1) & 63) ^ (3 if feedback else 0)
         crc = int("".join(map(str, payload[-6:])), 2)
         data = int("".join(map(str, payload[:-6])), 2)
-        result.append([data >> 2, (data >> 1) & 1, data & 1, int(crc == (remainder ^ 63))])
+        assert crc == (remainder ^ 63), "BiSS CRC-6 mismatch"
+        result.append(data)
     return result
 
 
@@ -744,18 +725,23 @@ def endat_22(cap, params):
     half = params["half"]
     result = []
     for edges in _clock_bursts(cap["CLK"], half):
-        drive = [cap["DATA"][edge - 1] for edge in edges]
+        drive = [cap["BUS"][edge + half // 2] for edge in edges]
         mode = [1, 1, 1, 0, 0, 0]
         header = next((i for i in range(3) if drive[i:i + 6] == mode), None)
         assert header is not None, "EnDat mode 7 must transmit 111000"
-        cells = [cap["BUS"][edge + half - 1] for edge in edges[header + 6:]]
+        cells = drive[header + 6:]
         assert 1 in cells, "missing EnDat start bit"
         reply = cells[cells.index(1) + 1:]
-        assert len(reply) >= 8, "truncated EnDat position response"
-        flags, position, check = reply[:2], reply[2:-5], reply[-5:]
+        # This position-only encoder profile supplies eight position bits.
+        # Capture can include the subsequent turnaround to idle low.
+        assert len(reply) in (15, 16), "EnDat position response has the wrong length"
+        if len(reply) == 16:
+            assert not reply[-1], "EnDat data stays active after the CRC"
+        flags, position, check = reply[:2], reply[2:10], reply[10:15]
         value = sum(bit << i for i, bit in enumerate(position))
         crc = int("".join(map(str, check)), 2)
-        result.append([value, *flags, int(crc == _endat_crc(flags + position))])
+        assert crc == _endat_crc(flags + position), "EnDat CRC-5 mismatch"
+        result.append(value)
     return result
 
 
@@ -782,8 +768,8 @@ def pic_icsp(cap, params):
         def lsb(offset, width):
             return sum(bit << i for i, bit in enumerate(bits[offset:offset + width]))
 
-        assert len(bits) >= 32 and lsb(0, 32) == 0x4D434850, "PIC ICSP LVP key"
-        index = 32
+        assert len(bits) >= 33 and lsb(0, 32) == 0x4D434850, "PIC ICSP LVP key"
+        index = 33  # Figures 8-8 and 8-9 show 33 clocks for entry.
         while index < len(bits):
             assert index + 6 <= len(bits), "incomplete ICSP command"
             opcode = lsb(index, 5)

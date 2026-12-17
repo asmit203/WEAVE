@@ -73,6 +73,8 @@ lanes:
           act tmr_stop
           jmp poll
 test:
+  spec_oracle: endat_22
+  oracle_author: spec_oracles (W15, independent session)
   frames: {kind: endat_22}
   observe: [BUS]
   send: {lane: master, word: 0, wait_rx: true}
