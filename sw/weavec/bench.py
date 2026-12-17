@@ -2098,6 +2098,15 @@ def factory_sent_oracle(cap, params, pin):
 
 
 ORACLES["factory_sent"] = factory_sent_oracle
+
+
+def sent_fault_oracle(cap, params, pin):
+    from spec_oracles import sent
+
+    return sent({"SENT": cap[pin]}, params)
+
+
+ORACLES["sent_fault"] = sent_fault_oracle
 # END factory hooks: sent
 
 

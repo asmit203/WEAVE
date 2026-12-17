@@ -95,6 +95,8 @@ the received payload. The host reads those status words over SPI.
 | HDLC | `fcs_bit_stretch` | `stretch` | Rejects the octet-aligned frame after an FCS mismatch | Independent HDLC pin decoder |
 | HDLC | `stuffed_run_stretch` | `stretch` | Rejects a run of six ones in the frame body | Independent HDLC pin decoder |
 | HDLC | `off_grid_kick` | `shorten` | Rejects a run that falls off the bit grid | Independent HDLC pin decoder |
+| SENT | `data_interval_stretch` | `stretch` | Rejects a valid-width data nibble after a CRC-4 mismatch | Independent SAE J2716 pin decoder |
+| SENT | `short_low_kick` | `shorten` | Rejects a low pulse of four ticks or less | Independent SAE J2716 pin decoder |
 | USB PD | `symbol_boundary_flip` | `flip` | Rejects a data symbol with a missing BMC boundary | USB PD pin decoder |
 | USB PD | `crc_symbol_stretch` | `stretch` | Rejects a packet after a legal 4b5b substitution corrupts CRC-32 | USB PD pin decoder |
 | 10BASE-T | `mac_bit_glitch` | `glitch` | Rejects a Manchester-valid frame after an FCS mismatch | Ethernet pin decoder |
