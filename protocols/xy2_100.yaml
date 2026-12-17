@@ -76,16 +76,32 @@ test:
   sigrok:
     # Set SIGROKDECODE_EXTRA_DIR to the upstream decoder directory if needed.
     # One upstream decoder instance per axis. Positions are signed 16-bit.
+    # xy2-100 emits a word on the rising edge after its parity sample.
+    # A capture that parks CLK low leaves the last word pending in that decoder.
     - pins: [CLK, SYNC, X]
       stack: xy2-100:clk=0:sync=1:data=2
       ann: xy2-100=positions:warnings
       forbid: '(?i)error|wrong parity|not enough'
-      expect: ['0', '-27077', '16384']
+      expect: ['0', '-27077']
     - pins: [CLK, SYNC, Y]
       stack: xy2-100:clk=0:sync=1:data=2
       ann: xy2-100=positions:warnings
       forbid: '(?i)error|wrong parity|not enough'
-      expect: ['-1', '291', '-32765']
+      expect: ['-1', '291']
+    # Check all 20 falling-edge samples, including the last frame's SYNC,
+    # control bits, position and parity, without appending an artificial edge.
+    - pins: [CLK, SYNC]
+      stack: spi:clk=0:mosi=1:cpol=1:wordsize=20
+      ann: spi=mosi-data
+      expect: [FFFFE, FFFFE, FFFFE]
+    - pins: [CLK, X]
+      stack: spi:clk=0:mosi=1:cpol=1:wordsize=20
+      ann: spi=mosi-data
+      expect: ['20001', '32C76', '28000']
+    - pins: [CLK, Y]
+      stack: spi:clk=0:mosi=1:cpol=1:wordsize=20
+      ann: spi=mosi-data
+      expect: ['3FFFF', '20247', '30006']
   frames: {kind: xy2_100}
   send: {lane: axis, word: d}
   decode: {oracle: factory_xy2_100, check: true}
