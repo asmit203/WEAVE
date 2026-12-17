@@ -2652,3 +2652,41 @@ def factory_j1850_vpw_oracle(cap, params, pin, check):
 
 ORACLES["factory_j1850_vpw"] = factory_j1850_vpw_oracle
 # END factory hooks: j1850_vpw
+
+
+# BEGIN factory hooks: kansas_city
+def factory_kansas_city_oracle(cap, params, pin, check):
+    """Classify carrier cycles, then recover asynchronous bytes and stops."""
+    runs = list(pulse_runs(cap[pin]))
+    assert len(runs) > 2 and runs[0][0] == runs[-1][0] == 0, "missing FSK burst"
+    half_carrier = 12500 // params["sim_scale"]
+    # The first observed edge is the first leader's rising half-cycle.
+    cells = [0]
+    for level, width in runs[1:-1]:
+        count = round(width / half_carrier)
+        assert count in (1, 2) and abs(width - count * half_carrier) <= 3, "bad FSK run"
+        cells.extend([level] * count)
+    samples_per_bit = 4800 // params["rate"]
+    assert len(cells) % samples_per_bit == 0, "incomplete FSK bit"
+    bits = []
+    for i in range(0, len(cells), samples_per_bit):
+        chunk = cells[i:i + samples_per_bit]
+        assert chunk[0] == 0 and chunk[-1] == 1, "bad FSK carrier phase"
+        cycles = sum(a < b for a, b in zip(chunk, chunk[1:]))
+        assert cycles in (samples_per_bit // 2, samples_per_bit // 4), "wrong FSK frequency"
+        slow = cycles == samples_per_bit // 4
+        half_width = 2 if slow else 1
+        assert all(level == (j // half_width) % 2 for j, level in enumerate(chunk)), "irregular FSK tone"
+        bits.append(int(not slow))
+    assert len(bits) > 2 and bits[:2] == [1, 1], "missing KCS marks"
+    result = []
+    i = 2
+    while i < len(bits):
+        assert bits[i] == 0 and bits[i+9:i+11] == [1, 1], "bad KCS start or stop"
+        result.append(lsb_value(bits[i+1:i+9]))
+        i += 11
+    return result
+
+
+ORACLES["factory_kansas_city"] = factory_kansas_city_oracle
+# END factory hooks: kansas_city

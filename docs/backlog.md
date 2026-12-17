@@ -477,3 +477,8 @@ wire values, peer transactions and host RX values for profiles that receive.
   Variable length, in-frame replies, arbitration, receive qualification and
   the transceiver remain open. The installed sigrok lacks `sae_j1850`.
   [NXP AN1731, figure 2, table 3 and Message Structure](https://www.nxp.com/docs/en/application-note/AN1731.pdf#page=6)
+- **Kansas City.** The sequencer streams square-wave samples from the FIFO.
+  The fixture uses two leader marks and one byte. Use `sim_scale=1` for the
+  physical divider. Cassette filtering, recording leaders, block format and RX
+  remain open.
+  [Tarbell Cassette Interface, Kansas City format](https://www.bitsavers.org/pdf/tarbell/Tarbell_Cassette_Interface_Jan77.pdf#page=21)

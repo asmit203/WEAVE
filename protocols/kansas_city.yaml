@@ -1,0 +1,45 @@
+# Host supplies 16 half-carrier samples per FIFO word, low sample first.
+# A mark is eight 2400 Hz cycles, a space four 1200 Hz cycles. At the
+# CUTS rate only the low four samples are emitted (two and one cycles).
+name: kansas_city
+title: Kansas City Standard cassette FSK
+extends: uart
+family: pulse_time
+roles: [digital FSK transmitter]
+speeds: ["300 baud KCS", "1200 baud CUTS"]
+oracle: "Kansas City format, Tarbell Cassette Interface manual, Using the Tarbell Cassette Interface for the Kansas City Format"
+faults: []
+params:
+  rate: 300
+  sim_scale: 25
+checks:
+  - {expr: "(sim_scale == 1) | (sim_scale == 25)", msg: "select physical or 25x simulation speed"}
+  - {expr: "(rate == 300) | (rate == 1200)", msg: "choose 300 baud KCS or 1200 baud CUTS"}
+slots: [2, 2, 2, 2, 2, 2, 6, 2]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "12500 * 256 / sim_scale", bcn: "4800 / rate", phase: 0, manual_rx_commit: 1}
+    pins:
+      FSK: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop
+          act sh_clear
+      idle:
+          wait !tx_empty
+          clrf bdone
+          act tmr_restart, bc_clear, sh_load_tx
+      next:
+          wait bdone
+          jf tx_empty, done
+          act sh_load_tx, bc_clear
+          jmp next
+      done:
+          act tmr_stop
+          jmp idle
+  rx: null
+test:
+  frames: {kind: kansas_city, list: [0xA6]}
+  send: {lane: tx, word: d}
+  drain_cycles: "5 * 60000000 / (rate * sim_scale)"
+  decode: {oracle: factory_kansas_city, pin: FSK, check: kcs}

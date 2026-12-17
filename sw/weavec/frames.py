@@ -1305,3 +1305,15 @@ def build_j1850_vpw(spec, params):
 
 
 BUILDERS["j1850_vpw"] = build_j1850_vpw
+
+
+def build_kansas_city(spec, params):
+    """Encode asynchronous start, eight data bits and two mark stops."""
+    data = spec["list"]
+    bits = [1, 1]
+    for byte in data:
+        bits.extend([0, *((byte >> i) & 1 for i in range(8)), 1, 1])
+    return [0xAAAA if bit else 0xCCCC for bit in bits], data
+
+
+BUILDERS["kansas_city"] = build_kansas_city
