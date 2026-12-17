@@ -216,7 +216,7 @@ async def test_uart_receive_errors(dut):
 
 
 @cocotb.test()
-@cocotb.parametrize(period=(8, 20), rx_period_offset_pct=(-3, 3))
+@cocotb.parametrize(period=(8, 12, 20, 521), rx_period_offset_pct=tuple(range(-3, 4)))
 async def test_uart_mismatched_clocks(dut, period, rx_period_offset_pct):
     await run_proto(dut, name="uart", overrides={"period": period, "rx_period_offset_pct": rx_period_offset_pct})
 

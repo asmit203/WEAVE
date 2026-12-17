@@ -2,6 +2,10 @@
 name: uart
 title: UART
 family: async
+roles: [transmitter, receiver]
+speeds: ["300 baud (5E1.5)", "115.2 kbaud (format classes)", "3 and 7.5 Mbaud (bursts)"]
+oracle: sigrok uart + pin timing and RX FIFO checks
+faults: [receive parity error, receive framing error, clock mismatch]
 params:
   period: 20                 # clock cycles per bit (115200 baud = 521)
   data_bits: 8               # 5 through 9
@@ -12,6 +16,8 @@ params:
                              # the pin synchronizer and input mux delay both paths equally
 checks:
   - {expr: "period >= 8", msg: "RX needs >= 8 clock cycles per bit"}
+  - {expr: "period * max(100, 100 + rx_period_offset_pct) < 26214400", msg: "TX and RX periods must fit the scaled timer"}
+  - {expr: "rx_period_offset_pct == min(3, max(-3, rx_period_offset_pct))", msg: "UART RX period offsets are verified from -3% to +3%"}
   - {expr: "data_bits == min(9, max(5, data_bits))", msg: "UART data_bits must be 5..9"}
   - {expr: "parity == min(4, max(0, parity))", msg: "UART parity must be 0..4"}
   - {expr: "stop_half_bits == min(4, max(2, stop_half_bits))", msg: "UART stop_half_bits must be 2..4"}
@@ -37,7 +43,8 @@ lanes:
       bc_inc: tick           # bit counter counts timer ticks
     pins:
       TXD: {dir: out, pin: uo0, from: lane_out2}
-    # sw/weavec/uart.py packs the host FIFO word, including idle fill.
+    # The host packs parity and idle fill before queuing the FIFO word. This
+    # keeps the shared CRC free and leaves no per-bit work in the TX thread.
     program: |2
           act tmr_stop                ; no shifting while idle
           li r0, 0xFFFF
@@ -73,7 +80,8 @@ lanes:
       len: "data_bits + (parity != 0) + 1"
       rxdir: 1
     # Edge frame: the stopped timer restarts on the start edge, bdone (RX word into
-    # the FIFO) stops it again. No sequencer thread in the loop, so no program.
+    # the FIFO) stops it again. The host checks the captured parity and stop
+    # bits, so RX needs neither the CRC unit nor a sequencer thread.
     misc: [tmr_on, edge_frame]
     mux:
       edge0_in: lane_in0
@@ -109,3 +117,5 @@ test:
   send: {lane: tx, codec: uart}
   decode: {oracle: uart, pin: TXD}
   receive: {lane: rx, codec: uart}
+  sigrok:
+    - {pins: [TXD], uart_format: true}

@@ -160,9 +160,20 @@ than the two remaining kits. The current full-duplex UART uses both of them.
 - **B8c. Clock mismatch.** `rx_period_offset_pct` sets the RX bit period independently
   of TX. The RX phase accounts for the two clocks from edge detection through timer
   restart relative to the sampler input, with one clock of margin to rearm before
-  a back-to-back start bit. `make uart-check` in `test/` checks ±3% RX bit-period offsets
-  at 8 and 20 TX clocks per bit, corresponding to nominal TX rates of 7.5 and 3 Mbaud
-  at 60 MHz. It also drives back-to-back frames directly into RX at 7.5 Mbaud.
+  a back-to-back start bit. `make uart-check` passes every integer RX period offset
+  from −3% through +3% for each of these 8N1 TX periods at a nominal 60 MHz.
+
+  | TX clocks/bit | Nominal TX rate | Passing RX period offset |
+  | ---: | ---: | ---: |
+  | 8 | 7.5 Mbaud | −3% to +3% |
+  | 12 | 5 Mbaud | −3% to +3% |
+  | 20 | 3 Mbaud | −3% to +3% |
+  | 521 | 115.2 kbaud | −3% to +3% |
+
+  The suite also checks both endpoints with back-to-back 8N1 at 7.5 Mbaud and
+  9O1.5 bursts at 3 Mbaud. The separate `make uart-slow-check` runs full-duplex
+  5E1.5 at 300 baud with Verilator and completes in about 54 seconds of simulation
+  wall time after build.
 
 ### B9. Async family RTL fixes (2026-12-17, not yet hardened)
 
@@ -181,7 +192,22 @@ lockstep (3/3) and the family RTL runs. They still need a re-harden and gate-lev
 
 - **IrDA SIR RX.** Decoding 3/16 pulses back into bits needs a pulse-to-bit timer the
   kit does not have. Only TX is covered.
-- **ISO 7816-3 T=0** (row 7). Not started: error signal, retransmit, card clock.
+- **ISO 7816-3 T=0** (row 7). `iso7816_t0.yaml` implements the interface-device
+  character link at 372 card clocks per ETU. The recipe checks 12, 16 and 24 core
+  clocks per card clock (5, 3.75 and 2.5 MHz at a nominal 60 MHz). A timer and
+  clocked-shift output generate CLK, and a separate thread holds RST low for at
+  least 400 card clocks. The host parses the direct-convention ATR and schedules
+  the command and procedure bytes. The fixture supplies VCC, voltage translation
+  and the I/O pull-up.
+  The I/O thread checks parity locally so it can pull the line low at 10.5 ETU
+  and release it 1.5 ETU later. On TX it samples I/O at 11 ETU and repeats the
+  cached FIFO word if the card signalled an error. The bench exercises both paths
+  through a two-byte ATR, five-byte command header and status reply. Its oracle
+  checks the full bus against the timing rules, and sigrok checks the characters
+  with valid parity. The recipe uses the default direct convention and guard
+  time. Card activation power control, inverse convention, PPS and ETU changes
+  are outside this profile. [ISO/IEC 7816-3:2006 §§6–8 and 10](https://www.freecalypso.org/pub/GSM/ISO7816/ISO_7816-3_2006.pdf#page=15)
+
 
 ### B11. I2C controller rate and target composition
 
