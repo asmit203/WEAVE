@@ -1271,3 +1271,64 @@ def hdq(cap, params):
 
 
 ORACLES["hdq"] = hdq
+
+
+def _joybus_octets(pulses, start, count):
+    octets = []
+    for offset in range(start, start + 8 * count, 8):
+        octet = 0
+        for bit in range(offset, offset + 8):
+            fall, rise = pulses[bit]
+            low, period = (rise - fall) / 60, (pulses[bit + 1][0] - fall) / 60
+            assert 3.5 <= period <= 4.5, f"Joybus bit cell {period:.2f} us"
+            assert abs(low - 1) <= 0.5 or abs(low - 3) <= 0.5, f"Joybus data low {low:.2f} us"
+            octet = (octet << 1) | int(low < 2)
+        octets.append(octet)
+    return octets
+
+
+def joybus(cap, params):
+    """250 kbit/s identify/reset and unsupported-command transactions.
+
+    Console Protocols, Electrical Details and N64 Experiment #3, describes
+    the asymmetric stop symbols and MSB-first octets.
+    https://sites.google.com/site/consoleprotocols/home/nintendo-joy-bus-documentation
+    Joypad OS, GameCube Joybus, Timing Requirements, gives the data-cell margin.
+    https://docs.joypad.ai/protocols/GAMECUBE_JOYBUS/
+    YAGCD section 9.1 lists the two controller identifiers and status octet.
+    https://hitmen.c02.at/files/yagcd/yagcd/chap9.html
+    """
+    signal = cap["JOY"]
+    pulses = [(start, end) for start, end, value in _runs(signal) if not value]
+    assert pulses and pulses[0][0] > 0 and pulses[-1][1] < len(signal), (
+        "Joybus capture must start and finish high"
+    )
+    commands = []
+    offset = 0
+    while offset < len(pulses):
+        assert len(pulses) - offset >= 9, "Joybus incomplete request"
+        command, = _joybus_octets(pulses, offset, 1)
+        stop_fall, stop_rise = pulses[offset + 8]
+        low = (stop_rise - stop_fall) / 60
+        assert abs(low - 1) <= 0.5, f"Joybus console stop low {low:.2f} us"
+        commands.append(command)
+        offset += 9
+        if command in (0x00, 0xFF):
+            assert len(pulses) - offset >= 25, "Joybus incomplete identify reply"
+            turnaround = (pulses[offset][0] - stop_rise) / 60
+            assert 1.5 <= turnaround <= 50, f"Joybus reply after {turnaround:.2f} us"
+            hi, lo, _ = _joybus_octets(pulses, offset, 3)
+            identity = (hi << 8) | lo
+            assert identity == (0x0500 if params["console"] == 64 else 0x0900), (
+                f"Joybus controller identifier {identity:#06x}"
+            )
+            stop_fall, stop_rise = pulses[offset + 24]
+            low = (stop_rise - stop_fall) / 60
+            assert abs(low - 2) <= 0.5, f"Joybus controller stop low {low:.2f} us"
+            offset += 25
+        next_fall = pulses[offset][0] if offset < len(pulses) else len(signal)
+        assert next_fall - stop_rise >= 1.5 * 60, "Joybus incomplete stop high interval"
+    return commands
+
+
+ORACLES["joybus"] = joybus

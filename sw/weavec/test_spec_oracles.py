@@ -519,3 +519,26 @@ def test_hdq_bq27000_read_write_and_timeout():
     assert hdq(capture(120), {"core_mhz": 1}) == [[0xA1, 0xA5], [0x21, 0xA5], [0x7F]]
     with pytest.raises(AssertionError, match="HDQ read response after 321"):
         hdq(capture(121), {"core_mhz": 1})
+
+
+@pytest.mark.parametrize("console, identity", [(64, "050001"), (0, "090003")])
+def test_joybus_probe_and_stop_symbols(console, identity):
+    from spec_oracles import joybus
+
+    def data(octets):
+        signal = []
+        for octet in octets:
+            for bit in f"{octet:08b}":
+                low = 1 if bit == "1" else 3
+                signal.extend([0] * low + [1] * (4 - low))
+        return signal
+
+    def capture(stop):
+        us = ([1] * 9 + data([0xFF]) + [0] + [1] * 4
+              + data(bytes.fromhex(identity)) + [0] * stop + [1] * 12
+              + data([0x55]) + [0] + [1] * 12)
+        return {"JOY": [level for level in us for _ in range(60)]}
+
+    assert joybus(capture(2), {"console": console}) == [0xFF, 0x55]
+    with pytest.raises(AssertionError, match="Joybus controller stop low 1"):
+        joybus(capture(1), {"console": console})
