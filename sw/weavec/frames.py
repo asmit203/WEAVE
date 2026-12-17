@@ -1255,3 +1255,23 @@ def build_dcf77(spec, params):
 
 
 BUILDERS["dcf77"] = build_dcf77
+
+
+def build_smpte_ltc(spec, params):
+    """Assemble SMPTE ST 12-1 LTC words in least-significant-bit order."""
+    words = []
+    for hours, minutes, seconds, frame, user in spec["list"]:
+        codeword = 0
+        for i, value in enumerate((frame, seconds, minutes, hours)):
+            codeword |= (((value // 10) << 8) | (value % 10)) << (16 * i)
+        for i in range(8):
+            codeword |= ((user >> (4 * i)) & 0xF) << (8 * i + 4)
+        # Sync as transmitted is 0011111111111101.
+        codeword |= 0xBFFC << 64
+        correction = 59 if params["fps"] == 25 else 27
+        codeword |= (codeword.bit_count() % 2) << correction
+        words.extend((codeword >> i) & 0xFFFF for i in range(0, 80, 16))
+    return words, spec["list"]
+
+
+BUILDERS["smpte_ltc"] = build_smpte_ltc

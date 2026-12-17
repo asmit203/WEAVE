@@ -1,0 +1,52 @@
+# SMPTE ST 12-1:2014, section 9. Each frame is five 16-bit FIFO words,
+# least-significant bit first. Queue subsequent words before the shifter
+# finishes its current word to maintain codeword continuity.
+name: smpte_ltc
+title: SMPTE linear timecode
+family: line_coded_framed
+roles: [transmitter]
+speeds: ["24 fps", "25 fps", "30 fps"]
+oracle: "SMPTE ST 12-1:2014 sections 9.1-9.3 and tables 2-4"
+faults: []
+params:
+  fps: 30
+  sim_scale: 20
+checks:
+  - {expr: "(sim_scale == 1) | (sim_scale == 20)", msg: "select physical or 20x simulation speed"}
+  - {expr: "(fps == 24) | (fps == 25) | (fps == 30)", msg: "select a verified LTC frame rate"}
+slots: [2, 4, 4, 4, 2, 4, 4, 6]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "96000000 / (fps * sim_scale)", bcn: 16, len: 32, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all]
+    mux: {lane_out2: pool_line}
+    pins:
+      LTC: {dir: out, pin: uo0, from: lane_out2}
+    program: |2
+          act tmr_stop
+          act coder_reset
+      next:
+          wait !tx_empty
+          clrf bdone
+          act sh_load_tx, bc_clear, tmr_restart
+      word:
+          wait bdone
+          jf tx_empty, idle
+          act sh_load_tx, bc_clear
+          jmp word
+      idle:
+          clrf tick
+          nop
+          wait tick
+          act tmr_stop
+          jmp next
+pool:
+  bp: {lane: tx, mode: 1}
+test:
+  frames:
+    kind: smpte_ltc
+    list: [[23, 45, 56, 17, 0x89ABCDEF]]
+  send: {lane: tx, word: d}
+  drain_cycles: "43000000 / (fps * sim_scale)"
+  decode: {oracle: factory_smpte_ltc, pin: LTC, check: smpte_ltc}

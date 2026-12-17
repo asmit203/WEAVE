@@ -2352,3 +2352,42 @@ def factory_dcf77_device(spec, params, data, evaluate):
 ORACLES["factory_dcf77"] = factory_dcf77_oracle
 DEVICES["factory_dcf77"] = factory_dcf77_device
 # END factory hooks: dcf77
+
+
+# BEGIN factory hooks: smpte_ltc
+def factory_smpte_ltc_oracle(cap, params, pin, check):
+    """Recover LTC transition positions and time/user digits (ST 12-1 §9)."""
+    fps = params["fps"]
+    half = 60_000_000 / (160 * fps * params["sim_scale"])
+    runs = list(pulse_runs(cap[pin]))
+    assert len(runs) > 1, "missing LTC transitions"
+    transitions = set()
+    offset = 0
+    for _, width in runs[1:]:
+        cell = round(offset / half)
+        assert abs(offset - cell * half) <= 2, f"LTC off-grid edge at {offset}"
+        transitions.add(cell)
+        offset += width
+    assert offset >= 159.5 * half, "truncated LTC frame"
+    frames = []
+    for start in range(0, max(transitions) + 1, 160):
+        assert all(start + j in transitions for j in range(0, 160, 2)), "LTC missing bit edge"
+        bits = [int(start + j in transitions) for j in range(1, 160, 2)]
+        sync = "".join(map(str, bits[64:]))
+        assert sync == "0011111111111101", f"bad LTC sync word {sync}"
+        assert bits.count(0) % 2 == 0, "bad LTC polarity correction"
+        octets = [lsb_value(bits[i:i + 8]) for i in range(0, 64, 8)]
+        time = []
+        for i, mask in zip((0, 2, 4, 6), (3, 7, 7, 3)):
+            units = octets[i] & 15
+            assert units < 10, "invalid LTC BCD digit"
+            time.append(10 * (octets[i + 1] & mask) + units)
+        frame, sec, minute, hour = time
+        assert frame < fps and sec < 60 and minute < 60 and hour < 24, "invalid LTC time"
+        user = sum((octet >> 4) << (4 * i) for i, octet in enumerate(octets))
+        frames.append([hour, minute, sec, frame, user])
+    return frames
+
+
+ORACLES["factory_smpte_ltc"] = factory_smpte_ltc_oracle
+# END factory hooks: smpte_ltc

@@ -450,3 +450,7 @@ wire values, peer transactions and host RX values for profiles that receive.
   Use `tick_clocks=240000` at 60 MHz. Leap seconds, noisy modules and real-time
   hardware operation remain open.
   [PTB About Time, DCF77 Time Code](https://www.ptb.de/cms/fileadmin/internet/publikationen/broschueren/About_Time_2019en.pdf#page=4)
+- **SMPTE LTC.** The host supplies five words per non-drop-frame codeword.
+  Use `sim_scale=1` for the physical divider. RX sync recovery, video alignment,
+  drop-frame scheduling and sustained FIFO streaming remain open.
+  [SMPTE ST 12-1, section 9](https://pub.smpte.org/pub/st12-1/st0012-1-2014.pdf#page=15)
