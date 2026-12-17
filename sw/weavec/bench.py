@@ -957,4 +957,480 @@ def make_device(spec, params, data, evaluate):
         return SgpioBackplane(spec, params["slots"], params["half"])
     if m == "psx":
         return PsxDigitalPad(spec, params["half"])
+    # BEGIN factory device: i2s
+    if m == "factory_i2s":
+        return factory_i2s_device(spec, params, data, evaluate)
+    # END factory device: i2s
+    # BEGIN factory device: i2s_target
+    if m == "factory_i2s_target":
+        return factory_i2s_target_device(spec, params, data, evaluate)
+    # END factory device: i2s_target
+    # BEGIN factory device: jtag
+    if m == "factory_jtag":
+        return factory_jtag_device(spec, params, data, evaluate)
+    # END factory device: jtag
+    # BEGIN factory device: swd
+    if m == "factory_swd":
+        return factory_swd_device(spec, params, data, evaluate)
+    # END factory device: swd
+    # BEGIN factory device: tdm
+    if m == "factory_tdm":
+        return factory_tdm_device(spec, params, data, evaluate)
+    # END factory device: tdm
+    # BEGIN factory device: pdm
+    if m == "factory_pdm":
+        return factory_pdm_device(spec, params, data, evaluate)
+    # END factory device: pdm
     raise AssertionError(f"unknown device model {m}")
+
+
+class I2sReceiver:
+    """NXP UM11732 sections 3.1 and 3.2: changes of WS label the preceding LSB."""
+
+    def __init__(self, spec):
+        self.bclk, self.ws, self.sd = (spec[k] for k in ("bclk", "ws", "sd"))
+        self.last_clock = 0
+        self.channel = 1
+        self.started = False
+        self.bits = 0
+        self.word = 0
+        self.got = []
+
+    def initial(self):
+        return {}
+
+    def step(self, pins):
+        clk, channel, bit = (pins[k] for k in (self.bclk, self.ws, self.sd))
+        if clk and not self.last_clock:
+            if self.started:
+                self.word = (self.word << 1) | bit
+                self.bits += 1
+            if channel != self.channel:
+                if self.started:
+                    assert self.bits == 32, f"WS changed after {self.bits} data bits"
+                    self.got.append(self.word)
+                else:
+                    assert channel == 0, "first I2S word must be left"
+                    self.started = True
+                self.channel, self.bits, self.word = channel, 0, 0
+        self.last_clock = clk
+        return {}
+
+
+def factory_i2s_oracle(cap, params, **opts):
+    """Check continuous BCLK and stable data at each of its sampling edges."""
+    clock, ws, data = (cap[opts[k]] for k in ("bclk", "ws", "sd"))
+    edges = [i for i in range(1, len(clock)) if clock[i] != clock[i - 1]]
+    assert edges, "no I2S bit clock"
+    div = params["div"]
+    for prev, now in zip(edges, edges[1:]):
+        assert div // 256 <= now - prev <= (div + 255) // 256, "I2S BCLK gap"
+    assert abs((edges[-1] - edges[0]) * 256 - (len(edges) - 1) * div) < 256, "I2S BCLK rate"
+    setup = (div + 639) // 640  # two-tenths of one bit period (UM11732 Figure 3)
+    for tick in edges:
+        if clock[tick]:
+            assert all(v == ws[tick] for v in ws[tick - setup:tick]), "I2S WS setup"
+            assert all(v == data[tick] for v in data[tick - setup:tick]), "I2S SD setup"
+    receiver = I2sReceiver(opts)
+    for levels in zip(clock, ws, data):
+        receiver.step(dict(zip((opts["bclk"], opts["ws"], opts["sd"]), levels)))
+    return receiver.got
+
+
+ORACLES.update(factory_i2s=factory_i2s_oracle, factory_i2s_target=factory_i2s_oracle)
+
+
+def factory_i2s_device(spec, params, data, evaluate):
+    return I2sReceiver(spec)
+
+
+class I2sTransmitter:
+    """External I2S transmitter, with channel changes on the falling BCLK."""
+
+    def __init__(self, spec, words, div):
+        self.bclk, self.ws, self.sd = (spec[k] for k in ("bclk", "ws", "sd"))
+        self.div = div
+        # The opening clock contains the dummy bit for the initial WS transition.
+        self.samples = [(0, 0)]
+        for channel, word in enumerate(words):
+            self.samples.extend(((channel + (i == 0)) % 2, (word >> i) & 1)
+                                for i in range(31, -1, -1))
+        self.got = []
+        self.position = 0
+        self.phase = 0
+        self.running = False
+        self.levels = {self.bclk: 0, self.ws: 1, self.sd: 0}
+
+    def initial(self):
+        return self.levels.copy()
+
+    def start(self):
+        self.running = True
+        self.levels[self.ws] = 0
+
+    def step(self, out):
+        if self.running:
+            self.phase += 256
+            if self.phase >= self.div:
+                self.phase -= self.div
+                if self.levels[self.bclk]:
+                    self.levels[self.bclk] = 0
+                    self.position += 1
+                    if self.position == len(self.samples):
+                        self.running = False
+                    else:
+                        self.levels[self.ws], self.levels[self.sd] = self.samples[self.position]
+                else:
+                    self.levels[self.bclk] = 1
+        return self.levels.copy()
+
+
+def factory_i2s_target_device(spec, params, data, evaluate):
+    return I2sTransmitter(spec, data, params["div"])
+
+
+class JtagTap:
+    """IEEE 1149.1 Figure 6-1, with a four-bit IR, IDCODE, and BYPASS."""
+
+    NEXT = {
+        "RESET": ("IDLE", "RESET"), "IDLE": ("IDLE", "SELECT_DR"),
+        "SELECT_DR": ("CAPTURE_DR", "SELECT_IR"), "SELECT_IR": ("CAPTURE_IR", "RESET"),
+        "CAPTURE_DR": ("SHIFT_DR", "EXIT1_DR"), "CAPTURE_IR": ("SHIFT_IR", "EXIT1_IR"),
+        "SHIFT_DR": ("SHIFT_DR", "EXIT1_DR"), "SHIFT_IR": ("SHIFT_IR", "EXIT1_IR"),
+        "EXIT1_DR": ("PAUSE_DR", "UPDATE_DR"), "EXIT1_IR": ("PAUSE_IR", "UPDATE_IR"),
+        "PAUSE_DR": ("PAUSE_DR", "EXIT2_DR"), "PAUSE_IR": ("PAUSE_IR", "EXIT2_IR"),
+        "EXIT2_DR": ("SHIFT_DR", "UPDATE_DR"), "EXIT2_IR": ("SHIFT_IR", "UPDATE_IR"),
+        "UPDATE_DR": ("IDLE", "SELECT_DR"), "UPDATE_IR": ("IDLE", "SELECT_DR"),
+    }
+
+    def __init__(self, idcode):
+        self.idcode = idcode
+        self.state = "RESET"
+        self.ir = 1
+        self.width = 0
+        self.shift = 0
+        self.tdi = self.tdo = self.bits = 0
+        self.scans = []
+
+    @property
+    def output(self):
+        return self.shift & 1 if self.state.startswith("SHIFT") else 0
+
+    def raise_clock(self, tms, tdi):
+        old = self.state
+        self.state = self.NEXT[old][tms]
+        if old == "CAPTURE_IR":
+            self.width, self.shift = 4, 1
+        elif old == "CAPTURE_DR":
+            self.width, self.shift = (32, self.idcode) if self.ir == 1 else (1, 0)
+        if old.startswith("CAPTURE"):
+            self.tdi = self.tdo = self.bits = 0
+        if old.startswith("SHIFT"):
+            self.tdi |= tdi << self.bits
+            self.tdo |= (self.shift & 1) << self.bits
+            self.bits += 1
+            self.shift = (self.shift >> 1) | (tdi << (self.width - 1))
+        if self.state == "RESET":
+            self.ir = 1
+        if self.state.startswith("UPDATE") and self.bits:
+            register = self.state[-2:]
+            self.scans.append([register, self.bits, self.tdi, self.tdo])
+            if register == "IR":
+                self.ir = self.shift
+
+
+class JtagTarget:
+    def __init__(self, spec):
+        self.tck, self.tms, self.tdi, self.tdo = (spec[k] for k in ("tck", "tms", "tdi", "tdo"))
+        self.tap = JtagTap(frames.JTAG_IDCODE)
+        self.got = self.tap.scans
+        self.last_clock = self.bit = 0
+
+    def initial(self):
+        return {self.tdo: 0}
+
+    def step(self, pins):
+        clk = pins[self.tck]
+        if clk > self.last_clock:
+            self.tap.raise_clock(pins[self.tms], pins[self.tdi])
+        elif clk < self.last_clock:
+            self.bit = self.tap.output
+        self.last_clock = clk
+        return {self.tdo: self.bit}
+
+
+def factory_jtag_oracle(cap, params, tck, tms, tdi, tdo, **opts):
+    tap = JtagTap(frames.JTAG_IDCODE)
+    last = cap[tck][0]
+    reset_clocks = rises = 0
+    falling = rising = None
+    slot_jitter = 3  # host slot and sequencer WAIT-to-SETP latency
+    for i, clk in enumerate(cap[tck][1:], 1):
+        if cap[tms][i] != cap[tms][i - 1] or cap[tdi][i] != cap[tdi][i - 1]:
+            assert last == 1 and clk == 0, "TMS/TDI changed away from falling TCK"
+        if clk < last:
+            if rising is not None and rises % 8:
+                assert abs(i - rising - params["half"]) <= slot_jitter, "TCK high timing"
+            falling = i
+        if clk > last:
+            assert falling is not None, "missing falling TCK edge"
+            assert abs(i - falling - params["half"]) <= slot_jitter, "TCK low timing"
+            rising = i
+            rises += 1
+            if reset_clocks < 5:
+                assert cap[tms][i], "TAP reset requires five high TMS clocks"
+                reset_clocks += 1
+            assert tap.output == cap[tdo][i], f"wrong TDO at {tap.state}"
+            tap.raise_clock(cap[tms][i], cap[tdi][i])
+        last = clk
+    assert reset_clocks == 5 and tap.state == "IDLE", "incomplete TAP walk"
+    return tap.scans
+
+
+ORACLES["factory_jtag"] = factory_jtag_oracle
+
+
+def factory_jtag_device(spec, params, data, evaluate):
+    return JtagTarget(spec)
+
+
+def lsb_value(bits):
+    return sum(bit << i for i, bit in enumerate(bits))
+
+
+class SwdEntry:
+    """Arm IHI 0031G B5.2.1: reset, SWJ select, reset, then idle."""
+
+    def __init__(self):
+        self.phase = "first reset"
+        self.ones = 0
+        self.switch = []
+
+    def sample(self, bit):
+        if self.phase == "switch":
+            self.switch.append(bit)
+            if len(self.switch) == 16:
+                assert lsb_value(self.switch) == 0xE79E, "invalid JTAG-to-SWD sequence"
+                self.phase = "second reset"
+                self.ones = 0
+        elif self.phase == "idle":
+            assert bit == 0, "SWD line reset needs at least two idle clocks"
+            self.phase = "ready"
+        elif bit:
+            self.ones += 1
+        elif self.ones >= 50:
+            if self.phase == "first reset":
+                self.phase = "switch"
+                self.switch = [bit]
+            else:
+                self.phase = "idle"
+        else:
+            self.ones = 0
+
+
+def swd_header(bits):
+    """Arm IHI 0031G B4.2: start, APnDP, RnW, A2, A3, parity, stop, park."""
+    start, ap, read, a2, a3, parity, stop, park = bits
+    assert (start, stop, park) == (1, 0, 1), "bad SWD framing"
+    assert (ap ^ read ^ a2 ^ a3) == parity, "bad SWD request parity"
+    assert read, "this fixture handles read requests"
+    return ap, (a3 << 3) | (a2 << 2)
+
+
+class SwdTarget:
+    """Arm IHI 0031G B4.2/B4.3: SW-DP fixture with overrun detection disabled."""
+
+    def __init__(self, spec):
+        self.clock, self.drive, self.bus = (spec[k] for k in ("clock", "drive", "bus"))
+        self.oe_signals = (self.drive,)
+        self.entry = SwdEntry()
+        self.request = []
+        self.pending_replies = deque()
+        self.reply = None
+        self.turnaround = False
+        self.last_clock = 0
+        self.got = []
+        self.ap_responses = deque([2, 4])
+
+    def initial(self):
+        return {self.bus: 1}
+
+    def step(self, pins):
+        clk, host, oe = (pins[k] for k in (self.clock, self.drive, f"{self.drive}.oe"))
+        if clk > self.last_clock:
+            if self.entry.phase != "ready":
+                assert oe, "host released SWDIO during SWJ entry"
+                self.entry.sample(host)
+            elif self.turnaround:
+                assert not oe, "host drove SWDIO during target data or turnaround"
+                if self.pending_replies:
+                    self.reply = self.pending_replies.popleft()
+                else:
+                    self.turnaround = False
+            else:
+                assert oe, "host released SWDIO during request or idle"
+                if host or self.request:
+                    self.request.append(host)
+                if len(self.request) == 8:
+                    ap, address = swd_header(self.request)
+                    self.got.append([ap, address])
+                    self.request = []
+                    assert address == 0, f"unexpected register address {address:#x}"
+                    ack = self.ap_responses.popleft() if ap else 1
+                    self.pending_replies.extend((ack >> i) & 1 for i in range(3))
+                    if ack == 1:
+                        word = frames.SWD_DPIDR
+                        self.pending_replies.extend((word >> i) & 1 for i in range(32))
+                        self.pending_replies.append(word.bit_count() & 1)
+                    self.pending_replies.append(None)
+                    self.turnaround = True
+        assert not (oe and self.reply is not None), "SWDIO contention"
+        self.last_clock = clk
+        return {self.bus: host if oe else 1 if self.reply is None else self.reply}
+
+
+def factory_swd_oracle(cap, params, clock, bus, **opts):
+    edges = [i for i in range(1, len(cap[clock])) if cap[clock][i] > cap[clock][i - 1]]
+    bits = [cap[bus][i] for i in edges]
+    entry = SwdEntry()
+    cursor = 0
+    while cursor < len(bits) and entry.phase != "ready":
+        entry.sample(bits[cursor])
+        cursor += 1
+    assert entry.phase == "ready", "incomplete SWJ entry"
+    got = []
+    while cursor < len(bits):
+        if not bits[cursor]:
+            cursor += 1
+            continue
+        begin = cursor
+        assert cursor + 13 <= len(bits), "truncated SWD header or ACK"
+        ap, address = swd_header(bits[cursor:cursor + 8])
+        cursor += 9  # request and first turnaround
+        ack = lsb_value(bits[cursor:cursor + 3])
+        cursor += 3
+        assert ack in (1, 2, 4), f"bad SWD ACK {ack}"
+        word = None
+        if ack == 1:
+            assert cursor + 34 <= len(bits), "truncated SWD data, parity or turnaround"
+            word = lsb_value(bits[cursor:cursor + 32])
+            assert word.bit_count() % 2 == bits[cursor + 32], "bad SWD read parity"
+            cursor += 33
+        cursor += 1  # second turnaround
+        assert bits[cursor:cursor + 8] == [0] * 8, "SWD needs eight idle clocks before parking"
+        cursor += 8
+        for prev, now in zip(edges[begin:cursor - 1], edges[begin + 1:cursor]):
+            assert abs(now - prev - 2 * params["half"]) <= 3, "SWCLK gap within transfer"
+        got.append([ap, address, ack, word])
+    return got
+
+
+ORACLES["factory_swd"] = factory_swd_oracle
+
+
+def factory_swd_device(spec, params, data, evaluate):
+    return SwdTarget(spec)
+
+
+class TdmReceiver:
+    """DSP mode A: the active frame bit accompanies the preceding slot's LSB."""
+
+    def __init__(self, spec, channels):
+        self.clock, self.frame, self.data = (spec[k] for k in ("clock", "frame", "data"))
+        self.channels = channels
+        self.last_clock = self.bits = self.word = 0
+        self.frame_bits = None
+        self.got = []
+
+    def initial(self):
+        return {}
+
+    def step(self, pins):
+        clk, fs, bit = (pins[k] for k in (self.clock, self.frame, self.data))
+        if clk > self.last_clock:
+            if self.frame_bits is not None:
+                self.frame_bits += 1
+                self.bits += 1
+                self.word = (self.word << 1) | bit
+                if self.bits == 32:
+                    self.got.append(self.word)
+                    self.bits = self.word = 0
+                assert bool(fs) == (self.frame_bits == self.channels * 32), "TDM frame-sync spacing"
+            if fs:
+                self.frame_bits = 0
+        self.last_clock = clk
+        return {}
+
+
+def factory_tdm_oracle(cap, params, **opts):
+    clock = cap[opts["clock"]]
+    edges = [i for i in range(1, len(clock)) if clock[i] != clock[i - 1]]
+    assert edges and all(b - a == params["half"] for a, b in zip(edges, edges[1:])), "TDM BCLK gap"
+    rx = TdmReceiver(opts, params["channels"])
+    pins = (opts["clock"], opts["frame"], opts["data"])
+    for values in zip(*(cap[p] for p in pins)):
+        rx.step(dict(zip(pins, values)))
+    return rx.got
+
+
+ORACLES["factory_tdm"] = factory_tdm_oracle
+
+
+def factory_tdm_device(spec, params, data, evaluate):
+    return TdmReceiver(spec, params["channels"])
+
+
+class PdmMicrophone:
+    """Single-phase data source with a different bit-density pattern per word."""
+
+    def __init__(self, spec):
+        self.clock, self.dout, self.din = (spec[k] for k in ("clock", "dout", "din"))
+        self.bits = deque((word >> i) & 1 for word in frames.PDM_MIC_WORDS
+                          for i in range(31, -1, -1))
+        self.bit = self.bits.popleft()
+        self.last_clock = self.count = self.word = 0
+        self.got = []
+
+    def initial(self):
+        return {self.din: self.bit}
+
+    def step(self, pins):
+        clk = pins[self.clock]
+        if clk > self.last_clock:
+            self.word = (self.word << 1) | pins[self.dout]
+            self.count += 1
+            if self.count % 32 == 0:
+                self.got.append(self.word)
+                self.word = 0
+        elif clk < self.last_clock and self.bits:
+            self.bit = self.bits.popleft()
+        self.last_clock = clk
+        return {self.din: self.bit}
+
+
+def factory_pdm_oracle(cap, params, clock, dout, din, **opts):
+    clk = cap[clock]
+    edges = [i for i in range(1, len(clk)) if clk[i] != clk[i - 1]]
+    assert edges, "no PDM clock edges"
+    div = params["div"]
+    assert all(div // 256 <= b - a <= (div + 255) // 256
+               for a, b in zip(edges, edges[1:])), "PDM CLK gap"
+    assert abs((edges[-1] - edges[0]) * 256 - (len(edges) - 1) * div) < 256, "PDM CLK rate"
+    rises = [i for i in edges if clk[i]]
+    assert len(rises) % 32 == 0, "incomplete PDM host word"
+    words = []
+    for pin in (dout, din):
+        bitstream = cap[pin]
+        assert all(bitstream[i] == bitstream[i - 1] for i in rises), "PDM data changed at sample edge"
+        assert all(bitstream[i] == bitstream[i - 1] or not clk[i]
+                   for i in range(edges[0], edges[-1])), "PDM data changed during high clock"
+        words.append([lsb_value([bitstream[i] for i in reversed(rises[j:j + 32])])
+                      for j in range(0, len(rises), 32)])
+    return words
+
+
+ORACLES["factory_pdm"] = factory_pdm_oracle
+
+
+def factory_pdm_device(spec, params, data, evaluate):
+    return PdmMicrophone(spec)

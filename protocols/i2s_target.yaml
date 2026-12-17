@@ -1,0 +1,44 @@
+# NXP UM11732 sections 3.1 and 3.2. Receive 32-bit samples on rising BCLK.
+# Start the external controller with BCLK low and WS high. The first WS falling
+# edge announces the left channel. Discard the one offset clock at this edge.
+name: i2s_target
+title: I2S stereo receiver with external clocks
+family: sync
+roles: [target receiver]
+speeds: [48 kHz stereo with 3.072 MHz BCLK, 32 kHz stereo with 2.048 MHz BCLK]
+oracle: sigrok i2s and UM11732 pin timing
+faults: []
+params: {div: 2500}
+checks:
+  - {expr: "(div == 2500) | (div == 3750)", msg: "I2S supports the verified 48 and 32 kHz sample rates"}
+slots: [2, 2, 2, 2, 2, 2, 2, 6]
+lanes:
+  audio:
+    thread: 2
+    config: {sync_mode: 3, bcn: 32, len: 32, msb: 1}
+    pins:
+      BCLK: {dir: in, pin: uio3, to: lane_in0}
+      SELECT_N: {dir: in, pin: ui0, to: lane_in1, doc: Tie to ground}
+      WS:   {dir: in, pin: uio0, to: lane_in3}
+      SD:   {dir: in, pin: uio1, to: lane_in2}
+    # The synchronous target remains selected while SELECT_N is low.
+    program: |2
+          wait pin3
+          wait !pin3
+          wait pin0
+          act bc_clear
+          wait sig3
+test:
+  frames: {kind: i2s_target, words: [0x96A53C77, 0xE182D940]}
+  observe: [BCLK, WS, SD]
+  device: {model: factory_i2s_target, bclk: BCLK, ws: WS, sd: SD}
+  device_expect: []
+  decode: {oracle: factory_i2s_target, bclk: BCLK, ws: WS, sd: SD}
+  receive: {lane: audio, word: w}
+  sigrok:
+    - pins: [BCLK, WS, SD]
+      stack: "i2s:sck=0:ws=1:sd=2"
+      match: "^(?:Left|Right) channel: [0-9a-f]{8}$"
+      expect: ["Left channel: 96a53c77", "Right channel: e182d940"]
+  timeout_cycles: "div * 140 / 256 + 1500"
+  drain_cycles: 50

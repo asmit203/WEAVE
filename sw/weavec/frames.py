@@ -775,3 +775,107 @@ def build_i2c_target(spec, params):
 
 
 BUILDERS["i2c_target"] = build_i2c_target
+
+
+def i2s_tx_words(words):
+    """Transfer words with WS marking the preceding audio word's LSB."""
+    previous = 0
+    for word in [*words, 0]:
+        yield (previous & 1) << 31 | word >> 1
+        previous = word
+
+
+def build_i2s(spec, params):
+    words = spec["words"]
+    return {"tx": list(i2s_tx_words(words)), "line": words, "messages": [],
+            "device": words}
+
+
+def build_i2s_target(spec, params):
+    return {"tx": spec["words"], "line": spec["words"], "messages": [], "device": []}
+
+
+BUILDERS.update(i2s=build_i2s, i2s_target=build_i2s_target)
+
+
+JTAG_IDCODE = 0x13631093
+
+
+def build_jtag(spec, params):
+    """Host TAP walk and expected fixture replies for IDCODE and BYPASS."""
+    wire = []
+
+    def path(*tms):
+        wire.extend((mode, 0, 0) for mode in tms)
+
+    def scan(value, result, bits):
+        wire.extend((int(i == bits - 1), (value >> i) & 1, (result >> i) & 1)
+                    for i in range(bits))
+        path(1, 0)  # Update-DR/IR, Run-Test/Idle
+
+    path(1, 1, 1, 1, 1, 0)
+    path(1, 0, 0)
+    scan(0, JTAG_IDCODE, 32)
+    path(1, 1, 0, 0)
+    scan(0xF, 0x1, 4)
+    path(1, 0, 0)
+    scan(0x1, 0x2, 2)
+    path(*([0] * (-len(wire) % 8)))
+
+    tx, rx = [], []
+    for i in range(0, len(wire), 8):
+        group = wire[i:i + 8]
+        tx.append(sum((tms | (tdi << 1)) << (2 * j)
+                      for j, (tms, tdi, _) in enumerate(group)))
+        rx.append(sum(tdo << j for j, (_, _, tdo) in enumerate(group)))
+    scans = [["DR", 32, 0, JTAG_IDCODE], ["IR", 4, 0xF, 0x1], ["DR", 2, 0x1, 0x2]]
+    return {"tx": tx, "line": rx, "messages": scans, "device": scans}
+
+
+BUILDERS["jtag"] = build_jtag
+
+
+SWD_DPIDR = 0x2BA01477
+
+
+def swd_read_request(ap, addr):
+    fields = ap | 2 | addr
+    return 0x81 | (fields << 1) | ((fields.bit_count() & 1) << 5)
+
+
+def build_swd(spec, params):
+    reset = [(16 << 16) | 0xFFFF] * 4
+    tx = reset + [(16 << 16) | 0xE79E] + reset + [8 << 16]
+    tx += [swd_read_request(0, 0), swd_read_request(1, 0), swd_read_request(1, 0)]
+    data = int(f"{SWD_DPIDR:032b}"[::-1], 2)
+    status = 8 | (SWD_DPIDR.bit_count() & 1)
+    messages = [[0, 0, 1, SWD_DPIDR], [1, 0, 2, None], [1, 0, 4, None]]
+    return {"tx": tx, "line": [status, data, 4, 2], "messages": messages,
+            "device": [[0, 0], [1, 0], [1, 0]]}
+
+
+BUILDERS["swd"] = build_swd
+
+
+def build_tdm(spec, params):
+    channels = params["channels"]
+    samples = [[(0x81238531 ^ (frame << 28) ^ (slot * 0x1234567)) if slot % 3 != 1 else 0
+                for slot in range(channels)] for frame in range(2)]
+    words = [word for frame in samples for word in frame]
+    annotations = [[f"Channel {i}: {word:08x}" for i, word in enumerate(frame, 1)] for frame in samples]
+    return {"tx": list(i2s_tx_words(words)), "line": words, "messages": annotations, "device": words}
+
+
+BUILDERS["tdm"] = build_tdm
+
+
+PDM_MIC_WORDS = [0xACE82110, 0xDF3DBF0D]
+
+
+def build_pdm(spec, params):
+    words = [0x81000200, 0xFEFBDFF7]
+    return {"tx": words, "line": PDM_MIC_WORDS,
+            "messages": [words, PDM_MIC_WORDS], "device": words}
+
+
+BUILDERS["pdm"] = build_pdm

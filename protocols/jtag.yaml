@@ -1,0 +1,92 @@
+# IEEE 1149.1 TAP controller transport.
+# Each TX word supplies eight two-bit symbols, earliest pair first, TMS in
+# bit 0 and TDI in bit 1 of each pair. Each RX word contains the eight TDO
+# samples, first sample in bit 0. TCK parks high between host words.
+name: jtag
+title: JTAG TAP controller
+family: sync
+roles: [controller]
+speeds: [937.5 kHz TCK within a burst, 468.75 kHz TCK within a burst]
+oracle: sigrok jtag and IEEE 1149.1 TAP model
+faults: []
+params: {half: 32}
+checks:
+  - {expr: "(half == 32) | (half == 64)", msg: "JTAG TCK half-period must be 32 or 64 clocks"}
+slots: [2, 2, 2, 2, 2, 2, 2, 6]
+lanes:
+  tap:
+    thread: 2
+    config: {div: "half * 256", msb: 1, manual_rx_commit: 1}
+    misc: [seq_pins, tmr_on]
+    pins:
+      TMS: {dir: out, pin: uio0, from: lane_out0}
+      TDI: {dir: out, pin: uio1, from: lane_out1}
+      TCK: {dir: out, pin: uio3, from: lane_out3}
+      TDO: {dir: in, pin: uio2, to: lane_in0}
+    program: |2
+          setp 11, 11, 9
+          act tmr_stop
+      burst:
+          wait !tx_empty
+          wait !rx_full
+          act sh_load_tx
+          ldi r2, 0
+          ldi r3, 8
+          mov r0, sh_lo
+          clrf tick
+          act tmr_restart
+      bit:
+          jtab r0, 4, launch
+      launch:
+          jmp bit00
+          jmp bit01
+          jmp bit10
+          jmp bit11
+      bit00:
+          wait tick
+          setp 11, 11, 0
+          jmp rise
+      bit01:
+          wait tick
+          setp 11, 11, 1
+          jmp rise
+      bit10:
+          wait tick
+          setp 11, 11, 2
+          jmp rise
+      bit11:
+          wait tick
+          setp 11, 11, 3
+          jmp rise
+      rise:
+          wait tick
+          setp 8, 8, 8
+          shl r2, r2, 1
+          jnf pin0, sampled
+          ori r2, 1
+      sampled:
+          shr r0, r0, 2
+          djnz r3, bit
+          rev r2, r2
+          ldi r3, 0
+          mov rx_push, r2
+          act tmr_stop
+          jmp burst
+test:
+  frames: {kind: jtag}
+  observe: [TDO]
+  send: {lane: tap, word: d, wait_rx: true}
+  receive: {lane: tap, word: "w & 0xff"}
+  device: {model: factory_jtag, tck: TCK, tms: TMS, tdi: TDI, tdo: TDO}
+  decode: {oracle: factory_jtag, tck: TCK, tms: TMS, tdi: TDI, tdo: TDO, check: true}
+  sigrok:
+    - pins: [TDI, TDO, TCK, TMS]
+      stack: "jtag:tdi=0:tdo=1:tck=2:tms=3"
+      match: "^(?:IR|DR) TD[IO]: [01]+ .* bits$"
+      expect:
+        - "DR TDI: 00000000000000000000000000000000 (0x0), 32 bits"
+        - "DR TDO: 00010011011000110001000010010011 (0x13631093), 32 bits"
+        - "IR TDI: 1111 (0xf), 4 bits"
+        - "IR TDO: 0001 (0x1), 4 bits"
+        - "DR TDI: 01 (0x1), 2 bits"
+        - "DR TDO: 10 (0x2), 2 bits"

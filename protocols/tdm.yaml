@@ -1,0 +1,57 @@
+# DSP mode A: one active-high frame-sync bit before the first slot's MSB.
+# Each TX word contains the previous slot's LSB, then the next slot's upper
+# 31 bits. Queue two words to start, refill continuously and send an extra
+# word for the final LSB. BCLK feedback uses the same physical bidirectional pad.
+name: tdm
+title: DSP-mode A TDM audio transmitter
+extends: spi
+roles: [controller transmitter]
+speeds: [1.875 MHz BCLK]
+oracle: sigrok tdm_audio and one-bit DSP-mode frame sync model
+faults: []
+params: {half: 16, mode: 0, bits: 32, msb: 1, sample_delay: 1, channels: 8}
+checks:
+  - {expr: "(channels == 4) | (channels == 8)", msg: "TDM supports four or eight slots"}
+  - {expr: "half == 16", msg: "continuous TDM uses the verified 1.875 MHz BCLK"}
+  - {expr: "(bits == 32) & (mode == 0) & (msb == 1) & (sample_delay == 1)", msg: "TDM uses fixed 32-bit MSB-first rising-edge capture"}
+slots: [3, 2, 3, 3, 3, 2, 3, 6]
+lanes:
+  data:
+    thread: 2
+    pins:
+      BCLK: {dir: out, pin: uio3, from: lane_out3}
+      SD:   {dir: out, pin: uio1, from: lane_out1}
+    program: |2
+          wait tx_full
+          act tmr_restart
+          halt
+  capture:
+    thread: 3
+    config: {manual_rx_commit: 1}
+    misc: [seq_pins]
+    pins:
+      FS:      {dir: out, pin: uio0, from: lane_out0}
+      BCLK_IN: {dir: in, pin: uio3, to: lane_in0}
+    program: |2
+      frame:
+          setp 1, 1, 1
+          wait !pin0
+          wait pin0
+          setp 1, 1, 0
+          ldi r0, channels
+      slot:
+          wait bdone
+          djnz r0, slot
+          jmp frame
+test:
+  frames: {kind: tdm}
+  loopback: {BCLK: BCLK_IN}
+  loopback_jitter: 1
+  send: {lane: data, word: d}
+  device: {model: factory_tdm, clock: BCLK, frame: FS, data: SD}
+  decode: {oracle: factory_tdm, clock: BCLK, frame: FS, data: SD}
+  sigrok:
+    - pins: [BCLK, FS, SD]
+      stack: "tdm_audio:clock=0:frame=1:data=2:bps=32:channels={channels}"
+      expect: messages
+  drain_cycles: "128 * half"

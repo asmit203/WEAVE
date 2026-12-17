@@ -116,9 +116,14 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 | 15 | `spi_target` | pass | pass (L3) | Target modes 0-3 at 5 MHz, external controller model |
 | 16 | `spi_flash_read` | pass | pass (L3) | 1-1-2 and 1-1-4 read at 15 MHz, flash target model |
 | 17 | `microwire` | pass | pass | 93LCxx x8 READ, two sequential bytes and address rollover, sigrok `microwire` |
+| 21 | `i2s`, `i2s_target` | pass | pass | 32-bit stereo at 32 and 48 kHz, controller TX and external-clock RX, sigrok `i2s` and WS timing model |
+| 22 | `tdm` | pass | pass | DSP mode A transmitter with four or eight 32-bit slots at 1.875 MHz BCLK, sigrok `tdm_audio` and frame-sync timing model |
+| 23 | `pdm` | pass | pass | Single-phase 64-bit TX/RX bursts at 2.048 and 3.072 MHz, rising-edge pin model |
 | 24 | `sgpio` | pass | pass | SFF-8485 initiator at nominal 100 kHz, consecutive frames and three bits per drive |
 | 26 | `psx` | pass | pass | 250 kHz digital-pad poll, interbyte ACK and timeout, PSX-SPX pin model |
 | 27 | `nes_snes` | pass | pass | 100 kHz pad polling, sigrok `nes_gamepad` (8-bit NES) and `spi` (16-bit SNES) |
+| 29 | `jtag` | pass | pass | Host-paced TAP scans for IDCODE, IR and BYPASS at nominal 469 and 938 kHz TCK, sigrok `jtag` and IEEE 1149.1 TAP model |
+| 30 | `swd` | pass | pass | SWJ entry, DPIDR read, AP WAIT and FAULT at nominal 469 and 938 kHz SWCLK, sigrok `swd` and ADIv5 target model |
 
 ## 3. Open-drain / multi-drop
 
