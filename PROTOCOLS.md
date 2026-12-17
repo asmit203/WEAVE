@@ -152,7 +152,7 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 |---|---|---|---|---|
 | 33 | `i2c` | pass | pass | Nominal 100/400 kHz controller, sigrok `i2c`, repeated START, target stretch and absent-address NACK |
 | 33 | `i2c_target` | pass | pass | Standard/Fast-mode 7-bit target, sigrok `i2c`, same-slot ACK, writes, reads and repeated START on a wired-AND bus |
-| 39 | `commodore_iec` | Pass | Pass | Controller addresses one listener, changes ATN, sends an EOI-marked byte and unlistens at 30 and 50 us bit phases. Independent listener model, default trace matched. |
+| 39 | `commodore_iec` | Pass | Pass | Controller addresses one listener, changes ATN, sends an EOI-marked byte and unlistens at 30 and 50 us bit phases. Independent listener model, default trace matched. W16 checks data and listener handshakes against Figure 6-4 of the Commodore 64 Programmer's Reference Guide. |
 | 40 | `apple_adb` | Pass | Pass | Two-byte Listen, Talk response and command-stop service request. Independent peripheral fixture at 291, 300 and 309 clocks per timing unit. Default trace matched. W16 independently checks Apple Guide to the Macintosh Family Hardware chapter 8, including command/data timing and service requests. Apple Table 8-14 calls for 65 us Sync, while AN591 Figure 2 shows 70 us. The captured 70.02 us exceeds the Apple window. The independent check stays opt-in pending a host timing decision and peripheral-fixture update. |
 
 Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is tracked in [B11](docs/backlog.md#b11-i2c-controller-rate-and-target-composition).

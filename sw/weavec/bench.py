@@ -4176,6 +4176,16 @@ DEVICES["factory_apple_adb"] = factory_apple_adb_device
 # END factory hooks: apple_adb
 
 
+def spec_capture_oracle(cap, params, name):
+    """Decode wire records with an explicit test.decode.expect_list."""
+    import spec_oracles
+
+    return spec_oracles.ORACLES[name](cap, params)
+
+
+ORACLES["spec_capture"] = spec_capture_oracle
+
+
 class CommodoreIecExternalListener(CommodoreIecListener):
     """Apply the external listener's 80 us EOI hold (C64 PRG p. 365, note 5)."""
 

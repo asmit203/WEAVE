@@ -474,3 +474,26 @@ def test_apple_adb_listen_with_data():
     cap["ADB"][810 * 60:810 * 60] = [1] * (10 * 60)
     with pytest.raises(AssertionError, match="ADB sync 75"):
         apple_adb(cap, {})
+
+
+def test_commodore_iec_byte_and_setup():
+    from spec_oracles import commodore_iec
+
+    cap = {name: [] for name in ("ATN", "CLK", "DATA", "ACK")}
+
+    def hold(us, clk, data, ack=1):
+        for name, level in zip(cap, (0, clk, data, ack)):
+            cap[name].extend([level] * (60 * us))
+
+    hold(50, 0, 1, 0)
+    hold(40, 1, 1)
+    for bit in range(8):
+        value = 0x28 >> bit & 1
+        hold(30, 0, value)
+        hold(30, 1, value)
+    hold(20, 0, 0, 0)
+    hold(100, 1, 1)
+    assert commodore_iec(cap, {}) == [[1, 0, 0x28]]
+    cap["DATA"][(50 + 40 + 30) * 60 - 1] ^= 1
+    with pytest.raises(AssertionError, match="DATA setup"):
+        commodore_iec(cap, {})

@@ -1168,3 +1168,50 @@ def apple_adb(cap, params):
 
 
 ORACLES["apple_adb"] = apple_adb
+
+
+def commodore_iec(cap, params):
+    """Commodore 64 Programmer's Reference Guide, pp. 364–365, Fig. 6-4.
+
+    https://www.commodore.ca/manuals/c64_programmers_reference/c64-programmers_reference_guide-06-input_output_guide.pdf#page=30
+    Decode LSB-first controller traffic with separate listener DATA capture.
+    Return [ATN asserted, EOI, byte] records.
+    """
+    clk, data, atn, ack = (cap[name] for name in ("CLK", "DATA", "ATN", "ACK"))
+    highs = [(a, b) for a, b, level in _runs(clk) if level and a]
+    result = []
+    i = 0
+    while i + 8 < len(highs):
+        ready, send = highs[i]
+        # The talker's initial clock release precedes the eight bit clocks.
+        a, b = highs[i + 1]
+        assert a - send >= 20 * 60, "IEC first-bit setup below 20 us"
+        attention = int(not atn[a])
+        ready_for_data = next((j for j in range(ready, send) if ack[j]), None)
+        assert ready_for_data is not None, "IEC listener never ready for data"
+        eoi = send - ready_for_data > 200 * 60
+        if eoi:
+            replies = [(lo + ready_for_data, hi + ready_for_data)
+                       for lo, hi, level in _runs(ack[ready_for_data:send]) if not level]
+            assert len(replies) == 1, "IEC missing EOI acknowledge"
+            low, high = replies[0]
+            assert low - ready_for_data >= 200 * 60, "IEC premature EOI acknowledge"
+            assert high - low >= 80 * 60, f"IEC EOI hold {(high - low) / 60:.2f} us, minimum 80 us"
+            assert send - high <= 60 * 60, "IEC late talker response to EOI"
+        value = 0
+        for bit, (a, b) in enumerate(highs[i + 1:i + 9]):
+            assert b - a >= 20 * 60, f"IEC data-valid interval {(b - a) / 60:.2f} us, minimum 20 us"
+            assert all(level == atn[a] for level in atn[a:b]), "IEC ATN changed inside a bit"
+            assert int(not atn[a]) == attention, "IEC ATN changed inside a byte"
+            assert all(level == data[a] for level in data[a - 20 * 60:b]), "IEC DATA setup or hold"
+            value |= data[a] << bit
+        release = highs[i + 9][0] if i + 9 < len(highs) else len(clk)
+        frame_ack = next((j for j in range(b, min(release, b + 1000 * 60 + 1)) if not ack[j]), None)
+        assert frame_ack is not None, "IEC missing frame acknowledge within 1 ms"
+        result.append([attention, int(eoi), value])
+        i += 9
+    assert result and len(highs) - i <= 1, "incomplete IEC byte"
+    return result
+
+
+ORACLES["commodore_iec"] = commodore_iec

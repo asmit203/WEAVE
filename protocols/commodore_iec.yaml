@@ -89,6 +89,10 @@ lanes:
           jmp next
 pool: {}
 test:
+  spec_oracle: commodore_iec
+  oracle_author: spec_oracles (W16, independent session)
+  decode: {oracle: spec_capture, name: commodore_iec, expect_list: [[1, 0, 0x28], [1, 0, 0x60], [0, 1, 0xA6], [1, 0, 0x3F]]}
+  observe: [ACK]
   data: [0x128, 0x160, 0x2A6, 0x53F]
   send: {lane: ctl, word: d}
   device: {model: commodore_iec_external_listener}
