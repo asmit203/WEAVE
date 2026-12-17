@@ -2496,3 +2496,112 @@ def run_sigrok(specs, cap, params, log=print, vectors=None):
             errors.append(f"sigrok {spec['stack']}: {exc}")
     return errors
 # END factory hooks: swim
+
+
+# BEGIN factory hooks: cec
+def factory_cec_oracle(cap, params, pin):
+    """HDMI 1.3a CEC 5.2, 5.3 and 7.2 (single-header frames)."""
+    import sigrok
+
+    runs = list(pulse_runs(cap[pin]))
+    clocks_ms = params["core_khz"]
+    assert runs and runs[0][0] == 0 and runs[-1][0] == 1, "CEC stuck-low test and final idle"
+    assert runs[1][1] >= 16.8 * clocks_ms, "CEC must wait for a free bus after release"
+    runs = runs[1:]
+    pulses = [(runs[i][1] / clocks_ms, runs[i + 1][1] / clocks_ms)
+              for i in range(1, len(runs), 2)]
+    assert len(pulses) == 33, "CEC expects the winning frame and two device polls"
+    frames_seen = []
+    for offset in range(0, len(pulses), 11):
+        start, space = pulses[offset]
+        assert 3.5 <= start <= 3.9 and 4.3 <= start + space <= 4.7, "CEC start timing"
+        bits = []
+        for i, (mark, gap) in enumerate(pulses[offset + 1:offset + 11]):
+            assert 0.4 <= mark <= 0.8 or 1.3 <= mark <= 1.7, "CEC data pulse"
+            if i < 9:
+                assert 2.05 <= mark + gap <= 2.75, "CEC data period"
+            elif offset < 22:
+                assert mark + gap >= 5 * 2.4, "CEC bus-free interval"
+            bits.append(int(mark < 1))
+        header = lsb_value(reversed(bits[:8]))
+        assert bits[8] == 1 and bits[9] == int(header & 15 == 15), "CEC EOM or ACK"
+        frames_seen.append(header)
+    # Each sample corresponds to 1/600000 s. Present it to the 60 MHz
+    # capture helper at x100, then decimate to the original wire samples.
+    if clocks_ms == 600:
+        expanded = b"".join(bytes([level]) * (width * 100) for level, width in runs)
+        print(sigrok.check({
+            "pins": [pin],
+            "stack": "cec",
+            "resample": 100,
+            "match": "^(?:1f|40|41|ACK|NACK|EOM=Y)$",
+            "expect": ["EOM=Y", "ACK", "1f", "EOM=Y", "ACK", "40", "EOM=Y", "ACK", "41"],
+        }, {pin: expanded}, params))
+    return frames_seen
+
+
+ORACLES["factory_cec"] = factory_cec_oracle
+
+
+class CecContender:
+    def __init__(self, pin, bit_ticks, clocks_ms):
+        self.pin, self.clocks_ms = pin, clocks_ms
+        self.bit_clocks = bit_ticks * clocks_ms // 10
+        self.got = []
+        self.cycle = 0
+        self.previous = 1
+        self.fall = None
+        self.contender_start = None
+        self.frame = []
+        self.ack_until = 0
+        self.stuck_until = 110 * clocks_ms
+        header = 0x1F
+        self.winner = [((header >> i) & 1) for i in range(7, -1, -1)] + [1, 1]
+
+    def initial(self):
+        return {self.pin: 0}
+
+    def step(self, out):
+        self.cycle += 1
+        host = out[self.pin]
+        if self.cycle < self.stuck_until:
+            assert host, "CEC initiator must release a stuck-low bus"
+            return {self.pin: 0}
+        falling = self.previous and not host
+        rising = not self.previous and host
+        self.previous = host
+        if self.contender_start is None:
+            if not falling:
+                return {self.pin: 1}
+            self.contender_start = self.cycle
+        time = self.cycle - self.contender_start
+        start_cell = 45 * self.clocks_ms // 10
+        if time < start_cell:
+            return {self.pin: host & int(time >= 37 * self.clocks_ms // 10)}
+        index, phase = divmod(time - start_cell, self.bit_clocks)
+        if index < len(self.winner):
+            mark = (6 if self.winner[index] else 15) * self.clocks_ms // 10
+            return {self.pin: host & int(phase >= mark)}
+        if falling:
+            self.fall = self.cycle
+            if len(self.frame) == 9:
+                self.ack_until = self.cycle + 15 * self.clocks_ms // 10
+        elif rising and self.fall is not None:
+            width = self.cycle - self.fall
+            if width >= 35 * self.clocks_ms // 10:
+                self.frame.clear()
+            elif len(self.frame) == 9:
+                assert self.frame[-1] == 1, "CEC poll must set EOM"
+                self.got.append(lsb_value(reversed(self.frame[:8])))
+                self.frame.clear()
+            else:
+                self.frame.append(int(width < self.clocks_ms))
+        return {self.pin: host & int(self.cycle >= self.ack_until)}
+
+
+def factory_cec_device(spec, params, data, evaluate):
+    return CecContender(spec["pin"], params["bit_ticks"], params["core_khz"])
+
+
+DEVICES["factory_cec"] = factory_cec_device
+# END factory hooks: cec

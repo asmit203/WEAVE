@@ -1,0 +1,142 @@
+# CEC polling messages (header + EOM + ACK), including retry after losing
+# arbitration in the initiator address. The FIFO supplies one header octet.
+# RX: 0 ACK, 0x100 lost arbitration (header retried), 0x200 NACK.
+name: cec
+title: HDMI-CEC
+extends: _templates/pulse_time
+family: open_drain
+roles: [polling initiator]
+speeds: [nominal 417 bits/s]
+oracle: "sigrok cec and HDMI 1.3a CEC 5.2, 5.3 and 7.2 timing checks"
+faults: [initial stuck-low bus and recovery, arbitration loss and retry]
+params:
+  bit_ticks: 24
+  core_khz: 600
+checks:
+  - {expr: "bit_ticks == min(25, max(23, bit_ticks))", msg: "CEC bit cell must be 2.3 to 2.5 ms"}
+  - {expr: "(core_khz - 600) * (core_khz - 60000) == 0", msg: "use a 600 kHz or 60 MHz core"}
+slots: [2, 3, 3, 3, 2, 3, 6, 3]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "core_khz * 256 / 10", msb: 1, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      CEC: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+      CEC_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          setp 4, 4, 4
+          act tmr_stop
+      next:
+          wait !tx_empty
+          act sh_load_tx
+      retry:
+          wait pin0
+          ldi r2, 178
+          act tmr_restart
+          clrf tick
+      quiet:
+          wait tick
+          jnf pin0, retry
+          djnz r2, quiet
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+          ldi r2, 37
+      start_low:
+          wait tick
+          djnz r2, start_low
+          setp 4, 4, 4
+          ldi r2, 8
+      start_high:
+          wait tick
+          djnz r2, start_high
+          mov r0, sh_lo
+          shl r0, r0, 1
+          ori r0, 1
+          ldi r1, 9
+      bit:
+          li r2, 0x100
+          tst r0, r2
+          jf eq, zero
+          ldi r2, 6
+          ldi r3, bit_ticks - 11
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+      one_low:
+          wait tick
+          djnz r2, one_low
+          setp 4, 4, 4
+          ldi r2, 5
+      sample:
+          wait tick
+          djnz r2, sample
+          cmpi r1, 6
+          jf lt, high
+          jnf pin0, lost
+          jmp high
+      zero:
+          ldi r2, 15
+          ldi r3, bit_ticks - 15
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+      zero_low:
+          wait tick
+          djnz r2, zero_low
+          setp 4, 4, 4
+      high:
+          wait tick
+          djnz r3, high
+          shl r0, r0, 1
+          djnz r1, bit
+          setp 4, 4, 0
+          act tmr_restart
+          clrf tick
+          ldi r2, 6
+      ack_low:
+          wait tick
+          djnz r2, ack_low
+          setp 4, 4, 4
+          ldi r2, 5
+      ack_sample:
+          wait tick
+          djnz r2, ack_sample
+          ldi r0, 0
+          jnf pin0, ack_hold
+          li r0, 0x200
+      ack_hold:
+          ldi r2, bit_ticks - 11
+      ack_high:
+          wait tick
+          djnz r2, ack_high
+          ldi r1, 0
+          wait !rx_full
+          mov rx_push, r0
+          jmp next
+      lost:
+          li r0, 0x100
+          ldi r1, 0
+          wait !rx_full
+          mov rx_push, r0
+          jmp retry
+pool: {}
+test:
+  timeout_cycles: "250 * core_khz"
+  drain_cycles: "20 * core_khz / 3"
+  data: [0x40, 0x41]
+  send: {lane: tx, word: d}
+  receive: {lane: tx, word: w, expect_list: [0x100, 0, 0]}
+  device: {model: factory_cec, pin: CEC}
+  device_expect: [0x40, 0x41]
+  decode: {oracle: factory_cec, pin: CEC, expect_list: [0x1F, 0x40, 0x41]}
+  # The pin oracle supplies the same decoder for the 600 kHz proof with the
+  # capture samplerate corrected. This entry handles full-speed captures.
+  sigrok:
+    - pins: [CEC]
+      when: {core_khz: 60000}
+      stack: cec
+      resample: 100
+      match: "^(?:1f|40|41|ACK|NACK|EOM=Y)$"
+      expect: ["EOM=Y", "ACK", "1f", "EOM=Y", "ACK", "40", "EOM=Y", "ACK", "41"]
