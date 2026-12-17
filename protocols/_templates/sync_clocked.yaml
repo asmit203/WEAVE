@@ -1,0 +1,42 @@
+# Sync clocked family starter.
+name: sync_clocked
+title: "TODO protocol title"
+extends: ../spi
+family: sync_clocked        # TODO: confirm the catalogue family
+roles: []                   # TODO: list the roles exercised by the bench
+speeds: []                  # TODO: list the rates tested in the sweep
+oracle: model               # TODO: cite the independent decoder or reference spec section
+faults: []                  # TODO: list fault cases actually verified
+params:
+  half: 2                    # TODO: core clocks per SCK half period (-D half=...)
+  mode: 0                    # TODO: CPOL/CPHA
+  bits: 8                    # TODO: clocks per word
+  msb: 1                     # TODO: bit order
+  sample_delay: 9            # TODO: sample delay in core clocks
+  reply_delay: 1             # TODO: bench fixture response delay
+
+# BEGIN INHERITED
+checks:                     # TODO: add target timing limits here
+  - {expr: "reply_delay >= 0", msg: "fixture response delay must be non-negative"}
+lanes:
+  data:
+    pins:                   # TODO: map select, output and clock
+      CS:   {dir: out, pin: uio0, from: lane_out0}
+      MOSI: {dir: out, pin: uio1, from: lane_out1}
+      SCK:  {dir: out, pin: uio3, from: lane_out3}
+    # TODO: override program if select or clock needs extra phases.
+    # Inherited TX program: wait !tx_empty -> start clock -> wait bdone -> repeat.
+  capture:
+    pins:                   # TODO: map the reply pin and confirm sample phase
+      MISO: {dir: in, pin: uio2, to: lane_in2}
+    # Inherited linked RX kit uses the internal sample strobe.
+# END INHERITED
+
+# TODO: fill peer reply timing, TX/RX words, capture arguments and expected data.
+test:
+  device: {model: template_device, cs: CS, sck: SCK, mosi: MOSI, miso: MISO, reply: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)", reply_delay: reply_delay, mode: mode, bits: bits, msb: msb}
+  data: ["0x55 & ((1 << bits) - 1)", "0xA3 & ((1 << bits) - 1)", 0,
+         "(1 << bits) - 1", 0x0F, "1 << (bits - 1)", 1, "0x3C & ((1 << bits) - 1)"]
+  send: {lane: data, word: "(d & ((1 << bits) - 1)) << (32 - bits if msb else 0)"}
+  decode: {oracle: template_oracle, cs: CS, sck: SCK, mosi: MOSI, half_period: half, mode: mode, bits: bits, msb: msb, cs_setup: 1, cs_hold: 1, check_mosi_setup: true}
+  receive: {lane: capture, word: "w & ((1 << bits) - 1)", expect: "(d ^ 0xA55A99A5) & ((1 << bits) - 1)"}

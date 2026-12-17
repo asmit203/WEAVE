@@ -504,7 +504,8 @@ def load(path, overrides=None):
 
 
 def resolve_extends(spec, folder, depth=0):
-    """`extends: <protocol>` takes that protocol as a family template: its params
+    """`extends: <protocol>` resolves relative to the YAML that declares it.
+    The extended protocol supplies its params
     (overridden by ours), checks (plus ours) and lanes (each lane key merged, ours
     win; `pins` replaced as a whole). `test`, `pool`, `slots`, `irq` come only
     from this file."""
@@ -513,11 +514,12 @@ def resolve_extends(spec, folder, depth=0):
         return spec
     if depth > 4:
         raise WeavecError("extends: chain too deep")
+    base_path = pathlib.Path(folder) / f"{base_name}.yaml"
     try:
-        base = yaml.safe_load((pathlib.Path(folder) / f"{base_name}.yaml").read_text(encoding="utf-8"))
+        base = yaml.safe_load(base_path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as e:
         raise WeavecError(f"extends: {e}") from None
-    base = resolve_extends(base, folder, depth + 1)
+    base = resolve_extends(base, base_path.parent, depth + 1)
     out = {k: v for k, v in spec.items() if k != "extends"}
     out["params"] = {**(base.get("params") or {}), **(spec.get("params") or {})}
     out["checks"] = list(base.get("checks") or []) + list(spec.get("checks") or [])
