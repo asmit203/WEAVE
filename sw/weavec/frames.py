@@ -1240,3 +1240,18 @@ def build_sony_sirc(spec, params):
 
 
 BUILDERS["sony_sirc"] = build_sony_sirc
+
+
+def build_dcf77(spec, params):
+    """PTB About Time, DCF77 Time Code diagram. Encode 12:34 on 17 Dec 2026."""
+    minute = [0] * 18 + [1, 0, 1]  # CET, no leap second, start of time
+    for fields in ([(0x34, 7)], [(0x12, 6)],
+                   [(0x17, 6), (4, 3), (0x12, 5), (0x26, 8)]):
+        bits = [(value >> i) & 1 for value, width in fields for i in range(width)]
+        minute.extend(bits + [sum(bits) % 2])
+    # First send the previous minute's final (58th) pulse, then omit second 59.
+    return {"tx": [0, 2, *minute], "line": [0, 2, *minute],
+            "messages": [], "device": []}
+
+
+BUILDERS["dcf77"] = build_dcf77

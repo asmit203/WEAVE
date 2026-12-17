@@ -2285,3 +2285,70 @@ def factory_sony_sirc_oracle(cap, params, pin):
 
 ORACLES["factory_sony_sirc"] = factory_sony_sirc_oracle
 # END factory hooks: sony_sirc
+
+
+# BEGIN factory hooks: dcf77
+class Dcf77Module:
+    """Digital pulse output of an AM receiver, at the selected time scale."""
+
+    def __init__(self, pin, tick, symbols):
+        self.pin = pin
+        self.tick = tick
+        self.symbols = symbols
+        self.got = []
+        self.clock = None
+        self.level = 0
+
+    def initial(self):
+        return {self.pin: 0}
+
+    def start(self):
+        self.clock = 0
+
+    def step(self, out):
+        if self.clock is None:
+            return {}
+        second, phase = divmod(self.clock, 250 * self.tick)
+        self.clock += 1
+        pulse = self.symbols[second] if second < len(self.symbols) else 2
+        level = int(pulse < 2 and phase < (1 + pulse) * 25 * self.tick)
+        if level == self.level:
+            return {}
+        self.level = level
+        return {self.pin: level}
+
+
+class Dcf77Capture:
+    """Map the scaled capture to the nominal 60 MHz timebase on resampling."""
+
+    def __init__(self, samples, clocks_per_second):
+        self.samples = samples
+        self.clocks_per_second = clocks_per_second
+
+    def __getitem__(self, window):
+        assert window == slice(None, None, 600000)
+        return self.samples[::self.clocks_per_second // 100]
+
+
+def factory_dcf77_oracle(cap, params, pin):
+    import sigrok
+
+    sigrok.check({
+        "pin": pin, "resample": 600000, "stack": "dcf77",
+        "ann": "dcf77=fields:warnings",
+        "match": r"^(Start of minute|Minutes: \d+|Hours: \d+|Day: \d+|Day of week: \d+|"
+                 r"Month: \d+|Year: \d+|(?:Minute|Hour|Date) parity: OK)",
+        "expect": ["Start of minute", "Minutes: 34", "Minute parity: OK",
+                   "Hours: 12", "Hour parity: OK", "Day: 17", "Day of week: 4",
+                   "Month: 12", "Year: 26", "Date parity: OK"],
+    }, {pin: Dcf77Capture(cap[pin], 250 * params["tick_clocks"])}, params)
+    return []
+
+
+def factory_dcf77_device(spec, params, data, evaluate):
+    return Dcf77Module(spec["pin"], params["tick_clocks"], data)
+
+
+ORACLES["factory_dcf77"] = factory_dcf77_oracle
+DEVICES["factory_dcf77"] = factory_dcf77_device
+# END factory hooks: dcf77

@@ -444,3 +444,9 @@ wire values, peer transactions and host RX values for profiles that receive.
   `ir_sirc`.
   [Ameba Sony Data timing](https://ameba-doc-arduino-sdk.readthedocs-hosted.com/en/latest/ameba_d/aw-cu488/Example_Guides/IR/IR%20-%20Transmit%20IR%20Sony%20Data.html)
   [Linux Sony width definitions](https://linux.googlesource.com/linux/kernel/git/tip/tip/%2B/refs/heads/perf/urgent/drivers/media/rc/img-ir/img-ir-sony.c)
+- **DCF77.** The profile reports symbol bits and the missing-second marker.
+  Firmware assembles the BCD fields and checks parity. The full minute uses
+  24 or 32 clocks per simulated tick, with nominal timing restored for sigrok.
+  Use `tick_clocks=240000` at 60 MHz. Leap seconds, noisy modules and real-time
+  hardware operation remain open.
+  [PTB About Time, DCF77 Time Code](https://www.ptb.de/cms/fileadmin/internet/publikationen/broschueren/About_Time_2019en.pdf#page=4)
