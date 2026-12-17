@@ -658,3 +658,53 @@ def build(spec, params):
         return r
     tx, msgs = r
     return {"tx": tx, "line": _raw_lines(tx), "messages": msgs, "device": None}
+
+
+def microwire_memory(address):
+    """Deterministic EEPROM contents, including different adjacent bytes."""
+    return (0xB6 ^ (address * 0x39) ^ (address >> 3)) & 0xFF
+
+
+def build_microwire(spec, params):
+    address_bits = params["addr_bits"]
+    top = (1 << address_bits) - 1
+    addresses = [0x25, top]
+    received, annotations = [], []
+    for address in addresses:
+        word = (microwire_memory(address) << 8) | microwire_memory((address + 1) & top)
+        received.append(word)
+        command = "10" + f"{address:0{address_bits}b}" + "0" * 16
+        response = "1" * (address_bits + 1) + "0" + f"{word:016b}"
+        annotations.append(["Start bit"] + [line for d, q in zip(command, response)
+                                            for line in (f"SI bit: {d}", f"SO bit: {q}")])
+    return {"tx": addresses, "line": received, "messages": annotations, "device": addresses}
+
+
+BUILDERS["microwire"] = build_microwire
+
+
+def i2c_target_transfers(address):
+    """Unmatched probe, write, then read across a repeated START."""
+    return [((address ^ 1) << 1, [], True), (address << 1, [0x12, 0xA5], False),
+            ((address << 1) | 1, [0, 0], True)]
+
+
+def build_i2c_target(spec, params):
+    address = params["addr"]
+    probe, write, read = i2c_target_transfers(address)
+    reply = spec["reply"]
+    lines = [[probe[0] >> 1, 0, []], [address, 0, write[1]], [address, 1, reply]]
+    messages = [
+        ["Start", f"Address write: {probe[0] >> 1:02X}", "NACK", "Stop"],
+        ["Start", f"Address write: {address:02X}", "ACK"],
+        [text for byte in write[1] for text in (f"Data write: {byte:02X}", "ACK")],
+        ["Start repeat", f"Address read: {address:02X}", "ACK",
+         f"Data read: {reply[0]:02X}", "ACK", f"Data read: {reply[1]:02X}", "NACK", "Stop"],
+    ]
+    device = [[probe[0], 1, False], [write[0], 0, True]]
+    device.extend([byte, 0, True] for byte in write[1])
+    device += [[read[0], 0, True], [reply[0], 0, False], [reply[1], 1, False]]
+    return {"tx": reply, "line": lines, "messages": messages, "device": device}
+
+
+BUILDERS["i2c_target"] = build_i2c_target

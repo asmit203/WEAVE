@@ -8,6 +8,7 @@
 #   loopback_idle_high: true       hold loopback inputs high through setup, then connect
 #   loopback_idle_level: 0          same, for a line that idles low (inverted UART)
 #   timeout_cycles / drain_cycles   wait for all RX words (default 2M) / then idle (2000)
+#   observe: [IN_SIG, ...]          capture bench-driven inputs alongside outputs
 #   data: [...]                     values d (or parameter expressions) to send
 #   send:    {lane, word: expr(d)}  host pushes each 32-bit word into the lane's TX FIFO
 #            use codec: uart in place of word/valid for the UART host FIFO format
@@ -174,12 +175,17 @@ async def run_proto(dut, name=None, overrides=None):
     for sig, p in sigs.items():
         if p["dir"] == "out":
             samples[sig] = []
+    inputs = {s: sigs[s]["index"] for s in t.get("observe", [])}
+    input_samples = {s: [] for s in inputs}
 
     async def cap():
         while True:
             await RisingEdge(dut.clk)
             for sig, buf in samples.items():
                 buf.append(pin_value(dut, sigs[sig]))
+            for sig, i in inputs.items():
+                pin = dut.ui_in.value[i] if i < 5 else dut.uio_in.value[i - 5]
+                input_samples[sig].append(int(pin))
 
     vec = bench.Vectors(t, params, weavec.evaluate)
     data = vec.tx
@@ -254,6 +260,9 @@ async def run_proto(dut, name=None, overrides=None):
                     await pop_rx(rcv["lane"])
                 else:
                     raise AssertionError("timed out waiting for the reply before queuing another word")
+    if dev and hasattr(device, "start"):
+        device.start()
+
     if master:
         await Timer(params["phase_ps"], unit="ps")
         miso = sigs[master.miso]
@@ -284,6 +293,7 @@ async def run_proto(dut, name=None, overrides=None):
 
     if redraws:
         dut._log.info(f"loopback: delay redrawn {dict(redraws)} times (jitter {jit}, idle {idle})")
+    samples.update(input_samples)
     dec = t.get("decode")
     if dec:
         got, exp = bench.run_oracle(dec, samples, params, vec)

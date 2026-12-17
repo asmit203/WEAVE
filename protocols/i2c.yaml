@@ -1,7 +1,7 @@
 # I2C controller (standard / fast mode), 7-bit addressing, START / repeated START /
-# STOP, ACK / NACK, clock stretching. Bit time = 2 * half + ~112 cycles of
-# instructions (measured): at 60 MHz, half 19 -> 400 kHz, half 244 -> 100 kHz.
-# Tested: half 10 (~455 kHz), 19, 40, 250.
+# STOP, ACK / NACK, clock stretching. At 60 MHz, half=19 gives nominal 400 kHz
+# and half=244 gives nominal 100 kHz. The shortest unstretched period with
+# half=10 is 128 core clocks (469 kHz). See docs/backlog.md B11.
 #
 # How: kit 0 in sequencer-pin mode; the thread drives SCL (lane_out2) and SDA
 # (lane_out3) with SETP onto open-drain pins and reads the bus back through
@@ -19,6 +19,10 @@
 name: i2c
 title: I2C controller
 family: open_drain
+roles: [7-bit controller]
+speeds: [100 kHz, 400 kHz]
+oracle: sigrok i2c
+faults: []
 params:
   half: 19                   # timer cycles per SCL half period (+ instruction time): 400 kHz
 checks:
@@ -135,8 +139,8 @@ test:
     - 0x1A0      # S, 0x50 write
     - 0x012
     - 0x034
-    - 0x2A5      # 0xA5, P
-    - 0x1A1      # S, 0x50 read
+    - 0x0A5      # 0xA5, keep bus busy
+    - 0x1A1      # repeated START, 0x50 read
     - 0x400      # read, ACK
     - 0xE00      # read, NACK, P
     - 0x1A2      # S, 0x51 write: no target
@@ -152,3 +156,10 @@ test:
     sda: SDA
     expect_list: [[0x50, 0, [0x12, 0x34, 0xA5]], [0x50, 1, [0xC3, 0x5A]], [0x51, 0, [0x00]]]
   device_expect: [[0x50, 0, [0x12, 0x34, 0xA5]], [0x50, 1, [0xC3, 0x5A]]]
+  sigrok:
+    - pins: [SCL, SDA]
+      stack: "i2c:scl=0:sda=1"
+      match: "^(Start repeat|Start|Stop|ACK|NACK|Address (?:read|write): [0-9A-F]{2}|Data (?:read|write): [0-9A-F]{2})$"
+      expect: [Start, "Address write: 50", ACK, "Data write: 12", ACK, "Data write: 34", ACK,
+               "Data write: A5", ACK, "Start repeat", "Address read: 50", ACK, "Data read: C3", ACK,
+               "Data read: 5A", NACK, Stop, Start, "Address write: 51", NACK, "Data write: 00", NACK, Stop]

@@ -1,0 +1,87 @@
+# PlayStation digital pad poll (01 42 00 00 00). Host queues one byte at a
+# time and reads its reply. RX bit 8 reports a missing interbyte ACK; the
+# initiator releases ATT and restarts framing at the next queued byte.
+name: psx
+title: PlayStation digital pad poll
+family: sync
+roles: [console (digital controller poll)]
+speeds: [250 kHz]
+oracle: PSX-SPX controller port model
+faults: []
+params: {half: 120}
+checks:
+  - {expr: "(half == 120) | (half == 240)", msg: "pad clock half-period must be 120 or 240 clocks"}
+lanes:
+  console:
+    config: {div: "half * 256", msb: 1, emode0: 2, manual_rx_commit: 1}
+    misc: [tmr_on, seq_pins]
+    mux: {edge0_in: lane_in1}
+    pins:
+      ATT: {dir: out, pin: uio0, from: lane_out0}
+      CMD: {dir: out, pin: uio1, from: lane_out1}
+      CLK: {dir: out, pin: uio3, from: lane_out3}
+      DATA: {dir: in, pin: uio2, to: lane_in0}
+      ACK: {dir: in, pin: uio4, to: lane_in1}
+    program: |2
+      .define ATT 1
+      .define CMD 2
+      .define CLK 8
+      .define BUS 11
+      next:
+          setp BUS, BUS, BUS
+          act tmr_stop
+          wait !tx_empty
+          wait !rx_full
+          setp ATT, ATT, 0
+          ldi r3, 5
+      byte:
+          wait !tx_empty
+          wait !rx_full
+          act sh_load_tx
+          ldi r1, 1
+          ldi r2, 0
+          mov r0, sh_lo
+          clrf edge0
+          clrf tick
+          act tmr_restart
+      bit:
+          tst r0, r1
+          jf eq, zero
+          wait tick
+          setp 10, 10, CMD
+          jmp sample
+      zero:
+          wait tick
+          setp 10, 10, 0
+      sample:
+          wait tick
+          setp CLK, CLK, CLK
+          shr r2, r2, 1
+          jnf pin0, sampled
+          ori r2, 0x80
+      sampled:
+          shl r1, r1, 1
+          cmpi r1, 0xFF
+          jf lt, bit
+          djnz r3, ack
+          mov rx_push, r2
+          jmp next
+      ack:
+          ldi r1, 50 >> ((half - 120) >> 6)
+      ack_wait:
+          wait tick | edge0
+          jnf pin1, acknowledged
+          djnz r1, ack_wait
+          ldi.hi r2, 1
+          mov rx_push, r2
+          jmp next
+      acknowledged:
+          act tmr_stop
+          wait pin1
+          mov rx_push, r2
+          jmp byte
+test:
+  data: [0x01, 0x42, 0, 0, 0, 0x01]
+  send: {lane: console, word: d, wait_rx: true}
+  device: {model: psx, att: ATT, cmd: CMD, clk: CLK, data: DATA, ack: ACK}
+  receive: {lane: console, word: "w & 0x1FF", expect_list: [0xFF, 0x41, 0x5A, 0xFE, 0x7F, 0x1FF]}

@@ -176,12 +176,16 @@ def run(name, overrides=None, seed=1, log=print):
             b.drive(pi, hist[-1 - d])
 
     samples = {sig: [] for sig, p in sigs.items() if p["dir"] == "out"}
+    inputs = {s: sigs[s]["index"] for s in t.get("observe", [])}
+    input_samples = {s: [] for s in inputs}
 
     def cap():
         while True:
             yield
             for sig, buf in samples.items():
                 buf.append(b.pin(sigs[sig]))
+            for sig, i in inputs.items():
+                input_samples[sig].append(((b.ui >> i) if i < 5 else (b.uio >> (i - 5))) & 1)
 
     vec = bench.Vectors(t, params, ev)
     data = vec.tx
@@ -271,6 +275,9 @@ def run(name, overrides=None, seed=1, log=print):
                         yield from pop_rx(rcv["lane"])
                     else:
                         raise AssertionError("timed out waiting for the reply before queuing another word")
+        if device and hasattr(device, "start"):
+            device.start()
+
         if master:
             miso = sigs[master.miso]
             oe = 1 << (miso["index"] - 6)
@@ -302,6 +309,7 @@ def run(name, overrides=None, seed=1, log=print):
             yield from pop_rx(rcv["lane"])
 
     b.run(main())
+    samples.update(input_samples)
     dec = t.get("decode")
     if dec:
         try:

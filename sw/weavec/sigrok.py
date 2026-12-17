@@ -6,6 +6,7 @@ Each entry of a protocol's test.sigrok list:
   invert:   true              invert the levels first (inverted lines, e.g. SBUS)
   resample: N                 keep every Nth clock (some decoders need a round
                               number of samples per microsecond)
+  when: {bits: 8}             run only when these protocol parameters match
   stack:    "uart:rx=0:baudrate={baud},midi"   decoder stack (-P); {name} takes a
                               protocol param, {baud} the nominal bit rate
   ann:      "midi"            annotation filter (-A)
@@ -37,6 +38,8 @@ def bit_rate(params):
 
 
 def check(spec, cap, params, vectors=None):
+    if any(params[key] != value for key, value in spec.get("when", {}).items()):
+        return f"sigrok {spec['stack']}: not selected for these parameters"
     exe = os.environ.get("SIGROK_CLI")
     stack = spec["stack"].format(**params, baud=bit_rate(params))
     if not exe:
