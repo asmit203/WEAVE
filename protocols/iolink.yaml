@@ -38,7 +38,7 @@ test:
       - wurq
       - {type: 0, mc: 0xA2}                         # read direct parameter page 1, MinCycleTime
       - {type: 0, mc: 0xA3}
-      - {type: 1, mc: 0x20, od: [0x12, 0x34]}       # TYPE_1_2 write (2 octets)
+      - {type: 1, mc: 0x20, od: [0x12, 0x00]}       # TYPE_1_2 page write: OD1 = 0x00 (Annex A.2.3)
   send: {lane: tx, codec: uart}
   decode: {oracle: uart, pin: CQ_OUT, check: iolink}
   receive: {lane: rx, codec: uart, max_invalid: 1}  # the wake-up pulse reads as one bad frame
