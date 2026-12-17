@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: Apache-2.0
+import json
+
+import yaml
+
+import scoreboard
+
+
+def protocol(root, name, **overrides):
+    spec = {"name": name, "roles": ["transmitter"], "speeds": ["19.2 kbaud"],
+            "test": {"decode": {"oracle": "uart"}}, **overrides}
+    (root / "protocols" / f"{name}.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
+
+
+def junit(results, name, contents="", commit="abc123"):
+    (results / f"results_{name}.xml").write_text(
+        f'<testsuites weave_commit="{commit}"><testsuite><testcase name="test_proto">'
+        f'{contents}</testcase></testsuite></testsuites>', encoding="utf-8")
+
+
+def fixture(root):
+    for folder in ("protocols", "docs", "test"):
+        (root / folder).mkdir()
+    (root / "PROTOCOLS.md").write_text("""
+## 1. Async NRZ family (UART core)
+
+| # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
+| 1 | [UART](docs/uart.md) (framing) | D | T S | PP | - | 300 baud to 3 Mbaud | sigrok `uart` |
+| 2 | Modbus RTU (RS-485) | F C | T S | PP | - | 19.2 kbaud | own model |
+| 3 | LIN 2.x | F | T S | PP | - | 19.2 kbaud | own model |
+| 5 | MIDI 1.0 | F | T S | PP | - | 31.25 kbaud | sigrok `midi` |
+
+| # | YAML | L1 | L2 | Oracle checks |
+| 1 | `uart` | PASS | PASS | sigrok `uart` |
+
+## 7. Stretch (only after 60 are counted)
+
+| S1 | CAN FD | stretch rationale |
+
+## Bonus signal interfaces (not counted)
+
+- Servo PWM
+""", encoding="utf-8")
+
+
+def test_counts_distinct_catalogue_rows_with_rtl_and_metadata(tmp_path):
+    fixture(tmp_path)
+    results = tmp_path / "test"
+    protocol(tmp_path, "uart", test={"sigrok": [{"stack": "uart:rx=0"}]})
+    protocol(tmp_path, "uart_slow", title="UART", extends="uart", speeds=["300 baud"],
+             test={"sigrok": [{"stack": "uart:rx=0"}]})
+    protocol(tmp_path, "modbus_rtu", extends="uart")
+    protocol(tmp_path, "lin", extends="uart", roles=[])
+    protocol(tmp_path, "midi", extends="uart", test={"sigrok": [{"stack": "uart:rx=0"}]})
+    protocol(tmp_path, "servo_pwm", title="Servo PWM")
+    protocol(tmp_path, "can_fd", title="CAN FD")
+    for name in ("uart", "gl_uart", "uart_slow", "modbus_rtu", "lin", "midi", "servo_pwm", "can_fd"):
+        junit(results, name)
+
+    board = scoreboard.scoreboard(tmp_path, results)
+    assert board["counted_total"] == 2
+    assert board["design_set"] == {"l2_and_l3": 1, "total": 1}
+    uart, modbus, lin, midi, can_fd = board["protocols"]
+    assert len(uart["profiles"]) == 2
+    assert uart["profiles"][0]["commit_verified"] == "abc123"
+    assert modbus["phase"] == "F C"
+    assert lin["profiles"][0]["reason"] == "Missing tested roles or speeds"
+    assert midi["profiles"][0]["reason"] == "Missing upstream oracle midi"
+    assert not can_fd["counted"]
+    assert board["unmapped"][0]["yaml"] == "servo_pwm"
+
+
+def test_l1_fault_or_failed_and_empty_junit_do_not_count(tmp_path):
+    fixture(tmp_path)
+    results = tmp_path / "test"
+    protocol(tmp_path, "modbus_rtu", faults=["bad CRC"])
+    model = scoreboard.evidence_path(results, "modbus_rtu", "l1.json")
+    model.parent.mkdir(parents=True)
+    scoreboard.write_json(model, scoreboard.result("PASS", "abc123"))
+    junit(results, "fault_modbus_rtu")
+    junit(results, "modbus_rtu", '<failure error_msg="CRC mismatch"/>')
+    junit(results, "gl_modbus_rtu", '<skipped/>')
+
+    board = scoreboard.scoreboard(tmp_path, results)
+    assert board["counted_total"] == 0
+    profile = board["protocols"][1]["profiles"][0]
+    assert profile["evidence"]["L1"]["status"] == "PASS"
+    assert profile["evidence"]["L2"]["detail"] == "CRC mismatch"
+    assert profile["evidence"]["L3"]["status"] == "-"
+    assert profile["fault_coverage"] == ["bad CRC"]
+    (results / "results_gl_modbus_rtu.xml").write_text("<testsuites/>", encoding="utf-8")
+    assert scoreboard.scoreboard(tmp_path, results)["counted_total"] == 0
+    junit(results, "gl_modbus_rtu")
+    assert scoreboard.scoreboard(tmp_path, results)["counted_total"] == 1
+
+
+def test_baseline_check_and_update(tmp_path, monkeypatch):
+    fixture(tmp_path)
+    monkeypatch.setattr(scoreboard, "ROOT", tmp_path)
+    results = tmp_path / "copied_test"
+    results.mkdir()
+    protocol(tmp_path, "modbus_rtu")
+    junit(results, "modbus_rtu")
+    args = ["--results-dir", str(results)]
+    assert scoreboard.main([*args, "--update-baseline"]) == 0
+    baseline = tmp_path / "docs" / scoreboard.BASELINE
+    assert json.loads(baseline.read_text(encoding="utf-8")) == {"counted_total": 1}
+    assert scoreboard.main([*args, "--check"]) == 0
+    (results / "results_modbus_rtu.xml").unlink()
+    assert scoreboard.main([*args, "--check"]) == 1
+    assert scoreboard.main([*args, "--update-baseline"]) == 1
+    assert json.loads(baseline.read_text(encoding="utf-8")) == {"counted_total": 1}
+    report = tmp_path / "docs" / "scoreboard.md"
+    assert "**1 / 60 counted protocols**" in report.read_text(encoding="utf-8")
