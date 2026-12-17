@@ -173,7 +173,7 @@ Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is track
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
 |---|---|---|---|---|---|---|---|
 | 57 | CAN 2.0A/B (arbitration, ACK, error frames) | D | T E S BC SR F M CRC ST RR | 2 PP | CAN xcvr | 125k to 1M | sigrok `can` |
-| 58 | HDLC / SDLC (flags, 0-bit stuffing, CRC-16/X.25) | D | T S SR F M CRC ST | 2 PP | – | up to 4 Mbps | own model |
+| 58 | HDLC / SDLC (flags, 0-bit stuffing, CRC-16/X.25) | D | T S SR F M CRC ST NZ | 2 PP | – | up to 4 Mbps | own model |
 | 59 | USB 1.1 low-speed (NRZI, stuffing, CRC5/16, SYNC/EOP) | D | T E S BC SR F M CRC NZ ST DP RR | 2 DP | 1.5k pull, series R | 1.5 Mbps | sigrok `usb_signalling`/`usb_packet` |
 | 60 | USB Power Delivery BMC (4b5b, CRC-32) | D | T S BP LUT SR F M CRC | 1-2 | CC transceiver | 300 kbps | sigrok `usb_power_delivery` |
 | 61 | 10BASE-T (Manchester, NLP, CRC-32) | D | T E S BP SR F M CRC + **packet buffer** | 2-4 | magnetics + oscillator | 10 Mbps | own model + Wireshark pcap |
@@ -183,6 +183,17 @@ Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is track
 | 65 | SMPTE LTC timecode | F C | T S BP SR F M | 1 PP | – | 2.4 kbps | own model |
 | 66 | DALI (Manchester, 1200 bps) | F | T S BP SR F | 2 | DALI PHY | 1200 bps | sigrok `dali` |
 | 67 | ARM SWO (Manchester or NRZ) | F | T S BP SR F | 1 in | – | up to 6 Mbps | sigrok `arm_tpiu`/`arm_itm` |
+
+### Line-coded / framed status
+
+| # | YAML | L1 | L2 | Trace | Profiles and coverage |
+|---|---|---|---|---|---|
+| 57 | `can` | 125 kbit/s (70%) and 500 kbit/s (60%) | 125 kbit/s (70%) and 500 kbit/s (60%) | 500 kbit/s | Standard and extended data frames, CRC-15, stuffing, ACK, EOF/IFS, and arbitration loss. Upstream sigrok `can` plus the [Bosch CAN 2.0 Part B](https://www.tekeye.uk/downloads/can2spec.pdf) frame checks. |
+| 58 | `hdlc` | 125 kbit/s (mark) and 312.5 kbit/s (flags) | 125 kbit/s (mark) and 312.5 kbit/s (flags) | 312.5 kbit/s | NRZ and NRZI TX, NRZI RX, flags and mark idle, two-octet body with FCS-16, abort and bad-FCS rejection, checked against [RFC 1662 section 5 and Appendix C.2](https://www.rfc-editor.org/rfc/rfc1662.html#section-5). |
+
+Both design-set rows still need L3. The HDLC oracle was written from RFC 1662
+in the implementation session, so the separate-author/session requirement
+remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
 
 ## 6. Parallel / display
 
@@ -233,7 +244,7 @@ Every block must be used by at least 3 design-set protocols, so that none is sha
 | Pulse codec | 1-Wire, WS2812, NEC IR, SENT, ARINC 429 |
 | Biphase family | USB PD, 10BASE-T, S/PDIF |
 | Stuffer | CAN, HDLC, USB LS |
-| NRZI | USB LS. **Only 1**: add DShot bidirectional (GCR + NRZI) as a check, or merge NRZI into the biphase family block |
+| NRZI | USB LS, HDLC / SDLC. A third candidate is bidirectional DShot (GCR + NRZI). |
 | Symbol LUT | USB PD. **Only 1**: add bidirectional DShot GCR and 4b5b on 10BASE-T link pulses as checks, or drop the LUT and do 4b5b with `JTAB` |
 | Multi-bit shift (x4, x8) | QSPI, 8080 |
 | Response rules | I2C, CAN, USB LS |

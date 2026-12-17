@@ -317,3 +317,17 @@ wire values, peer transactions and host RX values for profiles that receive.
 | PDM | 2.048 and 3.072 MHz, two consecutive TX and RX words. |
 | JTAG | `half=32` and `half=64`, nominal 937.5 and 468.75 kHz TCK in each burst. |
 | SWD | `half=32` and `half=64`, nominal 937.5 and 468.75 kHz SWCLK in each packet. |
+
+### B13. CAN and HDLC profile limits
+
+- **CAN:** The receiver publishes a validated identifier and up to two data
+  octets. Longer receives need provisional FIFO words with a final CRC verdict,
+  or frame buffering. The profile uses a fixed receive bit grid after SOF and
+  a short local arbitration comparison delay. Add segment resynchronization,
+  retransmission, error frames and counters, ACK-error reporting, and remote
+  frames before exercising mixed traffic on a physical transceiver.
+- **HDLC:** The bit-oriented profile carries a fixed two-octet body and FCS-16.
+  It emits NRZ and NRZI and receives NRZI. The receiver uses a fixed sampling
+  grid acquired on the first flag edge. Add variable payload lengths, a
+  receive clock or clock recovery, NRZ receive, and FCS-32 for broader use.
+- Both design-set profiles need the gate-level netlist for L3.

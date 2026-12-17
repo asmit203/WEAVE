@@ -981,6 +981,10 @@ def make_device(spec, params, data, evaluate):
     if m == "factory_pdm":
         return factory_pdm_device(spec, params, data, evaluate)
     # END factory device: pdm
+    if m == "can":
+        return CanPeer(params["period"])
+    if m == "hdlc":
+        return HdlcPeer(params)
     raise AssertionError(f"unknown device model {m}")
 
 
@@ -1434,3 +1438,193 @@ ORACLES["factory_pdm"] = factory_pdm_oracle
 
 def factory_pdm_device(spec, params, data, evaluate):
     return PdmMicrophone(spec)
+
+
+# BEGIN factory hooks: can
+def decode_can_bits(bits):
+    """Decode one Classical CAN frame and return its message and ACK index."""
+    clean = []
+    pos = 0
+    end = None
+    while end is None or len(clean) < end:
+        assert pos < len(bits), "CAN frame ended before CRC"
+        clean.append(bits[pos])
+        pos += 1
+        if pos >= 5 and bits[pos - 5:pos] == [bits[pos - 1]] * 5:
+            assert pos < len(bits) and bits[pos] != bits[pos - 1], "CAN stuffing violation"
+            pos += 1
+        if len(clean) == 14:
+            extended = bool(clean[13])
+            data_start = 39 if extended else 19
+        if len(clean) >= 14 and len(clean) == data_start:
+            length = int("".join(map(str, clean[-4:])), 2)
+            assert length <= 8, "invalid Classical CAN DLC"
+            end = data_start + 8 * length + 15
+
+    assert clean[0] == 0 and clean[-15:] == frames.can_crc15(clean[:-15]), "invalid CAN CRC-15"
+    identifier = int("".join(map(str, clean[1:12])), 2)
+    if extended:
+        assert clean[12:14] == [1, 1] and clean[32:35] == [0, 0, 0], "invalid extended frame header"
+        identifier = (identifier << 18) | int("".join(map(str, clean[14:32])), 2)
+    else:
+        assert clean[12:15] == [0, 0, 0], "invalid standard frame header"
+    payload = [int("".join(map(str, clean[i:i + 8])), 2) for i in range(data_start, end - 15, 8)]
+    assert pos < len(bits) and bits[pos] == 1, "dominant CRC delimiter"
+    return (identifier, extended, payload), pos + 1
+
+
+def factory_can_oracle(cap, params, pin, **opts):
+    samples, period = cap[pin], params["period"]
+    result = []
+    pos = 1
+    while pos + period // 2 < len(samples):
+        if samples[pos - 1:pos + 1] != [1, 0]:
+            pos += 1
+            continue
+        bits = samples[pos + period // 2::period]
+        message, ack = decode_can_bits(bits)
+        assert bits[ack] == 0, "CAN ACK was not dominant"
+        assert bits[ack + 1:ack + 12] == [1] * 11, "invalid CAN ACK delimiter, EOF or intermission"
+        result.append(message)
+        pos += (ack + 12) * period - 12
+    return result
+
+
+ORACLES["factory_can"] = factory_can_oracle
+
+
+class CanPeer:
+    """Second open-drain node. Resolve both drivers with wired-AND."""
+    def __init__(self, period):
+        self.period = period
+        sent, contender = frames.can_test_messages()
+        self.messages = sent[:2] + [contender]
+        self.wires = [frames.can_wire_frame(message) for message in self.messages]
+        self.contender = self.wires[-1]
+        losing = frames.can_wire_frame(sent[-1])
+        self.loss_bit = next(i for i, (tx, peer) in enumerate(zip(losing, self.contender))
+                             if tx != peer)
+        assert (losing[self.loss_bit], self.contender[self.loss_bit]) == (1, 0)
+        self.cycle = None
+        self.previous = 1
+        self.samples = []
+        self.got = []
+        self.high = 0
+
+    def initial(self):
+        return {"TX": 1, "ACK": 1}
+
+    def step(self, out):
+        chip = out["TX"] & out["ACK"]
+        if self.cycle is None:
+            if self.previous and not chip and self.high >= 16 and len(self.got) < len(self.wires):
+                self.cycle = 0
+                self.samples = []
+            self.high = self.high + 1 if chip else 0
+        self.previous = chip
+        if self.cycle is None:
+            return {"TX": chip, "ACK": chip}
+
+        frame = len(self.got)
+        bit, phase = divmod(self.cycle, self.period)
+        wire = self.wires[frame]
+        ack = len(wire) - 12
+        level = self.contender[bit] if frame == 2 else int(bit != ack)
+        bus = chip & level
+        if phase == self.period // 2:
+            self.samples.append(bus)
+            if bit == ack - 1:
+                got, slot = decode_can_bits(self.samples)
+                assert slot == ack and got == self.messages[frame], f"CAN peer received {got}"
+            if bit == ack:
+                assert out["TX"] == 1, "CAN transmitter drove the ACK slot"
+                assert out["ACK"] == int(frame != 2), "wrong CAN node acknowledged the frame"
+            if frame == 2 and bit > self.loss_bit:
+                assert out["TX"] == 1, "CAN arbitration loser continued driving"
+        self.cycle += 1
+        if self.cycle == len(wire) * self.period:
+            self.got.append(decode_can_bits(self.samples)[0])
+            self.cycle = None
+        return {"TX": bus, "ACK": bus}
+# END factory hooks: can
+
+
+# BEGIN factory hooks: hdlc
+def decode_hdlc_bits(bits):
+    """RFC 1662 ?5 flag boundaries, transparency, aborted frames and FCS."""
+    wire = "".join(map(str, bits))
+    messages, errors, aborts = [], 0, 0
+    for segment in wire.split("01111110")[1:-1]:
+        if not segment:
+            continue
+        if "1111111" in segment:
+            aborts += int("0" in segment)
+            continue
+        clean = segment.replace("111110", "11111")
+        if len(clean) < 32 or len(clean) % 8:
+            continue
+        octets = [int(clean[i:i + 8][::-1], 2) for i in range(0, len(clean), 8)]
+        if frames.hdlc_fcs16(octets) != 0x0F47:
+            errors += 1
+        else:
+            messages.append(octets[:-2])
+    return messages, errors, aborts
+
+
+def hdlc_pin_bits(nrz, nrzi, period):
+    edge = next((i for i in range(1, len(nrz)) if nrz[i - 1] and not nrz[i]), None)
+    assert edge is not None, "HDLC capture contains no falling edge"
+    begin = edge + period // 2
+    levels = [nrzi[edge - 1], *nrzi[begin::period]]
+    return nrz[begin::period], [int(before == after) for before, after in zip(levels, levels[1:])]
+
+
+def factory_hdlc_oracle(cap, params, nrz, nrzi, **opts):
+    direct, differential = hdlc_pin_bits(cap[nrz], cap[nrzi], params["period"])
+    a, b = decode_hdlc_bits(direct), decode_hdlc_bits(differential)
+    assert a == b, "HDLC NRZ and NRZI carry different frames"
+    messages, errors, aborts = a
+    assert not errors and aborts, f"HDLC expected an abort and valid FCS, got {a}"
+    if params["idle_flags"]:
+        assert "01111110" * 3 in "".join(map(str, direct[-40:])), "missing HDLC idle flags"
+    else:
+        assert direct[-15:] == [1] * 15, "missing HDLC mark idle"
+    return messages
+
+
+ORACLES["factory_hdlc"] = factory_hdlc_oracle
+
+
+class HdlcPeer:
+    def __init__(self, params):
+        self.params = params
+        self.cycle = None
+        self.nrz, self.nrzi = [], []
+        flag = frames.HDLC_FLAG
+        first, second, third = frames.hdlc_vectors()
+        self.bits = (flag + frames.hdlc_body(first) + flag + frames.hdlc_body(second)
+                     + flag + frames.hdlc_body([0x03, 0x11], corrupt=True) + flag
+                     + [0, 1, 0] + [1] * 8 + flag * 3 + frames.hdlc_body(third) + flag)
+        self.level = 1
+
+    def initial(self):
+        return {"RXD": 1}
+
+    def start(self):
+        self.cycle = -2 * self.params["period"]
+
+    def step(self, out):
+        self.nrz.append(out["NRZ"])
+        self.nrzi.append(out["NRZI"])
+        if self.cycle is not None:
+            bit, phase = divmod(self.cycle, self.params["period"])
+            if 0 <= bit < len(self.bits) and phase == 0:
+                self.level ^= 1 - self.bits[bit]
+            self.cycle += 1
+        return {"RXD": self.level}
+
+    @property
+    def got(self):
+        return factory_hdlc_oracle({"NRZ": self.nrz, "NRZI": self.nrzi},
+                                  self.params, "NRZ", "NRZI")
+# END factory hooks: hdlc

@@ -1,0 +1,247 @@
+# CRC-16/X.25, HDLC flags, and bit transparency. TX exports NRZ and NRZI
+# together. RX uses the pool NRZI -> destuffer -> CRC chain.
+# The TX FIFO takes two octets in wire order (first wire bit at bit 31).
+# A nonzero low half requests an abort. RX publishes the two original octets
+# in a big-endian word after a verified FCS and closing flag.
+name: hdlc
+title: HDLC / SDLC
+family: line_coded_framed
+roles: [NRZ and NRZI transmitter, NRZI receiver]
+speeds: [312.5 kbit/s, 125 kbit/s]
+oracle: independent HDLC model (RFC 1662 sections 5.1 through 5.5 and Appendix C)
+faults: [abort, bad FCS]
+params:
+  period: 192
+  idle_flags: 1
+checks:
+  - {expr: "(period == 192) | (period == 480)", msg: "select 312.5 or 125 kbit/s at 60 MHz"}
+  - {expr: "(idle_flags == 0) | (idle_flags == 1)", msg: "select mark idle or repeated idle flags"}
+slots: [2, 3, 2, 3, 2, 3, 2, 6]
+lanes:
+  tx:
+    thread: 2
+    config: {div: period * 256, manual_rx_commit: 1, msb: 1}
+    misc: [tmr_on, seq_pins]
+    pins:
+      NRZ: {dir: out, pin: uo0, from: lane_out0}
+      NRZI: {dir: out, pin: uo1, from: lane_out1}
+    program: |2
+          setp 3, 3, 3
+          ldi r2, 8              ; bit 3 = NRZI level, bits 2:0 = consecutive ones
+          act tmr_restart
+          jmp mark               ; let the output settle before accepting traffic
+      idle:
+          ldi r0, idle_flags
+          jnz r0, flag
+          wait !tx_empty        ; mark idle leaves the current NRZI level unchanged
+          clrf tick
+      flag:
+          ldi r3, 0x7E
+          shl r3, r3, 8
+          mov sh_load, r2
+          ldi r1, 72
+          jmp bit
+      after_flag:
+          jf tx_empty, idle
+          act sh_load_tx
+          nop
+          mov r0, sh_lo
+          jnz r0, abort
+          andi r2, 8
+          li r3, 0xFFFF
+          ldi r1, 16
+          jmp bit
+      abort:
+          li r3, 0x5FFF          ; partial frame followed by thirteen marks
+          jmp marks
+      mark:
+          li r3, 0xFFFF
+      marks:
+          mov sh_load, r2
+          ldi r1, 144
+          jmp bit
+      bit:
+          cmpi r1, 64
+          jnf lt, raw_bit
+          mov r0, r2
+          andi r0, 7
+          cmpi r0, 5
+          jf eq, stuffed_zero
+          mov r0, sh_hi
+          shr r0, r0, 15
+          jz r0, zero_bit
+      one_bit:
+          shr r0, r3, 15
+          shl r3, r3, 1
+          jnz r0, one_crc
+          li r0, 0x1021
+          xor r3, r0
+      one_crc:
+          addi r2, 1
+          jmp emit_one
+      zero_bit:
+          shr r0, r3, 15
+          shl r3, r3, 1
+          jz r0, emit_zero
+          li r0, 0x1021
+          xor r3, r0
+          jmp emit_zero
+      raw_bit:
+          mov r0, sh_hi
+          shr r0, r0, 15
+          jz r0, emit_zero
+      emit_one:
+          mov r0, r2
+          andi r0, 8
+          act sh_step
+          wait tick
+          jz r0, one_low
+          setp 3, 3, 3
+          jmp sent
+      one_low:
+          setp 3, 3, 1
+          jmp sent
+      emit_zero:
+          ldi r0, 8
+          xor r2, r0
+          andi r2, 8
+          act sh_step
+          wait tick
+          jz r2, zero_low
+          setp 3, 3, 2
+          jmp sent
+      zero_low:
+          setp 3, 3, 0
+      sent:
+          djnz r1, phase
+          ; The on-wire X.25 FCS is the complemented polynomial remainder.
+          not r3, r3
+          mov sh_load, r2
+          ldi r1, 48
+          jmp bit
+      phase:
+          cmpi r1, 32
+          jf eq, final_stuff
+          cmpi r1, 64
+          jnf eq, maybe_closed
+          jmp after_flag
+      maybe_closed:
+          cmpi r1, 96
+          jf eq, closed
+          cmpi r1, 128
+          jnf eq, back_to_bit
+          jmp idle
+      closed:
+          ldi r0, idle_flags
+          jnz r0, idle
+          jmp mark
+      back_to_bit:
+          jmp bit
+      final_stuff:
+          mov r0, r2
+          andi r0, 7
+          cmpi r0, 5
+          jnf eq, close_flag
+          jmp stuffed_zero
+      stuffed_zero:
+          ldi r0, 8
+          xor r2, r0
+          andi r2, 8
+          wait tick
+          jz r2, stuff_low
+          setp 3, 3, 2
+          jmp stuffed
+      stuff_low:
+          setp 3, 3, 0
+      stuffed:
+          cmpi r1, 32
+          jf eq, close_flag
+          jmp bit
+      close_flag:
+          ldi r3, 0x7E
+          shl r3, r3, 8
+          mov sh_load, r2
+          ldi r1, 104
+          jmp bit
+  rx:
+    thread: 3
+    config:
+      div: period * 256
+      phase: period // 2 + 9
+      emode0: 2
+      bcn: 32
+      msb: 1
+      rxdir: 1
+      manual_rx_commit: 1
+    misc: [tmr_on]
+    mux: {edge0_in: lane_in0, sampler_in: lane_in0}
+    pins:
+      RXD: {dir: in, pin: ui0, to: lane_in0}
+    program: |2
+          act tmr_stop
+          act coder_reset
+          clrf edge0
+          wait edge0
+          act tmr_restart
+      seek:
+          wait smp
+          nop
+          mov r0, sh_lo
+          andi r0, 255
+          cmpi r0, 0x7E
+          jnf eq, seek
+      body:
+          act bc_clear
+          act crc_init, stuff_on
+          clrf bdone
+          clrf stuff_err
+          clrf crc_ok
+          clrf crc_bad
+          wait bdone | stuff_err keep
+          jf stuff_err, abort
+          act crc_check
+          wait crc_ok | crc_bad keep
+          ldi r0, 0
+          jf crc_bad, closing
+          ldi r0, 1
+      closing:
+          mov r1, sh_hi
+          clrf smp
+          wait smp
+          nop
+          mov r2, bcnt
+          act stuff_off
+          ldi r3, 7
+          jnz r2, flag_tail
+          ldi r3, 8               ; the previous sample was a trailing stuffed zero
+      flag_tail:
+          wait smp
+          djnz r3, flag_tail
+          mov r2, sh_lo
+          andi r2, 255
+          cmpi r2, 0x7E
+          jnf eq, seek
+          jz r0, body
+          ldi r2, 0
+          shr r0, r1, 8
+          rev r0, r0
+          shl r0, r0, 8
+          rev r1, r1
+          or r0, r1
+          mov rx_push, r0
+          jmp body
+      abort:
+          act stuff_off
+          jmp seek
+pool:
+  crc: {lane: rx, rx: true, w: 16, poly: 0x1021, init: 0xFFFF, chk: 0x1D0F}
+  st: {lane: rx, rx: true, n: 5, val: 1}
+  nz: {lane: rx, rx: true, cfg: {toggle_on: 0, idle: 1}}
+test:
+  frames: {kind: hdlc}
+  device: {model: hdlc}
+  send: {lane: tx}
+  receive: {lane: rx, word: "w & 0xFFFF"}
+  decode: {oracle: factory_hdlc, check: hdlc, nrz: NRZ, nrzi: NRZI}
+  timeout_cycles: 350 * period
+  drain_cycles: 75 * period

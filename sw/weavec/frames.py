@@ -879,3 +879,105 @@ def build_pdm(spec, params):
 
 
 BUILDERS["pdm"] = build_pdm
+# Bosch CAN Specification 2.0, Part B, sections 3.2.1 and 5.
+def can_bits(identifier, extended, payload):
+    def field(value, width):
+        return [int(bit) for bit in f"{value:0{width}b}"]
+
+    if extended:
+        header = field(identifier >> 18, 11) + [1, 1] + field(identifier & 0x3FFFF, 18) + [0, 0, 0]
+    else:
+        header = field(identifier, 11) + [0, 0, 0]
+    data = [bit for octet in payload for bit in field(octet, 8)]
+    return [0] + header + field(len(payload), 4) + data
+
+
+def can_crc15(bits):
+    # Polynomial long division of the unstuffed frame followed by 15 zeros.
+    value = int("".join(map(str, bits)), 2) << 15
+    divisor = 0xC599
+    while value.bit_length() >= divisor.bit_length():
+        value ^= divisor << (value.bit_length() - divisor.bit_length())
+    return [int(bit) for bit in f"{value:015b}"]
+
+
+def can_wire_frame(message):
+    data = can_bits(*message)
+    result = []
+    for bit in data + can_crc15(data):
+        result.append(bit)
+        if len(result) >= 5 and result[-5:] == [bit] * 5:
+            result.append(1 - bit)
+    return result + [1] * 13
+
+
+def can_test_messages():
+    # The final comparison differs inside the base identifier. The winning
+    # extended identifier and payload cannot be reconstructed from the TX word.
+    return [(0x301, False, [0x00]), (0x1C00023F, True, [0xFF, 0xF8]),
+            (0x601, False, [0xAA])], (0x04200001, True, [0xF0])
+
+
+def build_can(spec, params):
+    sent, contender = can_test_messages()
+    tx = []
+    for message in sent:
+        bits = can_bits(*message)
+        for pos in range(0, len(bits), 16):
+            chunk = bits[pos:pos + 16]
+            word = int("".join(map(str, chunk)), 2) << (32 - len(chunk))
+            tx.append(Raw(word | len(chunk) | (32 if pos + 16 >= len(bits) else 0)))
+    messages = sent[:2] + [contender]
+    received = [item for identifier, _, data in messages
+                for item in (identifier, int.from_bytes(bytes(data), "big"))]
+    return {"tx": tx, "line": received, "messages": messages, "device": messages}
+
+
+BUILDERS["can"] = build_can
+# RFC 1662 sections 5.1?5.5 and Appendix C.2.
+HDLC_FLAG = [0, 1, 1, 1, 1, 1, 1, 0]
+
+
+def hdlc_fcs16(octets):
+    fcs = 0xFFFF
+    for octet in octets:
+        fcs ^= octet
+        for _ in range(8):
+            fcs = (fcs >> 1) ^ (0x8408 if fcs & 1 else 0)
+    return fcs ^ 0xFFFF
+
+
+def hdlc_lsb_bits(octets):
+    return [(octet >> index) & 1 for octet in octets for index in range(8)]
+
+
+def hdlc_body(payload, corrupt=False):
+    fcs = hdlc_fcs16(payload) ^ int(corrupt)
+    bits = hdlc_lsb_bits([*payload, fcs & 255, fcs >> 8])
+    stuffed, ones = [], 0
+    for bit in bits:
+        stuffed.append(bit)
+        ones = ones + 1 if bit else 0
+        if ones == 5:
+            stuffed.append(0)
+            ones = 0
+    return stuffed
+
+
+def hdlc_vectors():
+    return [(0xFF, 0x7E), (0x01, 0x00), (0xF8, 0x7F)]
+
+
+def build_hdlc(spec, params):
+    outbound = hdlc_vectors()[:2]
+    tx = []
+    for value in outbound:
+        bits = "".join(map(str, hdlc_lsb_bits(value)))
+        tx.append(Raw(int(bits, 2) << 16))
+    tx.insert(1, Raw(1))           # command to send an abort
+    received = [int.from_bytes(bytes(value), "big") for value in hdlc_vectors()]
+    messages = [list(value) for value in outbound]
+    return {"tx": tx, "line": received, "messages": messages, "device": messages}
+
+
+BUILDERS["hdlc"] = build_hdlc
