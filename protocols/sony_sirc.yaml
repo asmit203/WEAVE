@@ -59,3 +59,25 @@ test:
   send: {lane: tx, word: d}
   drain_cycles: "225 * 36000 / sim_scale"
   decode: {oracle: factory_sony_sirc, pin: IR_TX}
+  sigrok:
+    - &sirc
+      pins: [IR_TX]
+      stack: "ir_sirc:ir=0:polarity=active-high"
+      ann: "ir_sirc=fields:warnings"
+      time_scaled: true
+      resample: 60
+      match: "^(?:Command|Address|Extended): 0x[0-9A-F]{2}$"
+      when: {bits: 12}
+      expect: ["Command: 0x5E", "Address: 0x19",
+               "Command: 0x5E", "Address: 0x19",
+               "Command: 0x5E", "Address: 0x19"]
+    - <<: *sirc
+      when: {bits: 15}
+      expect: ["Command: 0x5E", "Address: 0x79",
+               "Command: 0x5E", "Address: 0x79",
+               "Command: 0x5E", "Address: 0x79"]
+    - <<: *sirc
+      when: {bits: 20}
+      expect: ["Command: 0x5E", "Address: 0x19", "Extended: 0xAB",
+               "Command: 0x5E", "Address: 0x19", "Extended: 0xAB",
+               "Command: 0x5E", "Address: 0x19", "Extended: 0xAB"]
