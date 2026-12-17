@@ -1,0 +1,446 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Independent, specification-based checks for sampled protocol pins."""
+
+from itertools import groupby
+
+
+def _runs(samples):
+    start = 0
+    for level, group in groupby(samples):
+        end = start + sum(1 for _ in group)
+        yield start, end, level
+        start = end
+
+
+def _atr_length(values):
+    """ISO/IEC 7816-3:2006 §8.2, interface bitmap, history and TCK."""
+    t0 = values[1]
+    present, history = t0 >> 4, t0 & 15
+    pos, protocols = 2, set()
+    while present:
+        td = None
+        for field in range(4):
+            if present & (1 << field):
+                assert pos < len(values), "ATR is missing an interface character"
+                if field == 3:
+                    td = values[pos]
+                pos += 1
+        present = 0 if td is None else td >> 4
+        if td is not None:
+            protocols.add(td & 15)
+    pos += history
+    if protocols - {0}:
+        assert pos < len(values), "ATR is missing TCK"
+        check = 0
+        for value in values[1:pos + 1]:
+            check ^= value
+        assert check == 0, "invalid ATR TCK"
+        pos += 1
+    assert pos <= min(len(values), 32), "invalid ATR length"
+    return pos
+
+
+def iso7816_t0(cap, params):
+    """ISO/IEC 7816-3:2006 §§7.1–7.3, 8.1–8.3 and 10.2.
+
+    Observe a resolved I/O line from TS using the configured ETU and
+    default guard time. Return [byte, parity_ok, error_signalled] per attempt.
+    """
+    io, etu = cap["IO"], params["period"]
+    low = iter((start, end) for start, end, level in _runs(io) if not level)
+    candidate = next(low, None)
+    previous = None
+    result = []
+    inverse = False
+    while candidate is not None:
+        start, _ = candidate
+        assert start > 0, "I/O was low before the first character"
+        assert start + 12 * etu <= len(io) + 1, "truncated character guard interval"
+        moments = [io[start + (2 * i + 1) * etu // 2] for i in range(10)]
+        assert moments[0] == 0, "short I/O start moment"
+        if not result:
+            assert moments in ([0, 1, 1, 0, 1, 1, 1, 0, 0, 1],
+                               [0, 1, 1, 0, 0, 0, 0, 0, 0, 1]), "invalid TS"
+            inverse = not moments[4]
+        for offset in range(1, 10 * etu + 1):
+            if io[start + offset] != io[start + offset - 1]:
+                phase = offset % etu
+                assert 5 * min(phase, etu - phase) <= etu + 5, (
+                    f"I/O transition at {offset / etu:.3f} ETU falls outside §7.2 window"
+                )
+        bits = [bit ^ inverse for bit in moments[1:]]
+        data = bits[:8][::-1] if inverse else bits[:8]
+        value = sum(bit << i for i, bit in enumerate(data))
+        good = sum(bits) % 2 == 0
+        if previous is not None:
+            prior_start, prior_value, prior_error = previous
+            # The bus does not expose the actual sample instant (11 ± 0.2 ETU).
+            guard = 12.8 if prior_error else 12
+            assert 5 * (start - prior_start) >= (64 if prior_error else 60) * etu - 5, (
+                f"character spacing {(start - prior_start) / etu:.3f} ETU, minimum {guard} ETU"
+            )
+            if prior_error:
+                assert value == prior_value, "character following an error signal differs"
+        while candidate is not None and 5 * (candidate[0] - start) <= 51 * etu + 5:
+            assert 5 * (candidate[1] - start) <= 51 * etu + 5, (
+                "I/O did not return high after the parity moment"
+            )
+            candidate = next(low, None)
+        error = candidate is not None and candidate[0] < start + 12 * etu - 1
+        if error:
+            onset, end = candidate
+            assert abs(10 * (onset - start) - 105 * etu) <= 2 * etu + 10, (
+                f"error signal starts at {(onset - start) / etu:.3f} ETU, expected 10.5 ± 0.2"
+            )
+            assert etu - 1 <= end - onset <= 2 * etu + 1, (
+                f"error signal lasts {(end - onset) / etu:.3f} ETU, expected 1–2"
+            )
+            candidate = next(low, None)
+        assert good or error, "parity failure without a T=0 error signal"
+        previous = start, value, error
+        result.append([value, int(good), int(error)])
+    assert result and not result[-1][2], "missing character or retransmission"
+    accepted = [value for value, good, error in result if good and not error]
+    assert len(accepted) >= 2, "ATR is missing T0"
+    _atr_length(accepted)
+    return result
+
+
+def _hdlc_fcs(octets):
+    residue = 0xFFFF
+    for octet in octets:
+        residue ^= octet
+        for _ in range(8):
+            residue = (residue >> 1) ^ (0x8408 if residue & 1 else 0)
+    return residue
+
+
+def _hdlc_bits(samples, period, nrzi):
+    runs = list(_runs(samples))
+    bits = []
+    for index, (start, end, level) in enumerate(runs):
+        clocks = end - start
+        count = (clocks + period // 2) // period
+        if 0 < index < len(runs) - 1:
+            assert count and abs(clocks - count * period) <= period // 10 + 1, (
+                f"HDLC run of {clocks} clocks is off the {period}-clock bit grid"
+            )
+        if nrzi and count:
+            bits.extend("0" + "1" * (count - 1))
+        else:
+            bits.extend(str(level) * count)
+    return "".join(bits)
+
+
+def _hdlc_frames(bits):
+    # Retain a delimiter's trailing zero so shared-zero reception works.
+    flag = "01111110"
+    opening = bits.find(flag)
+    while opening >= 0:
+        closing = bits.find(flag, opening + 7)
+        if closing < 0:
+            return
+        stuffed = bits[opening + 8:closing]
+        opening = closing
+        if not stuffed or "111111" in stuffed or stuffed.endswith("11111"):
+            continue
+        frame = stuffed.replace("111110", "11111")
+        if len(frame) < 32 or len(frame) % 8:
+            continue
+        octets = bytes(
+            int(frame[i:i + 8][::-1], 2) for i in range(0, len(frame), 8)
+        )
+        if _hdlc_fcs(octets) == 0xF0B8:
+            yield octets[:-2]
+
+
+def hdlc(cap, params):
+    """RFC 1662 §§3.1, 5.1–5.5 and Appendix C.2, HDLC with 16-bit FCS.
+
+    Return the frame bodies seen on NRZ. Require the same accepted frames
+    on NRZI (zero toggles, one holds), irrespective of initial polarity.
+    """
+    period = params["period"]
+    bodies = list(_hdlc_frames(_hdlc_bits(cap["NRZ"], period, nrzi=False)))
+    encoded = list(_hdlc_frames(_hdlc_bits(cap["NRZI"], period, nrzi=True)))
+    assert bodies == encoded, f"NRZ frames {bodies!r} differ from NRZI frames {encoded!r}"
+    return [list(body) for body in bodies]
+
+
+def arinc429(cap, params):
+    """ARINC 429 Part 1 §§2.1.2–2.1.3, 2.3.4, 2.4.3–2.4.5, Attachments 6, 8.
+
+    HI and LO are driver controls. Decode 32-bit bipolar RZ words to a
+    numeric label in bits 0–7 and the remaining data in bits 8–30.
+    Include the parity verdict for each word, including injected faults.
+    """
+    period = params["period"]
+    active = []
+    levels = zip(cap["HI"], cap["LO"], strict=True)
+    for start, end, (hi, lo) in _runs(levels):
+        assert not (hi and lo), f"simultaneous HI and LO at sample {start}"
+        if not (hi or lo):
+            continue
+        assert abs(2 * (end - start) - period) * 20 <= period + 40, (
+            f"ARINC pulse lasts {end - start} clocks, expected half of {period}"
+        )
+        active.append((start, end, hi))
+    assert len(active) % 32 == 0, "incomplete ARINC 429 word"
+    words = []
+    for base in range(0, len(active), 32):
+        chunk = active[base:base + 32]
+        start = chunk[0][0]
+        if base:
+            last_start, last_end, _ = active[base - 1]
+            assert start - last_start >= 5 * period - 1, (
+                f"ARINC NULL interword gap is {start - last_end} clocks, "
+                "expected four bit times after the last bit cell"
+            )
+        for (left, end, _), (right, _, _) in zip(chunk, chunk[1:]):
+            assert right > end, "missing ARINC return to NULL"
+            assert abs(right - left - period) * 40 <= period + 40, (
+                f"ARINC bit cell lasts {right - left} clocks, expected {period}"
+            )
+        bits = [bit for _, _, bit in chunk]
+        label = int("".join(map(str, bits[:8])), 2)
+        data = sum(bit << i for i, bit in enumerate(bits[8:31], start=8))
+        words.append([label | data, sum(bits) % 2])
+    return words
+
+
+def irda_sir(cap, params):
+    """IrDA Serial Infrared Physical Layer v1.4 §4.2 Tables 2–3 and B.3 Fig. 13.
+
+    Decode active-high encoder pulses at the 60 MHz design clock, anchored
+    to the start pulse of each 8N1 character.
+    """
+    period = params["period"]
+    pulses = [(start, end) for start, end, level in _runs(cap["IR_TX"]) if level]
+    values = []
+    anchor = None
+    for start, end in pulses:
+        width = end - start
+        # Table 2 allows the fixed shortest SIR pulse even at slower baud rates.
+        assert 60 * 1.41 - 1 <= width <= 0.257 * period + 1, (
+            f"IrDA pulse of {width} clocks outside SIR limits"
+        )
+        if anchor is None or start - anchor >= 19 * period // 2:
+            anchor = start
+            values.append(0xFF)
+            continue
+        index = (start - anchor + period // 2) // period
+        assert 1 <= index <= 8 and abs(start - anchor - index * period) <= period // 25 + 1, (
+            f"IrDA pulse at {(start - anchor) / period:.3f} bits outside data grid"
+        )
+        values[-1] &= ~(1 << (index - 1))
+    return values
+
+
+def pdm(cap, params):
+    """TI PCMD3140 §7.3.5 and Figure 7-15, PDM sampling timing.
+
+    Read the rising-edge channel of both digital paths. Packing each block
+    MSB-first is the test interface's convention for streaming PDM bits.
+    """
+    clock, out, incoming = cap["CLK"], cap["DOUT"], cap["DIN"]
+    width = params["bits"]
+    tx, rx = 0, 0
+    tx_words, rx_words = [], []
+    count = 0
+    for start, _, level in _runs(clock):
+        if start == 0 or not level:
+            continue
+        assert out[start - 1] == out[start], "PDM data out changes at the sampling edge"
+        assert incoming[start - 1] == incoming[start], "PDM data in changes at the sampling edge"
+        tx = (tx << 1) | out[start]
+        rx = (rx << 1) | incoming[start]
+        count += 1
+        if count == width:
+            tx_words.append(tx)
+            rx_words.append(rx)
+            tx, rx, count = 0, 0, 0
+    assert count == 0, "incomplete PDM block"
+    return [tx_words, rx_words]
+
+
+def sgpio(cap, params):
+    """SFF-8485 rev 0.7 §§6.1, 7.2–7.4 and Figures 6–8.
+
+    Sample SLoad and SDataOut on falling SClock. The marker clocks the
+    last data bit, and the next clock starts slot zero.
+    """
+    clock, load, output = cap["SCLK"], cap["SLOAD"], cap["SDOUT"]
+    width = 3 * params["slots"]
+    stream = []
+    words = []
+    zeros = 5
+    for start, _, level in _runs(clock):
+        if start == 0 or level:
+            continue
+        stream.append(output[start])
+        mark = load[start] and zeros >= 5
+        zeros = 0 if load[start] else zeros + 1
+        if mark:
+            if len(stream) == width:
+                words.append(int("".join(map(str, stream)), 2))
+            else:
+                assert not words and len(stream) == 1, (
+                    f"SLoad ends a {len(stream)}-bit stream, expected {width} bits"
+                )
+            stream.clear()
+    assert not stream, f"SGPIO capture ends with {len(stream)} bits before SLoad"
+    return words
+
+
+def psx(cap, params):
+    """PSX-SPX §§14.1–14.2 and 14.4, Controller Communication Sequence.
+
+    Read the console's CMD bytes on rising CLK while ATT is low.
+    """
+    clk, att, cmd = cap["CLK"], cap["ATT"], cap["CMD"]
+    values = []
+    for select, release, deselected in _runs(att):
+        if deselected:
+            continue
+        assert clk[select] and clk[release - 1], "PSX clock is not idle-high at ATT boundary"
+        octets = []
+        bits = []
+        for i in range(select + 1, release):
+            if not clk[i - 1] and clk[i]:
+                assert cmd[i - 1] == cmd[i], "PSX command changes on the sampling edge"
+                bits.append(cmd[i])
+                if len(bits) == 8:
+                    octets.append(sum(bit << j for j, bit in enumerate(bits)))
+                    bits.clear()
+        assert not bits, "PSX ATT ended inside an octet"
+        if octets:
+            assert octets[0] == 0x01, "PSX controller transaction did not start with address 01h"
+            values.extend(octets)
+    return values
+
+
+def _async_bytes(samples, period, parity, stops, break_range=None):
+    """Return (start, octet) for octets and (start, None) for a line break."""
+    length = 9 + parity + stops
+    earliest = 0
+    for start, end, level in _runs(samples):
+        if level or start < earliest:
+            continue
+        width = end - start
+        if break_range and break_range[0] <= width <= break_range[1]:
+            yield start, None
+            continue
+        centers = [start + (2 * i + 1) * period // 2 for i in range(length)]
+        assert centers[-1] < len(samples), "truncated asynchronous character"
+        bits = [samples[i] for i in centers]
+        assert bits[0] == 0, "short asynchronous start bit"
+        assert all(bits[9 + parity:]), f"invalid stop bit at sample {start}"
+        if parity:
+            assert sum(bits[1:10]) % 2 == 0, f"even parity error at sample {start}"
+        yield start, sum(bit << i for i, bit in enumerate(bits[1:9]))
+        earliest = centers[-1] + 1
+
+
+def _ck6(mc, ckt, payload):
+    folded = 0x52 ^ mc ^ (ckt & 0xC0)
+    for octet in payload:
+        folded ^= octet
+    masks = [0x03, 0x0C, 0x30, 0xC0, 0x55, 0xAA]
+    return sum(((folded & mask).bit_count() % 2) << i for i, mask in enumerate(masks))
+
+
+def iolink(cap, params):
+    """IO-Link Interface and System Spec v1.1.3 §§3.1.39, 5.3.3.3, A.1.2–A.1.3,
+    A.1.6 Eq. A.1 and A.2.2–A.2.3, master TYPE_0 and TYPE_1_2 messages.
+    """
+    period = params["period"]
+    # 75–85 µs at the design's 60 MHz sample clock.
+    line = cap["CQ_OUT"]
+    wake_start, wake_end = next(
+        ((start, end) for start, end, level in _runs(line) if not level), (0, 0)
+    )
+    assert 4500 - 1 <= wake_end - wake_start <= 5100 + 1, (
+        f"IO-Link wake-up lasts {(wake_end - wake_start) / 60:.3f} µs, expected 75–85"
+    )
+    symbols = iter(_async_bytes(line[wake_end:], period, parity=1, stops=1))
+    values = [["wurq"]]
+    for _, mc in symbols:
+        _, ckt = next(symbols, (None, None))
+        assert ckt is not None, "missing IO-Link CKT"
+        kind = ckt >> 6
+        assert kind in (0, 1), f"unsupported IO-Link M-sequence type {kind}"
+        od = []
+        for _ in range(0 if mc & 0x80 else 1 + kind):
+            _, octet = next(symbols, (None, None))
+            assert octet is not None, "truncated IO-Link on-request data"
+            od.append(octet)
+        assert ckt & 0x3F == _ck6(mc, ckt, od), "incorrect IO-Link CK6"
+        if ((mc >> 5) & 3) in (1, 2):
+            assert not any(od[1:]), (
+                f"IO-Link page/diagnosis write padding must be zero, got {od[1:]!r}"
+            )
+        values.append([kind, mc, *od])
+    return values
+
+
+def updi(cap, params):
+    """Microchip ATmega808/809/1608/1609 §§30.3.1–30.3.1.3, 30.3.3.5–30.3.3.6.
+
+    Decode BREAK, SYNCH and the half-duplex LDCS / STCS exchange.
+    """
+    period = params["period"]
+    stream = iter(_async_bytes(cap["UPDI"], period, parity=1, stops=2,
+                               break_range=(12 * period - 1, float("inf"))))
+    messages = []
+    for _, sync in stream:
+        if sync is None:
+            messages.append(["break"])
+            continue
+        assert sync == 0x55, f"UPDI instruction without SYNCH, got {sync:#04x}"
+        _, opcode = next(stream, (None, None))
+        assert opcode is not None and opcode >> 4 in (8, 12), "UPDI expected LDCS or STCS"
+        _, value = next(stream, (None, None))
+        assert value is not None, "UPDI CS exchange is missing an octet"
+        address = opcode & 15
+        if opcode >> 4 == 8:
+            messages.append(["ldcs", address, value])
+        else:
+            messages.append(["stcs", address, value])
+    return messages
+
+
+def debugwire(cap, params):
+    """Microchip Atmel-ICE User Guide §4.2.4, debugWIRE, and the public
+    reverse-engineered debugWIRE transport (BREAK, 55h, F3h and F0h).
+
+    Decode the serial transport, break response, signature and PC reads.
+    """
+    period = params["period"]
+    stream = iter(_async_bytes(cap["DW"], period, parity=0, stops=1,
+                               break_range=(10 * period - 1, float("inf"))))
+    messages = []
+    for _, command in stream:
+        if command is None:
+            _, sync = next(stream, (None, None))
+            assert sync == 0x55, f"debugWIRE BREAK reply must be 55h, got {sync!r}"
+            messages.append(["break", sync])
+            continue
+        assert command in (0xF0, 0xF3), f"unexpected debugWIRE command {command:#04x}"
+        reply = [next(stream, (None, None))[1] for _ in range(2)]
+        assert None not in reply, f"truncated debugWIRE reply to {command:#04x}"
+        messages.append([command, *reply])
+    return messages
+
+
+ORACLES = {
+    "arinc429": arinc429,
+    "debugwire": debugwire,
+    "hdlc": hdlc,
+    "iolink": iolink,
+    "irda_sir": irda_sir,
+    "iso7816_t0": iso7816_t0,
+    "pdm": pdm,
+    "psx": psx,
+    "sgpio": sgpio,
+    "updi": updi,
+}

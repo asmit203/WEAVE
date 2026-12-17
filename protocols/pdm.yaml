@@ -34,6 +34,8 @@ lanes:
       SELECT_N: {dir: in, pin: ui0, to: lane_in1, doc: Tie to ground}
       DIN: {dir: in, pin: uio2, to: lane_in2}
 test:
+  spec_oracle: pdm
+  oracle_author: spec_oracles (W11, independent session)
   loopback: {CLK: CLK_IN}
   loopback_jitter: 1
   observe: [DIN]

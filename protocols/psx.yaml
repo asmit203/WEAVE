@@ -81,6 +81,8 @@ lanes:
           mov rx_push, r2
           jmp byte
 test:
+  spec_oracle: psx
+  oracle_author: spec_oracles (W11, independent session)
   data: [0x01, 0x42, 0, 0, 0, 0x01]
   send: {lane: console, word: d, wait_rx: true}
   device: {model: psx, att: ATT, cmd: CMD, clk: CLK, data: DATA, ack: ACK}

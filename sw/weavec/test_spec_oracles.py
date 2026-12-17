@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: Apache-2.0
+import pytest
+
+from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
+from spec_oracles import debugwire, iolink, irda_sir, pdm, psx, sgpio, updi
+
+
+def _iso_capture(*attempts):
+    # ISO/IEC 7816-3:2006 Figures 7, 9 and 11. Each ETU is 20 samples.
+    line = [1] * 20
+    for moments, gap in attempts:
+        line.extend(int(level) for level in moments for _ in range(20))
+        line.extend(gap)
+    return {"IO": line}
+
+
+def test_iso7816_atr_direct_and_inverse():
+    guard = [1] * 40
+    direct = _iso_capture(("0110111001", guard), ("0000000000", guard))
+    inverse = _iso_capture(("0110000001", guard), ("0111111111", guard))
+    assert iso7816_t0(direct, {"period": 20}) == [[0x3B, 1, 0], [0, 1, 0]]
+    assert iso7816_t0(inverse, {"period": 20}) == [[0x3F, 1, 0], [0, 1, 0]]
+
+
+def test_iso7816_error_signal_and_repetition():
+    guard = [1] * 40
+    ts, t0 = ("0110111001", guard), ("0000000000", guard)
+    error_gap = [1] * 10 + [0] * 20 + [1] * 30
+    corrupt_t0 = ("0000000001", error_gap)
+    assert iso7816_t0(_iso_capture(ts, corrupt_t0, t0), {"period": 20}) == [
+        [0x3B, 1, 0], [0, 0, 1], [0, 1, 0]
+    ]
+    with pytest.raises(AssertionError, match="error signal starts"):
+        late = [1] * 20 + [0] * 20 + [1] * 20
+        iso7816_t0(_iso_capture(ts, (corrupt_t0[0], late), t0), {"period": 20})
+
+
+def test_hdlc_fcs_and_residue():
+    # CRC-16/IBM-SDLC check value 0x906E, on-wire FCS low octet first.
+    assert _hdlc_fcs(b"123456789") ^ 0xFFFF == 0x906E
+    assert _hdlc_fcs(b"123456789\x6e\x90") == 0xF0B8
+
+
+def test_hdlc_flag_stuffing_abort_and_nrzi():
+    flag = "01111110"
+    # Two 0xFF payload octets force stuffing across the octet boundary.
+    # Their complemented FCS is 0xFFFF, also requiring stuffing.
+    frame = "111110" * 6 + "11"
+    wire = flag + "0011111110" + flag + frame + flag
+    cap = {"NRZ": [], "NRZI": []}
+    level = 1
+    for bit in map(int, wire):
+        level ^= 1 - bit
+        cap["NRZ"].extend([bit] * 16)
+        cap["NRZI"].extend([level] * 16)
+    assert hdlc(cap, {"period": 16}) == [[255, 255]]
+
+
+def test_arinc429_label_parity_and_null_gap():
+    # Attachment 6 Table 6-18 label 260 has bits 1–8 of 10110000.
+    # Use SDI 1 and zero data so there are four ones before parity.
+    word = "10110000" + "10" + "0" * 21 + "1"
+
+    def capture(bits, gap):
+        hi, lo = [0] * 16, [0] * 16
+        for _ in range(2):
+            for bit in map(int, bits):
+                hi.extend([bit] * 8 + [0] * 8)
+                lo.extend([1 - bit] * 8 + [0] * 8)
+            hi.extend([0] * gap)
+            lo.extend([0] * gap)
+        return {"HI": hi, "LO": lo}
+
+    assert arinc429(capture(word, 64), {"period": 16}) == [[0x100 | 0o260, 1]] * 2
+    assert arinc429(capture(word[:-1] + "0", 64), {"period": 16}) == [[0x100 | 0o260, 0]] * 2
+    with pytest.raises(AssertionError, match="interword gap"):
+        arinc429(capture(word, 48), {"period": 16})
+
+
+def test_irda_sir_fig13_pulse_encoding():
+    # Start, data 0xAA LSB first, stop. Optical pulses encode the zeros.
+    line = [0] * 520
+    for symbol in "0010101011":
+        line.extend(([1] * 98 + [0] * 422) if symbol == "0" else [0] * 520)
+    assert irda_sir({"IR_TX": line}, {"period": 520}) == [0xAA]
+    line[520 + 9 * 520:520 + 9 * 520 + 98] = [1] * 98
+    with pytest.raises(AssertionError, match="data grid"):
+        irda_sir({"IR_TX": line}, {"period": 520})
+
+
+def test_pdm_rising_channel_from_figure_7_15():
+    # D1 alternates 1 then 0. The intervening opposite-edge channel is 0.
+    clock = [0, 0, 1, 1, 0, 0, 1, 1, 0]
+    mic1 = [1, 1, 1, 1, 0, 0, 0, 0, 0]
+    mic2 = [0] * len(clock)
+    assert pdm({"CLK": clock, "DOUT": mic1, "DIN": mic2}, {"bits": 2}) == [[2], [0]]
+    mic1[2] = 0
+    with pytest.raises(AssertionError, match="sampling edge"):
+        pdm({"CLK": clock, "DOUT": mic1, "DIN": mic2}, {"bits": 2})
+
+
+def test_sgpio_figure6_last_clock_marker():
+    data = [1, 0, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0]
+    load = [0] * 11 + [1]
+    cap = {"SCLK": [1, 0] * 12,
+           "SLOAD": [bit for bit in load for _ in range(2)],
+           "SDOUT": [bit for bit in data for _ in range(2)]}
+    assert sgpio(cap, {"slots": 4}) == [0b101011000100]
+    cap["SLOAD"][-1] = 0
+    with pytest.raises(AssertionError, match="before SLoad"):
+        sgpio(cap, {"slots": 4})
+
+
+def test_psx_spx_address_byte_and_read_command():
+    # PSX-SPX shows 01h on CMD LSB first, followed by read command 42h.
+    bits = [int(bit) for bit in "1000000001000010"]
+    clk = [1, 1] + [level for _ in bits for level in (0, 0, 1, 1)] + [1]
+    cmd = [1, 1] + [bit for bit in bits for _ in range(4)] + [1]
+    att = [1] + [0] * (len(clk) - 2) + [1]
+    assert psx({"CLK": clk, "ATT": att, "CMD": cmd}, {}) == [1, 0x42]
+    cmd[4] = 0
+    with pytest.raises(AssertionError, match="sampling edge"):
+        psx({"CLK": clk, "ATT": att, "CMD": cmd}, {})
+
+
+def _async_line(values, period, parity=0, stops=1):
+    line = [1] * period
+    for value in values:
+        bits = [0] + [(value >> i) & 1 for i in range(8)]
+        if parity:
+            bits.append(value.bit_count() % 2)
+        bits.extend([1] * stops)
+        line.extend(bit for bit in bits for _ in range(period))
+    return line
+
+
+def test_iolink_type0_write_with_annex_a_checksum():
+    # Figure A.5 master write, with 0x52 ^ 0x21 ^ 0x55 = 0x26.
+    # Equation A.1 compresses 0x26 to 010111.
+    period = 1562
+    wake = [1] + [0] * 4800
+    capture = wake + _async_line([0x21, 0x17, 0x55], period, parity=1)
+    assert iolink({"CQ_OUT": capture}, {"period": period}) == [
+        ["wurq"], [0, 0x21, 0x55]
+    ]
+    capture = wake + _async_line([0x21, 0x16, 0x55], period, parity=1)
+    with pytest.raises(AssertionError, match="CK6"):
+        iolink({"CQ_OUT": capture}, {"period": period})
+
+    # Figure A.7 multi-octet page write. With data [0x55, 0x01],
+    # the XOR is 0x67 and CK6 is 0x1E even though the padding is invalid.
+    capture = wake + _async_line([0x21, 0x5E, 0x55, 0x01], period, parity=1)
+    with pytest.raises(AssertionError, match="padding"):
+        iolink({"CQ_OUT": capture}, {"period": period})
+
+
+def test_updi_break_synch_and_cs_command_formats():
+    period = 32
+    initial = [1] * period + [0] * (12 * period)
+    data = [0x55, 0xC2, 0x19, 0x55, 0x82, 0x19]
+    line = initial + _async_line(data, period, parity=1, stops=2)
+    assert updi({"UPDI": line}, {"period": period}) == [
+        ["break"], ["stcs", 2, 0x19], ["ldcs", 2, 0x19]
+    ]
+    data[3] = 0x54
+    with pytest.raises(AssertionError, match="without SYNCH"):
+        updi({"UPDI": initial + _async_line(data, period, parity=1, stops=2)},
+             {"period": period})
+
+
+def test_debugwire_break_reply_and_signature_read():
+    period = 32
+    initial = [1] * period + [0] * (12 * period)
+    # Standard AVR signature for ATtiny85 is 1E 93 0B. F3 returns the last two bytes.
+    line = initial + _async_line([0x55, 0xF3, 0x93, 0x0B], period)
+    assert debugwire({"DW": line}, {"period": period}) == [
+        ["break", 0x55], [0xF3, 0x93, 0x0B]
+    ]
+    with pytest.raises(AssertionError, match="BREAK reply"):
+        debugwire({"DW": initial + _async_line([0xAA], period)}, {"period": period})

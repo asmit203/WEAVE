@@ -47,6 +47,8 @@ pool:
     # symbol 0: 3 ticks high (last 0), 13 ticks low (last 1); symbol 1: 16 low.
     seg: [3 | 256, 13 | 512, 0, 0,   16 | 512, 0, 0, 0,   0, 0, 0, 0,   0, 0, 0, 0]
 test:
+  spec_oracle: irda_sir
+  oracle_author: spec_oracles (W11, independent session)
   timeout_cycles: 2000000
   drain_cycles: "36 * period"   # FIFO holds 3 frames past the last push
   data: [0x00, 0xFF, 0x55, 0xAA, 0xC0, 0x7E, 0x01, 0x80]
