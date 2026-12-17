@@ -124,6 +124,13 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 | 27 | `nes_snes` | pass | pass | 100 kHz pad polling, sigrok `nes_gamepad` (8-bit NES) and `spi` (16-bit SNES) |
 | 29 | `jtag` | pass | pass | Host-paced TAP scans for IDCODE, IR and BYPASS at nominal 469 and 938 kHz TCK, sigrok `jtag` and IEEE 1149.1 TAP model |
 | 30 | `swd` | pass | pass | SWJ entry, DPIDR read, AP WAIT and FAULT at nominal 469 and 938 kHz SWCLK, sigrok `swd` and ADIv5 target model |
+| 18 | `ssi` | pass | pass | 12-bit Gray at 1 MHz and 13-bit binary at 500 kHz, including the 25 µs monoflop, SICK SSI encoder and pin model |
+| 19 | `biss_c` | pass | pass | 5 and 10 MHz single-encoder frames, fixed ACK latency, CDS and CDM low, BP3 status and CRC-6, BiSS C rev D2 pin model |
+| 20 | `endat_22` | pass | pass | Mode 7 position and F1/F2 with CRC-5, bidirectional handoff and long recovery, nominal 937.5 kHz and 1.875 MHz, TI TIDUAL5 and ADI AN-2634 model |
+| 25 | `xy2_100` | pass | pass | Nominal 1 and 2 MHz burst controller, two independent 16-bit axes with SYNC and even parity, pin model while upstream decoder is unavailable in the test installation |
+| 28 | `mdio` | pass | pass | Clause 22 write/read and Clause 45 address/write/read at nominal 1 and 2 MHz, sigrok `mdio` and open-drain PHY turnaround model |
+| 31 | `avr_pdi` | pass | pass | Physical enable, 8E2 STCS/LDCS RESET and 128-clock turnaround at nominal 500 kHz and 1 MHz, sigrok `avr_pdi` and XMEGA model |
+| 32 | `pic_icsp` | pass | pass | PIC16F182x LVP key and 33-clock entry, LSB-first six-bit commands and framed 16-clock latch data at nominal 500 kHz and 1 MHz, DS41390C pin model |
 
 ## 3. Open-drain / multi-drop
 
@@ -230,6 +237,8 @@ remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
 | # | YAML | L1 | L2 | Trace | Profiles and coverage |
 |---|---|---|---|---|---|
 | 68 | `lcd_8080` | 24 and 48 clocks/phase | 24 and 48 clocks/phase | 24 clocks/phase | 8080-I controller, eight-bit command and data writes, register reads with dummy cycles, host RX, and turnaround checked against [ILI9341 sections 7.1.2-7.1.4 and 19.3.1](https://www.digikey.com/htmldatasheets/production/1640716/0/0/1/ILI9341-Datasheet.pdf#page=226). |
+| 69 | `ieee1284_spp` | 48 and 96 clocks/phase | 48 and 96 clocks/phase | 48 clocks/phase | Compatibility-mode byte writes, nStrobe/BUSY/nAck, sigrok `parallel` on both nibbles and printer handshake model |
+| 70 | `hub75` | 32 and 64 columns | 32 and 64 columns | 32 columns | One RGB row pair on a 16-row panel, ABC addresses 5 and 2, 24- and 48-clock phases, panel shift/latch/OE model |
 
 ## 7. Stretch (only after 60 are counted)
 

@@ -1,0 +1,121 @@
+# XMEGA AU manual §§32.3.1, 32.4 and 32.5. First TX starts the
+# physical enable sequence. Each FIFO entry carries one STCS or LDCS.
+# TX stores packed 8E2 frames (first bit in bit 0) in each halfword;
+# high bit 31 selects a read after the low halfword's LDCS frame.
+name: avr_pdi
+title: Atmel PDI
+family: sync
+roles: [programmer (physical enable and RESET register STCS/LDCS)]
+speeds: [500 kHz, 1 MHz]
+oracle: sigrok avr_pdi plus XMEGA AU sections 32.3–32.5 enable and turnaround model
+faults: []
+params: {half: 30}
+checks:
+  - {expr: "(half == 30) | (half == 60)", msg: "PDI clock half period must be 30 or 60 core clocks"}
+slots: [2, 2, 2, 2, 2, 2, 2, 2]
+lanes:
+  programmer:
+    thread: 2
+    config: {div: "half * 256", msb: 1, manual_rx_commit: 1}
+    misc: [seq_pins, tmr_on]
+    pins:
+      CLK: {dir: out, pin: uio3, from: lane_out3}
+      DATA: {dir: out, pin: uio0, from: lane_out0}
+      BUS: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+      .define IO 1
+      .define CLK 8
+      .define PINS 9
+          setp PINS, CLK, CLK
+          act tmr_stop
+          wait !tx_empty
+          setp PINS, PINS, PINS
+          ldi r3, 6
+          clrf tick
+          act tmr_restart
+      enable_hold:
+          wait tick
+          djnz r3, enable_hold
+          ldi r3, 16
+      enable_clock:
+          wait tick
+          setp CLK, CLK, 0
+          wait tick
+          setp CLK, CLK, CLK
+          djnz r3, enable_clock
+          act tmr_stop
+      command:
+          wait !tx_empty
+          wait !rx_full
+          act sh_load_tx
+          ldi r3, 12
+          nop
+          mov r0, sh_lo
+          mov r1, sh_hi
+          shr r2, r1, 15
+          clrf tick
+          act tmr_restart
+      tx:
+          jtab r0, 2, tx_table
+      tx_table:
+          jmp tx_zero
+          jmp tx_one
+      tx_zero:
+          wait tick
+          setp PINS, PINS, 0
+          jmp tx_rise
+      tx_one:
+          wait tick
+          setp PINS, PINS, IO
+      tx_rise:
+          wait tick
+          setp CLK, CLK, CLK
+          shr r0, r0, 1
+          djnz r3, tx
+          jnz r2, read
+          jz r1, finish
+          mov r0, r1
+          ldi r1, 0
+          ldi r3, 12
+          jmp tx
+      read:
+          ldi r3, 128
+      guard:
+          wait tick
+          setp PINS, CLK, 0
+          wait tick
+          setp CLK, CLK, CLK
+          djnz r3, guard
+          ldi r3, 12
+          ldi r2, 0
+      rx:
+          wait tick
+          setp CLK, CLK, 0
+          wait tick
+          setp CLK, CLK, CLK
+          shl r2, r2, 1
+          jnf pin0, sampled
+          ori r2, 1
+      sampled:
+          djnz r3, rx
+          shr r2, r2, 3          ; drop parity and two stop bits
+          rev r2, r2
+          mov rx_push, r2
+      finish:
+          act tmr_stop
+          jmp command
+test:
+  frames: {kind: avr_pdi}
+  observe: [BUS]
+  send: {lane: programmer, word: d}
+  receive: {lane: programmer, word: "w & 0xff"}
+  timeout_cycles: 30000
+  device: {model: factory_avr_pdi}
+  decode: {oracle: factory_avr_pdi, check: true}
+  sigrok:
+    - pins: [CLK, BUS]
+      stack: "avr_pdi:reset=0:data=1"
+      ann: avr_pdi=pdi_cmds
+      match: '^(STCS|LDCS)\b'
+      expect: [STCS, LDCS]
+  drain_cycles: "400 * half"

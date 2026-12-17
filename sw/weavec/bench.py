@@ -2223,3 +2223,558 @@ def factory_tenbase_t_oracle(cap, params, **opts):
 
 ORACLES["factory_tenbase_t"] = factory_tenbase_t_oracle
 # END factory hooks: tenbase_t
+
+
+# BEGIN factory hooks: ssi
+class SsiEncoder:
+    """SICK SSI Interface Description, §2.2: latch on fall, shift on rise."""
+
+    def __init__(self, positions, bits, gray):
+        self.positions = iter(positions)
+        self.width = bits
+        self.gray = gray
+        self.clock = 0  # The router is unconfigured until the first idle-high edge.
+        self.data = 1
+        self.pending = []
+        self.last_rise = -1500
+        self.cycle = 0
+        self.got = []
+
+    def initial(self):
+        return {"DATA": 1}
+
+    def step(self, out):
+        self.cycle += 1
+        clock = out["CLK"]
+        if not self.pending and clock and self.cycle - self.last_rise >= 1500:
+            self.data = 1
+        if clock != self.clock:
+            if not clock and not self.pending:
+                assert self.data, "SSI master restarted inside the monoflop interval"
+                position = next(self.positions)
+                code = position ^ (position >> 1) if self.gray else position
+                self.pending = [int(b) for b in f"{code:0{self.width}b}"] + [0]
+                self.got.append(position)
+            elif clock and self.pending:
+                self.data = self.pending.pop(0)
+                self.last_rise = self.cycle
+        self.clock = clock
+        return {"DATA": self.data}
+
+
+def factory_ssi_device(spec, params, data, evaluate):
+    return SsiEncoder(data, params["bits"], params["gray"])
+
+
+DEVICES["factory_ssi"] = factory_ssi_device
+
+
+def factory_ssi_oracle(cap, params, **opts):
+    """SICK 8027422 §§2.2, 2.4 and Beckhoff EL5001 monoflop behavior."""
+    clock, data = cap["CLK"], cap["DATA"]
+    half, width = params["half"], params["bits"]
+    edges = [i for i in range(1, len(clock)) if clock[i] != clock[i - 1]]
+    # Ignore the router's initial assertion of the parked-high output.
+    if edges and clock[edges[0]]:
+        edges = edges[1:]
+    count = 2 * (width + 1)
+    assert len(edges) % count == 0, "incomplete SSI clock burst"
+    positions = []
+    last = None
+    for start in range(0, len(edges), count):
+        burst = edges[start:start + count]
+        assert all(b - a == half for a, b in zip(burst, burst[1:])), "SSI clock period"
+        if last is not None:
+            assert burst[0] - last > 1500, "SSI pause must exceed 25 us"
+        assert data[burst[0] - 1], "SSI encoder not ready at latch"
+        position = bit = 0
+        for rise in burst[1:-1:2]:
+            wire = data[rise + half // 2]
+            bit = bit ^ wire if params["gray"] else wire
+            position = (position << 1) | bit
+        last = burst[-1]
+        assert not any(data[last + 3:last + 1500]), "SSI monoflop must hold DATA low"
+        assert any(data[last + 1500:last + 1504]), "SSI monoflop did not reset"
+        positions.append(position)
+    return positions
+
+
+ORACLES["factory_ssi"] = factory_ssi_oracle
+# END factory hooks: ssi
+
+
+# BEGIN factory hooks: biss_c
+class BissEncoder(SsiEncoder):
+    """BiSS C D2 Figure 6. Launch LAT, ACK, STR, CDS, SCD, CRC and STP."""
+
+    def initial(self):
+        return {"SLO": 1}
+
+    def step(self, out):
+        return {"SLO": super().step({"CLK": out["MA"]})["DATA"]}
+
+
+def factory_biss_c_device(spec, params, data, evaluate):
+    return BissEncoder(data, 24, False)
+
+
+DEVICES["factory_biss_c"] = factory_biss_c_device
+
+
+def factory_biss_c_oracle(cap, params, **opts):
+    """BiSS C D2, Frame and Timeout; AN3, 6-bit CRC for sensor data."""
+    ma, slo = cap["MA"], cap["SLO"]
+    half = params["half"]
+    edges = [i for i in range(1, len(ma)) if ma[i] != ma[i - 1]]
+    if edges and ma[edges[0]]:
+        edges = edges[1:]
+    assert len(edges) % 50 == 0, "incomplete BiSS frame"
+    payloads = []
+    last = None
+    for start in range(0, len(edges), 50):
+        burst = edges[start:start + 50]
+        assert all(b - a == half for a, b in zip(burst, burst[1:])), "BiSS clock period"
+        if last is not None:
+            assert burst[0] - last > 1500, "BiSS clock restarted before timeout"
+        bits = [slo[rise + 3] for rise in burst[1::2]]
+        assert bits[:4] == [1, 0, 1, 0], "BiSS LAT/ACK/START/CDS"
+        assert bits[-1] == 0, "BiSS stop bit"
+        last = burst[-1]
+        assert not any(slo[last + 3:last + 1500]), "BiSS SLO changed during timeout"
+        assert slo[last + 1503] and ma[last + 1503], "BiSS timeout handshake or CDM"
+        payload = crc = 0
+        for bit in bits[4:-7]:
+            payload = (payload << 1) | bit
+            feedback = (crc >> 5) ^ bit
+            crc = ((crc << 1) & 0x3F) ^ (0x03 if feedback else 0)
+        wire_crc = int("".join(str(bit) for bit in bits[-7:-1]), 2)
+        assert wire_crc == (crc ^ 0x3F), "BiSS CRC-6"
+        payloads.append(payload)
+    return payloads
+
+
+ORACLES["factory_biss_c"] = factory_biss_c_oracle
+# END factory hooks: biss_c
+
+
+# BEGIN factory hooks: endat_22
+class EndatEncoder:
+    """TIDUAL5 Figure 17. Verify direction at the mode-to-reply handoff."""
+
+    oe_signals = ("DATA",)
+
+    def __init__(self, replies):
+        self.replies = iter(replies)
+        self.clock = 0
+        self.command = []
+        self.reply = []
+        self.level = 0
+        self.got = []
+
+    def initial(self):
+        return {"BUS": 0}
+
+    def step(self, out):
+        clock, drive = out["CLK"], out["DATA.oe"]
+        if clock and not self.clock:
+            if drive:
+                assert not self.reply, "EnDat bus driven by master during reply"
+                self.command.append(out["DATA"])
+                if len(self.command) == 10:
+                    assert self.command == [0, 0, 1, 1, 1, 0, 0, 0, 0, 0], "EnDat mode 7"
+                    self.got.append(7)
+            elif len(self.command) == 10:
+                self.reply = [int(bit) for bit in f"{next(self.replies):016b}"]
+                self.command.clear()
+                self.level = self.reply.pop(0)
+            elif self.reply:
+                self.level = self.reply.pop(0)
+            else:
+                assert not self.command, "EnDat master released DATA during command"
+                self.level = 0
+        self.clock = clock
+        return {"BUS": out["DATA"] if drive else self.level}
+
+
+def factory_endat_22_device(spec, params, data, evaluate):
+    return EndatEncoder(data)
+
+
+DEVICES["factory_endat_22"] = factory_endat_22_device
+
+
+def factory_endat_22_oracle(cap, params, **opts):
+    """Decode position LSB-first, F1/F2 and CRC; check long recovery mode."""
+    clk, bus = cap["CLK"], cap["BUS"]
+    half = params["half"]
+    rises = [i for i in range(1, len(clk)) if clk[i] and not clk[i - 1]]
+    positions = []
+    width = 10 + 16 + 1
+    if len(rises) % width == 1 and rises[1] - rises[0] > 2 * half + 2:
+        rises = rises[1:]  # Router asserted idle high before the first command.
+    assert len(rises) % width == 0, f"EnDat wrong pulse count ({len(rises)})"
+    for first in range(0, len(rises), width):
+        packet = rises[first:first + width]
+        if first:
+            assert packet[0] - rises[first - 1] > 1800, "EnDat recovery shorter than 30 us"
+        assert all(abs(b - a - 2 * half) <= 2 for a, b in zip(packet, packet[1:])), "EnDat clock period"
+        bits = [bus[i + half // 2] for i in packet]
+        assert bits[:10] == [0, 0, 1, 1, 1, 0, 0, 0, 0, 0] and bits[10], "EnDat command/start"
+        # Long division with the all-ones initial state XORed into the
+        # leading five bits. Recover the remainder from the inverted field.
+        field = int("".join(str(bit) for bit in bits[11:26]), 2)
+        field ^= (0x1F << 10) | 0x1F
+        for bit in range(14, 4, -1):
+            if field & (1 << bit):
+                field ^= 0x2B << (bit - 5)
+        assert not field, "EnDat CRC-5"
+        positions.append(lsb_value(bits[13:21]))
+    return positions
+
+
+ORACLES["factory_endat_22"] = factory_endat_22_oracle
+# END factory hooks: endat_22
+
+
+# BEGIN factory hooks: xy2_100
+def factory_xy2_100_oracle(cap, params, **opts):
+    """XY2-100 protocol description p. 2, standard 16-bit case."""
+    clk, sync = cap["CLK"], cap["SYNC"]
+    falls = [i for i in range(1, len(clk)) if not clk[i] and clk[i - 1]]
+    assert len(falls) % 20 == 0, "partial XY2-100 frame"
+    positions = []
+    for first in range(0, len(falls), 20):
+        frame = falls[first:first + 20]
+        assert [sync[i] for i in frame] == [1] * 19 + [0], "XY2-100 SYNC bit"
+        half = params["half"]
+        assert all(abs(b - a - 2 * half) <= 2 for a, b in zip(frame, frame[1:])), "XY2-100 clock period"
+        pair = []
+        for axis in ("X", "Y"):
+            bits = [cap[axis][i] for i in frame]
+            assert all(cap[axis][i - 3:i + 3] == [value] * 6 for i, value in zip(frame, bits)), (
+                f"XY2-100 {axis} setup/hold")
+            assert bits[:3] == [0, 0, 1], f"XY2-100 {axis} control word"
+            assert sum(bits) % 2 == 0, f"XY2-100 {axis} even parity"
+            pair.append(int("".join(str(bit) for bit in bits[3:19]), 2))
+        positions.append(pair)
+    return positions
+
+
+ORACLES["factory_xy2_100"] = factory_xy2_100_oracle
+# END factory hooks: xy2_100
+
+
+# BEGIN factory hooks: mdio
+def mdio_value(bits):
+    return int("".join(str(bit) for bit in bits), 2)
+
+
+class MdioPhy:
+    """IEEE 802.3 clauses 22.2.4.5 and 45.3 read turnaround and addressing."""
+
+    oe_signals = ("MDIO",)
+
+    def __init__(self):
+        self.clock = 0
+        self.bits = []
+        self.reply = []
+        self.clause22 = {}
+        self.address = {}
+        self.clause45 = {}
+        self.got = []
+
+    def initial(self):
+        return {"BUS": 1}
+
+    def step(self, out):
+        clock = out["MDC"]
+        n = len(self.bits)
+        # The first turnaround bit is pulled up. The PHY drives its
+        # zero and data on falling edges, before the STA samples on rise.
+        if not clock and self.clock and n >= 47 and self.reply:
+            assert not out["MDIO.oe"], "STA did not release MDIO before PHY reply"
+        own = self.reply[n - 47] if self.reply and 47 <= n <= 63 else 1
+        bus = own & out["MDIO"]
+        if clock and not self.clock:
+            self.bits.append(bus)
+            if self.reply and n >= 46:
+                assert not out["MDIO.oe"], "STA drove a PHY-owned MDIO bit"
+            if n == 45:
+                start, op = (mdio_value(self.bits[a:b]) for a, b in ((32, 34), (34, 36)))
+                port, dev = (mdio_value(self.bits[a:b]) for a, b in ((36, 41), (41, 46)))
+                key = (port, dev)
+                value = None
+                if start == 1 and op == 2:
+                    value = self.clause22[key]
+                elif start == 0 and op in (2, 3):
+                    value = self.clause45[(*key, self.address[key])]
+                if value is not None:
+                    self.reply = [0] + [int(bit) for bit in f"{value:016b}"]
+            if n == 63:
+                data = mdio_value(self.bits[48:64])
+                start, op, port, dev = (mdio_value(self.bits[a:b]) for a, b in
+                                        ((32, 34), (34, 36), (36, 41), (41, 46)))
+                key = (port, dev)
+                if not self.reply:
+                    if self.bits[32:36] == [0, 1, 0, 1]:
+                        self.clause22[key] = data
+                    elif self.bits[32:36] == [0, 0, 0, 0]:
+                        self.address[key] = data
+                    elif self.bits[32:36] == [0, 0, 0, 1]:
+                        self.clause45[(*key, self.address[key])] = data
+                self.got.append([start, op, port, dev, data])
+                self.bits.clear()
+                self.reply.clear()
+        self.clock = clock
+        return {"BUS": bus}
+
+
+def factory_mdio_device(spec, params, data, evaluate):
+    return MdioPhy()
+
+
+DEVICES["factory_mdio"] = factory_mdio_device
+
+
+def factory_mdio_oracle(cap, params, **opts):
+    """Check full management header, address fields and turnaround bits."""
+    clk, bus = cap["MDC"], cap["BUS"]
+    rises = [i for i in range(1, len(clk)) if clk[i] and not clk[i - 1]]
+    assert len(rises) % 64 == 0, "MDIO incomplete preamble/frame"
+    messages = []
+    for first in range(0, len(rises), 64):
+        packet = rises[first:first + 64]
+        half = params["half"]
+        assert all(abs(b - a - 2 * half) <= 2 and b - a >= 24 for a, b in zip(packet, packet[1:])), (
+            "MDC period")
+        bits = [bus[i] for i in packet]
+        assert all(bits[:32]), "MDIO preamble"
+        assert bits[46:48] == [1, 0], "MDIO turnaround"
+        messages.append([mdio_value(bits[a:b]) for a, b in
+                         ((32, 34), (34, 36), (36, 41), (41, 46), (48, 64))])
+    return messages
+
+
+ORACLES["factory_mdio"] = factory_mdio_oracle
+# END factory hooks: mdio
+
+
+# BEGIN factory hooks: avr_pdi
+def pdi_read_character(bits):
+    assert len(bits) == 12 and bits[0] == 0 and bits[-2:] == [1, 1], "PDI start/stop framing"
+    assert sum(bits[1:10]) % 2 == 0, "PDI even parity"
+    return lsb_value(bits[1:9])
+
+
+class XmegaPdi:
+    """XMEGA AU §§32.3–32.5 enabled PDI and reset-register behavior."""
+
+    oe_signals = ("DATA",)
+
+    def __init__(self):
+        self.clock = self.enable = self.level = 0
+        self.bits = []
+        self.reply = []
+        self.reset = 0
+        self.got = []
+
+    def initial(self):
+        return {"BUS": 0}
+
+    def step(self, out):
+        clock, drive = out["CLK"], out["DATA.oe"]
+        if self.reply and not clock and self.clock:
+            self.level = self.reply[0]
+        if clock and not self.clock:
+            if self.reply:
+                assert not drive, "PDI programmer drove the target's reply"
+                self.reply.pop(0)
+            elif drive:
+                bit = out["DATA"]
+                if self.enable < 16:
+                    assert bit, "PDI_DATA low during enable clocks"
+                    self.enable += 1
+                elif self.bits or not bit:
+                    self.bits.append(bit)
+                    if len(self.bits) == 12:
+                        byte = pdi_read_character(self.bits)
+                        self.bits.clear()
+                        if self.got and self.got[-1] == 0xC1:
+                            self.reset = byte
+                        elif byte == 0x81:
+                            self.reply = [1] * 128 + [(frames.pdi_8e2(self.reset) >> k) & 1 for k in range(12)]
+                        else:
+                            assert byte == 0xC1, "unsupported PDI instruction in fixture"
+                        self.got.append(byte)
+        self.clock = clock
+        return {"BUS": out["DATA"] if drive else self.level}
+
+
+def factory_avr_pdi_device(spec, params, data, evaluate):
+    return XmegaPdi()
+
+
+DEVICES["factory_avr_pdi"] = factory_avr_pdi_device
+
+
+def factory_avr_pdi_oracle(cap, params, **opts):
+    """Read the XMEGA AU §32.3.1 enable, §32.4 8E2 and §32.4.2 guard."""
+    clk, bus = cap["CLK"], cap["BUS"]
+    rises = [i for i in range(1, len(clk)) if clk[i] and not clk[i - 1]]
+    samples = [bus[i] for i in rises]
+    # A router assertion of CLK may precede the DATA-high enable sequence.
+    if samples and not samples[0]:
+        rises, samples = rises[1:], samples[1:]
+    assert samples[:16] == [1] * 16 and samples[16] == 0, "PDI enable clocks"
+    data_start = next(i for i in range(rises[0], -1, -1) if not bus[i])
+    assert 120 <= rises[0] - data_start < 6000, "PDI DATA-high enable delay"
+    bytes_on_wire, starts = [], []
+    i = 16
+    while i < len(samples):
+        if samples[i]:
+            i += 1
+            continue
+        frame = rises[i:i + 12]
+        assert all(abs(b - a - 2 * params["half"]) <= 2 for a, b in zip(frame, frame[1:])), "PDI clock period"
+        bytes_on_wire.append(pdi_read_character(samples[i:i + 12]))
+        starts.append(i)
+        i += 12
+    assert len(starts) == 4 and starts[3] - starts[2] == 12 + 128, "PDI guard clock count"
+    return bytes_on_wire
+
+
+ORACLES["factory_avr_pdi"] = factory_avr_pdi_oracle
+# END factory hooks: avr_pdi
+
+
+# BEGIN factory hooks: pic_icsp
+def factory_pic_icsp_oracle(cap, params, **opts):
+    """DS41390C §§4.2, 4.3.2 and 4.3.6: LVP entry and latch-only programming."""
+    pgc, pgd, mclr = cap["PGC"], cap["PGD"], cap["MCLR"]
+    entry = next(i for i in range(1, len(mclr)) if not mclr[i] and mclr[i - 1])
+    falls = [i for i in range(entry + 1, len(pgc)) if not pgc[i] and pgc[i - 1]]
+    rises = [i for i in range(entry + 1, len(pgc)) if pgc[i] and not pgc[i - 1]]
+    assert len(falls) == len(rises) and len(falls) >= 33, "ICSP LVP entry clocks"
+    assert rises[0] - entry >= 15000, "ICSP MCLR setup"
+    assert not any(mclr[entry:falls[-1] + 1]), "ICSP MCLR rose during programming"
+    assert lsb_value([pgd[i] for i in falls[:32]]) == int.from_bytes(b"MCHP", "big"), "ICSP LVP key"
+    half = params["half"]
+
+    def bits(start, count):
+        clocks = falls[start:start + count]
+        assert len(clocks) == count, "ICSP truncated field"
+        assert all(abs(b - a - 2 * half) <= 2 for a, b in zip(clocks, clocks[1:])), "ICSP clock period"
+        assert all(pgd[i - 6:i + 6] == [pgd[i]] * 12 for i in clocks), "ICSP DATA setup/hold"
+        return [pgd[i] for i in clocks]
+
+    bits(0, 33)
+    op, i = [], 33
+    while i < len(falls):
+        assert rises[i] - falls[i - 1] >= 60, "ICSP command delay"
+        opcode = lsb_value(bits(i, 6))
+        i += 6
+        if opcode == 2:
+            assert rises[i] - falls[i - 1] >= 60, "ICSP command to data delay"
+            word = bits(i, 16)
+            assert word[0] == word[-1] == 0, "ICSP data framing"
+            op.append([opcode, lsb_value(word[1:-1])])
+            i += 16
+        else:
+            assert opcode == 6, f"unexpected ICSP opcode {opcode}"
+            op.append([opcode])
+    return op
+
+
+ORACLES["factory_pic_icsp"] = factory_pic_icsp_oracle
+# END factory hooks: pic_icsp
+
+
+# BEGIN factory hooks: ieee1284_spp
+class CentronicsPrinter:
+    """IEEE 1284 Compatibility mode (Epson interface timing charts)."""
+
+    def __init__(self):
+        self.strobe = 0
+        self.age = None
+        self.got = []
+
+    def initial(self):
+        return {"BUSY": 0, "ACK_N": 1}
+
+    def step(self, out):
+        strobe = out["STROBE_N"]
+        if not strobe and self.strobe:
+            assert self.age is None, "SPP strobe arrived while printer was BUSY"
+            self.got.append(sum(out[f"D{bit}"] << bit for bit in range(8)))
+            self.age = -1
+        if self.age is not None:
+            if strobe:
+                self.age += 1
+            if self.age == 200:
+                self.age = None
+        self.strobe = strobe
+        active = self.age is not None
+        return {"BUSY": int(active), "ACK_N": int(not active or not 24 <= self.age < 96)}
+
+
+def factory_ieee1284_spp_device(spec, params, data, evaluate):
+    return CentronicsPrinter()
+
+
+DEVICES["factory_ieee1284_spp"] = factory_ieee1284_spp_device
+
+
+def factory_ieee1284_spp_oracle(cap, params, **opts):
+    """Forward compatibility timing, independent of the printer's state."""
+    strobe, busy, ack = (cap[name] for name in ("STROBE_N", "BUSY", "ACK_N"))
+    falls = [i for i in range(1, len(strobe)) if not strobe[i] and strobe[i - 1]]
+    rises = [i for i in range(1, len(strobe)) if strobe[i] and not strobe[i - 1]]
+    if rises and (not falls or rises[0] < falls[0]):
+        rises = rises[1:]
+    assert len(rises) == len(falls), "SPP incomplete strobe"
+    result = []
+    for start, stop, end in zip(falls, rises, falls[1:] + [len(strobe)]):
+        assert not busy[start] and ack[start], "SPP nStrobe while printer was not ready"
+        assert stop - start >= 30, "SPP strobe shorter than 0.5 us"
+        assert any(busy[start:stop]) and 0 in ack[stop:end] and not busy[end - 1] and ack[end - 1], (
+            "SPP handshake incomplete")
+        value = 0
+        for k in range(8):
+            data = cap[f"D{k}"]
+            bit = data[start]
+            assert all(v == bit for v in data[start - 30:stop + 30]), "SPP data setup or hold shorter than 0.5 us"
+            value |= bit << k
+        result.append(value)
+    return result
+
+
+ORACLES["factory_ieee1284_spp"] = factory_ieee1284_spp_oracle
+# END factory hooks: ieee1284_spp
+
+
+# BEGIN factory hooks: hub75
+def factory_hub75_oracle(cap, params, **opts):
+    """Check the HUB75 CLK, LAT, row-address and OE scan sequence."""
+    clk, lat, blank = (cap[name] for name in ("CLK", "LAT", "OE_N"))
+    shifts = [i for i in range(1, len(clk)) if clk[i] and not clk[i - 1]]
+    latches = [i for i in range(1, len(lat)) if lat[i] and not lat[i - 1]]
+    assert len(shifts) == params["width"], "HUB75 row length"
+    assert len(latches) == 1 and shifts[-1] < latches[0], "HUB75 row latch"
+    latch = latches[0]
+    assert all(blank[i] for i in shifts) and blank[latch], "HUB75 row loaded while visible"
+    show = next(i for i in range(latch + 1, len(blank)) if not blank[i])
+    assert not lat[show], "HUB75 output enabled before latch deasserted"
+    hide = next(i for i in range(show + 1, len(blank)) if blank[i])
+    assert hide - show >= 597, "HUB75 row display time"
+    assert all(sum(cap[pin][i] << j for j, pin in enumerate("ABC")) == params["row"]
+               for i in range(latch, hide)), "HUB75 displayed the wrong row pair"
+    data = [cap[name] for name in ("R1", "G1", "B1", "R2", "G2", "B2")]
+    pixels = []
+    for edge in shifts:
+        assert all(line[edge - 3:edge + 3] == [line[edge]] * 6 for line in data), "HUB75 RGB setup/hold"
+        pixels.append(sum(line[edge] << bit for bit, line in enumerate(data)))
+    return pixels
+
+
+ORACLES["factory_hub75"] = factory_hub75_oracle
+# END factory hooks: hub75

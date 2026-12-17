@@ -1,0 +1,95 @@
+# PIC16F/LF182x LVP entry is automatic on the first request. The host packs
+# the six-bit command in bits 5:0, sets bit 6 for a 16-bit data phase and
+# stores the complete data phase (including the start/stop zeros) in bits 31:16.
+name: pic_icsp
+title: Microchip ICSP
+family: sync
+roles: ["programmer (LVP entry, load program latch, increment address)"]
+speeds: [500 kHz, 1 MHz]
+oracle: Microchip DS41390C sections 4.2 and 4.3 pin model
+faults: []
+params: {half: 30}
+checks:
+  - {expr: "(half == 30) | (half == 60)", msg: "ICSP half period must be 30 or 60 core clocks"}
+slots: [2, 2, 2, 2, 2, 2, 2, 2]
+lanes:
+  programmer:
+    thread: 2
+    config: {div: "half * 256", msb: 1, manual_rx_commit: 1}
+    misc: [seq_pins, tmr_on]
+    pins:
+      PGD: {dir: out, pin: uio0, from: lane_out0}
+      MCLR: {dir: out, pin: uio2, from: lane_out2}
+      PGC: {dir: out, pin: uio3, from: lane_out3}
+    program: |2
+      .define DATA_CLOCK 9
+          setp 13, 13, 4
+          act tmr_stop
+          wait !tx_empty
+          setp 4, 4, 0
+          li r3, 501              ; at least 250 us with MCLR held low
+          clrf tick
+          act tmr_restart
+      entry_hold:
+          wait tick
+          djnz r3, entry_hold
+          li r0, 0x4850
+          li r1, 0x4d43
+          ldi r2, 2
+          ldi r3, 16
+          jmp tx
+      command:
+          wait !tx_empty
+          act sh_load_tx
+          ldi r3, 6
+          nop
+          mov r0, sh_lo
+          mov r1, sh_hi
+          shr r2, r0, 6
+          andi r0, 63
+          clrf tick
+          act tmr_restart
+      tx:
+          jtab r0, 2, tx_table
+      tx_table:
+          jmp zero
+          jmp bit_one
+      zero:
+          wait tick
+          setp DATA_CLOCK, DATA_CLOCK, 8
+          jmp fall
+      bit_one:
+          wait tick
+          setp DATA_CLOCK, DATA_CLOCK, 9
+      fall:
+          wait tick
+          setp 8, 8, 0
+          shr r0, r0, 1
+          djnz r3, tx
+          jz r2, finish
+          cmpi r2, 2
+          jf eq, key_tail
+          ldi r3, 4
+      data_gap:
+          wait tick
+          djnz r3, data_gap
+          ldi r3, 16
+      payload:
+          mov r0, r1
+          ldi r2, 0
+          jmp tx
+      finish:
+          ldi r3, 4
+      command_gap:
+          wait tick
+          djnz r3, command_gap
+          act tmr_stop
+          jmp command
+      key_tail:
+          ldi r3, 17              ; last 16 key bits and the 33rd entry clock
+          jmp payload
+test:
+  frames: {kind: pic_icsp}
+  send: {lane: programmer, word: d}
+  decode: {oracle: factory_pic_icsp, check: true}
+  drain_cycles: "160 * half"

@@ -1229,3 +1229,113 @@ def ethernet_manchester_frame(positive, negative, half, octets):
     assert all(positive[stop:]), "Ethernet encoder did not end on positive polarity"
     assert data[:8] == b"\x55" * 7 + b"\xD5", "Ethernet preamble/SFD mismatch"
     return ethernet_mac_body(data[8:])
+
+
+
+def build_biss_c(spec, params):
+    """BiSS BP3, 12 position bits and active-low nE/nW, CRC per AN3."""
+    payloads = [0x0003, 0x1697, 0x2AAB, 0x3FFD, 0x2468]
+    words = []
+    for payload in payloads:
+        remainder = payload << 6
+        for bit in range(19, 5, -1):
+            if remainder & (1 << bit):
+                remainder ^= 0x43 << (bit - 6)
+        words.append((0b1010 << 20) | (payload << 6) | (0x3F ^ remainder))
+    return {"tx": words, "line": words, "messages": payloads, "device": words}
+
+
+BUILDERS["biss_c"] = build_biss_c
+
+
+
+def endat_position_reply(position, errors):
+    """AN-2634 EnDat position framing and CRC-5, with two mode-7 error bits."""
+    data = f"{errors:02b}" + f"{position:08b}"[::-1]
+    crc = 0x1F
+    for bit in data:
+        feedback = int(bit) ^ (crc >> 4)
+        crc = ((crc << 1) & 0x1F) ^ (0x0B if feedback else 0)
+    return int(f"1{data}{crc ^ 0x1F:05b}", 2)
+
+
+def build_endat_22(spec, params):
+    positions = [0x00, 0x37, 0xC0, 0xFF]
+    replies = [endat_position_reply(position, error)
+               for position, error in zip(positions, (0, 1, 2, 3))]
+    return {"tx": replies, "line": replies, "messages": positions, "device": [7] * len(replies)}
+
+
+BUILDERS["endat_22"] = build_endat_22
+
+
+
+def build_xy2_100(spec, params):
+    """Position mode uses 001, 16 MSB-first bits and total even parity."""
+    positions = [(0x0000, 0xFFFF), (0x963B, 0x0123), (0x4000, 0x8003)]
+    words = []
+    for x, y in positions:
+        axis = [(0x10000 | v) << 1 | ((v.bit_count() + 1) & 1) for v in (x, y)]
+        symbols = [((axis[0] >> k) & 1) | (((axis[1] >> k) & 1) << 1)
+                   for k in range(19, -1, -1)]
+        words += [sum(symbol << (2 * i) for i, symbol in enumerate(chunk))
+                  for chunk in (symbols[:16], symbols[16:])]
+    return words, [list(pair) for pair in positions]
+
+
+BUILDERS["xy2_100"] = build_xy2_100
+
+
+
+def build_mdio(spec, params):
+    """IEEE 802.3 Clause 22 and Clause 45 management frames."""
+    messages = [
+        [1, 1, 3, 5, 0x1A53],   # Clause 22 write and readback
+        [1, 2, 3, 5, 0x1A53],
+        [0, 0, 3, 2, 0x6234],   # Clause 45 address, write and readback
+        [0, 1, 3, 2, 0x857D],
+        [0, 3, 3, 2, 0x857D],
+    ]
+    tx = []
+    for start, op, port, reg, data in messages:
+        header = f"{start:02b}{op:02b}{port:05b}{reg:05b}"
+        tx.append(int(header[::-1], 2) << 16 | int(f"{data:016b}"[::-1], 2))
+    return {"tx": tx, "line": [0x1A53, 0x857D], "messages": messages, "device": messages}
+
+
+BUILDERS["mdio"] = build_mdio
+
+
+
+def pdi_8e2(byte):
+    return 0xC00 | ((byte.bit_count() & 1) << 9) | (byte << 1)
+
+
+def build_avr_pdi(spec, params):
+    """AVR1612 section 2.4: STCS RESET=0x59, followed by LDCS RESET."""
+    return {"tx": [pdi_8e2(0xC1) | (pdi_8e2(0x59) << 16), 0x80000000 | pdi_8e2(0x81)],
+            "line": [0x59], "messages": [0xC1, 0x59, 0x81, 0x59],
+            "device": [0xC1, 0x59, 0x81]}
+
+
+BUILDERS["avr_pdi"] = build_avr_pdi
+
+
+
+def build_pic_icsp(spec, params):
+    """DS41390C Table 4-1, Load Data For Program Memory and Increment Address."""
+    ops = [[2, 0x1A53], [6], [2, 0x305C]]
+    return [0x42 | (ops[0][1] << 17), 0x06, 0x42 | (ops[2][1] << 17)], ops
+
+
+BUILDERS["pic_icsp"] = build_pic_icsp
+
+
+
+def build_hub75(spec, params):
+    """Asymmetric color walk across both simultaneously shifted panel rows."""
+    pixels = [((column * 13) ^ (column >> 1) ^ 0x19) & 0x3F for column in range(params["width"])]
+    return pixels, pixels
+
+
+BUILDERS["hub75"] = build_hub75

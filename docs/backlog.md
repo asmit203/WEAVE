@@ -432,3 +432,73 @@ wire values, peer transactions and host RX values for profiles that receive.
   The USB and Ethernet programs park spare slots on a halted, unbound thread.
 - All three design-set rows still need L3. The reference models were written
   from the cited specifications in the implementation session.
+
+### B-next: factory batch 2 limits
+
+- **SSI.** The controller enforces a 30 µs clock pause for an encoder with a
+  25 µs monoflop. The RX FIFO exposes the wire code for host conversion.
+  Vendor-specific diagnostic fields, deliberate repeated reads before timeout
+  and the RS-422 fixture remain open.
+  [SICK SSI interface description, §§2.2 and 2.4](https://cdn.sick.com/media/docs/9/79/079/technical_information_ssi_interface_description_en_im0100079.pdf#page=5)
+- **BiSS-C.** The single-encoder profile uses a fixed one-clock ACK,
+  active-low status bits and 25 µs timeout. It captures CDS and parks MA
+  high to send CDM zero. Variable ACK latency, CDM-one clock override,
+  register access, CRC rejection on chip and RS-422 cable timing remain open.
+  The 10 MHz result uses a ten-core-clock linked sample delay in simulation.
+  [BiSS C rev D2, Frame and Timeout](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/908/BiSS_5F00_C_5F00_protocol_5F00_D2en-_2800_1_2900_.pdf#page=6)
+  [BiSS AN3, sensor-data polynomials](https://biss-interface.com/wp-content/uploads/2025/07/BiSS_AN3_appnote_E3en.pdf)
+- **EnDat 2.2.** The position-only fixture has an eight-bit position and
+  deterministic response latency. The sequencer generates the bidirectional
+  mode-7 transfer at nominal 937.5 kHz and 1.875 MHz. The normal recovery
+  interval exceeds 30 µs. The host checks CRC-5. Variable calculation latency,
+  additional data, cable delay compensation and the 4 MHz target remain open.
+  [TI TIDUAL5, §5.3](https://www.ti.com/lit/ug/tidual5/tidual5.pdf#page=18)
+  [Analog Devices AN-2634, read encoder data](https://www.analog.com/en/resources/app-notes/an-2634.html)
+- **XY2-100.** The host preloads two words for each pair of 16-bit axis
+  positions, including parity. The sequencer parks CLK between frames, with
+  up to two core clocks of period variation within a frame. Continuous galvo
+  updates and the RS-422 fixture remain open. The installed sigrok package
+  lacks `xy2-100`. The scoreboard requires that upstream oracle to count #25.
+  [XY2-100 protocol description, p. 2](https://lasia.org/LIA202001/xy2_100_specification.pdf#page=2)
+  [Upstream decoder list](https://sigrok.org/wiki/Protocol_decoders)
+- **MDIO.** The station controller always sends 32 preamble bits and uses
+  an open-drain data pin. At the nominal 2.5 MHz divider, sequencer jitter
+  produced periods below the 400 ns minimum. The checked profiles use nominal
+  1 and 2 MHz MDC. Preamble suppression, absent PHY and Clause 45 post-read
+  increment need coverage.
+  [IEEE 802.3 Section Two, §22.2.2.11](https://d2cpnw0u24fjm4.cloudfront.net/wp-content/uploads/802.3-2005_section2.pdf#page=21)
+  [Altera Clause 45 frame format](https://docs.altera.com/r/docs/683130/25.3/embedded-peripherals-ip-user-guide/mdio-frame-format-clause-45)
+- **Atmel PDI.** The profile enables the physical interface once and accesses
+  the RESET register through STCS/LDCS with the default 128-clock guard time.
+  Software must keep commands within the device inactivity window and reload
+  the profile to re-enable after that window. NVM key entry, flash commands,
+  parity recovery and other guard times remain open.
+  [XMEGA AU manual, §§32.3–32.5](https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-8331-8-and-16-bit-AVR-Microcontroller-XMEGA-AU_Manual.pdf#page=394)
+- **PIC ICSP.** The digital profile exercises powered-entry LVP with MCLR,
+  the 33-clock key sequence, program-latch loads and address increment.
+  Program/verify exit, memory writes, read turnaround and other PIC entry
+  variants remain open.
+  [Microchip DS41390C, §§4.2–4.3 and Fig. 8-9](https://ww1.microchip.com/downloads/en/DeviceDoc/41390C.pdf#page=36)
+- **IEEE 1284 SPP.** Eight outputs for data, an output for nStrobe and two
+  inputs for BUSY and nAck use 11 pins. The host waits for printer readiness
+  and has no timeout for a missing acknowledgment. The checked phase lengths
+  exclude host service and peripheral latency. Sustained 150 kB/s, reverse
+  mode and the 5 V fixture remain open. The sigrok adapter captures two data
+  nibbles with the same strobe because each raw sample holds eight channels.
+  [Epson Parallel Interface timing](https://support2.epson.net/manuals/english/page/aculaserc2000/ref_g/APSPE_3.HTM)
+- **HUB75.** The profile shifts one blanked RGB row pair on a 16-row panel
+  before latching and enabling OE for the programmed interval. The host owes
+  one FIFO word per column. Continuous refresh at 10 MHz needs buffered
+  pixel replay. All 12 kit outputs are in use. To drive D/E for taller panels
+  at a fixed address, add independently configurable constant sources to
+  `src/router.v` and expose them in the router configuration. Preserve the
+  existing routing aliases, or version the configuration if those selectors
+  change meaning. Dynamic row scanning needs writable row-address outputs.
+  The 5 V fixture remains open.
+  [HUB75 CLK, LAT, row address and OE timing](https://docs.rs/hub75-framebuffer/latest/src/hub75_framebuffer/lib.rs.html)
+- **Host request pacing.** Queue one SSI or BiSS-C request at a time and
+  drain the result before queuing the next. The SPI kit can join queued
+  requests into one clock burst while its linked RX FIFO is empty.
+- **Evidence.** The model-only oracles were written from the cited sources
+  during the profile implementation session. The catalogue's separate-author
+  or separate-session oracle requirement and L3 remain open.

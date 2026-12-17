@@ -1,0 +1,58 @@
+# Compatibility-mode forward data; nStrobe, BUSY and nAck have separate pins.
+name: ieee1284_spp
+title: IEEE 1284 SPP
+extends: _templates/parallel
+family: parallel
+roles: [host (compatibility-mode byte write)]
+speeds: [48 and 96 core clocks per setup and strobe phase]
+oracle: sigrok parallel and IEEE 1284 compatibility-mode printer model
+faults: []
+params: {phase_cycles: 48}
+checks:
+  - {expr: "(phase_cycles == 48) | (phase_cycles == 96)", msg: "SPP phase must be 48 or 96 core clocks"}
+slots: [1, 2, 3, 1, 2, 3, 1, 2]
+lanes:
+  low: {thread: 1}
+  high: {thread: 2}
+  strobe:
+    thread: 3
+    pins:
+      STROBE_N: {dir: out, pin: uo0, from: lane_out0}
+      BUSY: {dir: in, pin: ui0, to: lane_in0}
+      ACK_N: {dir: in, pin: ui1, to: lane_in1}
+    program: |2
+          setp 1, 1, 1
+          act tmr_stop
+      byte:
+          wait sig3
+          wait !pin0
+          clrf tick
+          act tmr_restart
+          wait tick
+          setp 1, 1, 0
+          wait tick
+          setp 1, 1, 1
+          act tmr_stop
+          wait !pin1
+          wait pin1
+          wait !pin0
+          sig 2
+          jmp byte
+test:
+  data: [0x00, 0xA5, 0x5A, 0xFF, 0x81]
+  send: {lane: low, word: d}
+  observe: [BUSY, ACK_N]
+  device: {model: factory_ieee1284_spp}
+  decode: {oracle: factory_ieee1284_spp}
+  sigrok:
+    # Split the nine channels across two captures. This decoder emits an
+    # item on the next strobe; the full timing model checks the last byte.
+    - pins: [STROBE_N, D0, D1, D2, D3]
+      stack: "parallel:clk=0:d0=1:d1=2:d2=3:d3=4:clock_edge=falling"
+      ann: parallel=items
+      expect: ["0", "5", "a", "f"]
+    - pins: [STROBE_N, D4, D5, D6, D7]
+      stack: "parallel:clk=0:d0=1:d1=2:d2=3:d3=4:clock_edge=falling"
+      ann: parallel=items
+      expect: ["0", "a", "5", "f"]
+  drain_cycles: 3000
