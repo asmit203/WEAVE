@@ -433,7 +433,7 @@ wire values, peer transactions and host RX values for profiles that receive.
 - All three design-set rows still need L3. The reference models were written
   from the cited specifications in the implementation session.
 
-### B-next: factory batch 2 limits
+### B17. Factory batch 2 limits (SSI, BiSS-C, EnDat, XY2-100, MDIO, PDI, ICSP, SPP, HUB75)
 
 - **SSI.** The controller enforces a 30 µs clock pause for an encoder with a
   25 µs monoflop. The RX FIFO exposes the wire code for host conversion.
