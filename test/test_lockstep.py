@@ -26,8 +26,8 @@ from kit_model import INPUTS as KIT_INPUTS, KitModel  # noqa: E402
 from pool_model import INPUTS as POOL_INPUTS, PoolModel  # noqa: E402
 from xpool_model import ROUTER_INPUTS, XPOOL_INPUTS, RouterModel, XPoolModel  # noqa: E402
 from top_model import TopModel  # noqa: E402
-from weave_asm import encode  # noqa: E402
-from test import POOL, ROUTER, XPOOL, SEQ, Pins, init_config, kit_page, rd, rd1, wr  # noqa: E402
+from weave_asm import assemble, encode  # noqa: E402
+from test import POOL, ROUTER, XPOOL, SEQ, Pins, R, init_config, kit_page, load_program, rd, rd1, start, wr  # noqa: E402
 
 PR, PBR, GR = C.REGS["pool"], C.REGS["pbuf"], C.REGS["global"]
 PBUF = C.PAGES["pbuf"]
@@ -387,6 +387,56 @@ class Lockstep:
         self.kev[k] |= km.sticky              # sticky bits ever set (coverage)
 
 
+async def write_slots(pins, slots):
+    table, nbytes = C.REGS["seq"][("tbl", "rw")]
+    value = sum(slot << (3 * i) for i, slot in enumerate(slots))
+    await wr(pins, SEQ + table, value.to_bytes(nbytes, "little"))
+    await wr(pins, SEQ + R("seq", "commit"), 1)
+
+
+async def check_non_thread_slot_redirect(dut, thread, alias_slot, other_slot):
+    pins = await start(dut)
+    await init_config(pins)
+    await load_program(pins, 0, assemble("""
+    loop: jmp branch
+          halt
+          halt
+          halt
+    branch: jf one, loop
+    """))
+    # Either thread slot can fetch first. Both retire during the aliasing slot.
+    await write_slots(pins, [thread, other_slot, other_slot, alias_slot] * 2)
+    seq = dut.user_project.u_seq
+
+    async def retirements():
+        trace = []
+        for _ in range(400):
+            await RisingEdge(dut.clk)
+            await ReadOnly()
+            if int(seq.v3.value):
+                assert int(seq.t3.value) == thread
+                trace.append((int(seq.p3.value), int(seq.s0.value)))
+                if len(trace) == 6:
+                    break
+        return trace
+
+    trace = cocotb.start_soon(retirements())
+    await wr(pins, SEQ + R("seq", "halt", "rw"), ((1 << C.THREADS) - 1) ^ (1 << thread))
+    expected = [(0, alias_slot), (4, alias_slot)] * 3
+    actual = await trace
+    assert actual == expected, f"(execute PC, fetch slot) RTL {actual}, expected {expected}"
+
+
+@cocotb.test()
+async def test_host_slot_keeps_thread_zero_redirect(dut):
+    await check_non_thread_slot_redirect(dut, 0, C.THREADS, C.THREADS + 1)
+
+
+@cocotb.test()
+async def test_idle_slot_keeps_thread_one_redirect(dut):
+    await check_non_thread_slot_redirect(dut, 1, C.THREADS + 1, C.THREADS)
+
+
 async def host_traffic(pins, rng, rounds):
     for _ in range(rounds):
         await ClockCycles(pins.dut.clk, rng.randrange(50, 400))
@@ -398,9 +448,9 @@ async def host_traffic(pins, rng, rounds):
         elif k == "db":
             await wr(pins, SEQ + 0x0E, rng.randrange(64))
         elif k == "tbl":
-            slots = [rng.randrange(8) for _ in range(8)]
-            v = sum(x << (3 * i) for i, x in enumerate(slots))
-            await wr(pins, SEQ + 0x02, [v & 0xFF, (v >> 8) & 0xFF, v >> 16, 1])   # + commit
+            slots = [C.THREADS, C.THREADS + 1] + [rng.randrange(8) for _ in range(6)]
+            rng.shuffle(slots)
+            await write_slots(pins, slots)
         else:
             await wr(pins, SEQ + 0x10, rng.randrange(32))
 
