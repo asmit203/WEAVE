@@ -775,3 +775,75 @@ def build_i2c_target(spec, params):
 
 
 BUILDERS["i2c_target"] = build_i2c_target
+
+
+def build_usb_pd_bmc(spec, params):
+    from zlib import crc32
+
+    tx, line = [], []
+    for header, *objects in spec["list"]:
+        assert (header >> 12) & 7 == len(objects), "PD header object count"
+        body = header.to_bytes(2, "little") + b"".join(d.to_bytes(4, "little") for d in objects)
+        data = body + crc32(body).to_bytes(4, "little")
+        nibbles = [n for byte in data for n in (byte & 15, byte >> 4)]
+        tokens = [16, 16, 16, 17] + nibbles + [21, 31]
+        for i in range(0, len(tokens), 6):
+            tx.append((1 << 30) | sum(n << (5 * j) for j, n in enumerate(tokens[i:i+6])))
+        codes = [30, 9, 20, 21, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 28, 29]
+        wire = [0b11000, 0b11000, 0b11000, 0b10001] + [codes[n] for n in nibbles] + [0b01101]
+        for i in range(0, len(wire), 3):
+            chunk = wire[i:i+3]
+            line.append(sum(n << (5 * j) for j, n in enumerate(reversed(chunk))))
+    return {"tx": tx, "line": line, "messages": spec["list"], "device": None}
+
+
+BUILDERS["usb_pd_bmc"] = build_usb_pd_bmc
+
+
+def build_spdif(spec, params):
+    import weave_cfg as cfg
+
+    # IEC 60958-1 ?4. The preamble transitions are relative to the previous
+    # line level. All three share the first four transitions (0x9).
+    patterns = {"B": 0x39, "M": 0xC9, "W": 0x69}
+    addr = params["vpat_byte"]
+    assert addr == (cfg.field("pool", "bp_vpat")[0] + 7) // 8
+    subframes = []
+    for frame in range(193):    # two block starts with a full block between them
+        for channel in range(2):
+            sample = (frame * 0x1297A + 0x6B31D9 * channel) & 0xFFFFFF
+            flags = (frame >> 1 ^ channel * 5) & 7
+            payload = sample | (flags << 24)
+            payload |= (payload.bit_count() % 2) << 27
+            preamble = "W" if channel else "M" if frame % 192 else "B"
+            subframes.append((preamble, payload))
+
+    following = subframes[1:] + [("M", 0)]  # trailing transition closes last parity bit
+    tx = []
+    for (_, payload), (next_preamble, _) in zip(subframes, following):
+        packed = cfg.pack("pool", bp_vpat=patterns[next_preamble])
+        assert packed[addr] < 16, "S/PDIF FIFO reserves four bits for next pattern"
+        tx.append(payload | packed[addr] << 28)
+    return {"tx": tx, "line": [], "messages": [list(s) for s in subframes], "device": None}
+
+
+BUILDERS["spdif"] = build_spdif
+
+
+def build_arinc429(spec, params):
+    tx, valid, messages = [], [], []
+    for index, data in enumerate(spec["list"]):
+        assert 0 <= data < 1 << 31, "ARINC data must exclude the parity bit"
+        label = int(f"{data & 255:08b}"[::-1], 2)
+        parity = 1 ^ (data.bit_count() & 1)
+        # Include a bad word between good words to test rejection and re-arm.
+        parity_ok = index != 1
+        word = (data & ~255) | label | ((parity ^ (not parity_ok)) << 31)
+        tx.append(word)
+        if parity_ok:
+            valid.append(word)
+        messages.append([data, int(parity_ok)])
+    return {"tx": tx, "line": valid, "messages": messages, "device": None}
+
+
+BUILDERS["arinc429"] = build_arinc429

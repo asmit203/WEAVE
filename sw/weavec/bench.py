@@ -310,6 +310,9 @@ def run_sigrok(specs, cap, params, log=print, vectors=None):
                 continue
             if spec.get("uart_format"):
                 spec = sigrok_uart_format(spec, params, vectors.line)
+            if spec.get("spdif_acquisition"):
+                log(sigrok.check(spec, spdif_acquisition_capture(cap, spec["pin"]), params, vectors))
+                continue
             msg = sigrok.check(spec, cap, params, vectors)
             log(msg)
         except AssertionError as e:
@@ -958,3 +961,138 @@ def make_device(spec, params, data, evaluate):
     if m == "psx":
         return PsxDigitalPad(spec, params["half"])
     raise AssertionError(f"unknown device model {m}")
+
+
+
+def factory_usb_pd_bmc_oracle(cap, params, pin, check):
+    from zlib import crc32
+
+    # USB PD 3.2 ??5.6?5.8. Decode on the half-cell grid from captured
+    # packet start. CRC is ISO-HDLC over the decoded header and data bytes.
+    decode = {30: 0, 9: 1, 20: 2, 21: 3, 10: 4, 11: 5, 14: 6, 15: 7,
+              18: 8, 19: 9, 22: 10, 23: 11, 26: 12, 27: 13, 28: 14, 29: 15}
+    levels = cap[pin]
+    half = params["half"]
+    edges = [i for i in range(1, len(levels)) if levels[i] != levels[i-1]]
+    starts = [edge for i, edge in enumerate(edges) if not i or edge - edges[i-1] > 4 * half]
+    packets = []
+    for start in starts:
+        offset = 0
+        prev = levels[start - 1]
+
+        def read(n):
+            nonlocal offset, prev
+            value = 0
+            for i in range(n):
+                cell = levels[start + offset:start + offset + 2 * half]
+                assert len(cell) == 2 * half, "truncated PD bit"
+                first, second = cell[half // 2], cell[half + half // 2]
+                assert first != prev, f"missing PD BMC boundary at bit {offset // (2 * half)}"
+                value |= (first ^ second) << i
+                offset += 2 * half
+                prev = second
+            return value
+
+        assert read(64) == 0xAAAAAAAAAAAAAAAA, "PD alternating preamble"
+        assert [read(5) for _ in range(4)] == [24, 24, 24, 17], "PD SOP"
+
+        def read_bytes(n):
+            result = bytearray()
+            for _ in range(n):
+                lo, hi = read(5), read(5)
+                assert lo in decode and hi in decode, "illegal PD data symbol"
+                result.append(decode[lo] | decode[hi] << 4)
+            return result
+
+        header_bytes = read_bytes(2)
+        header = int.from_bytes(header_bytes, "little")
+        body = read_bytes(((header >> 12) & 7) * 4)
+        assert int.from_bytes(read_bytes(4), "little") == crc32(header_bytes + body), "PD CRC-32"
+        assert read(5) == 13, "PD EOP"
+        assert levels[start + offset] != prev, "missing PD trailing edge"
+        packets.append([header] + [int.from_bytes(body[i:i+4], "little") for i in range(0, len(body), 4)])
+    return packets
+
+
+ORACLES["factory_usb_pd_bmc"] = factory_usb_pd_bmc_oracle
+
+
+def factory_spdif_oracle(cap, params, pin, check):
+    # IEC 60958-1 ?4. The polarity of all eight preamble cells is relative
+    # to the previous level. Audio and V/U/C/P are sent least significant
+    # bit first, with even parity over all 28 BMC bits.
+    patterns = {(1, 1, 1, 0, 1, 0, 0, 0): "B",
+                (1, 1, 1, 0, 0, 0, 1, 0): "M",
+                (1, 1, 1, 0, 0, 1, 0, 0): "W"}
+    samples, div = cap[pin], params["div"]
+    start = next((i for i in range(1, len(samples)) if samples[i] != samples[i-1]), None)
+    assert start is not None, "S/PDIF never starts"
+    subframes, prev = [], samples[start - 1]
+
+    def level(cell):
+        return samples[start + ((2 * cell + 1) * div // 512)]
+
+    last_edge = next(i for i in range(len(samples) - 1, start - 1, -1)
+                     if samples[i] != samples[i-1])
+    cells = ((last_edge - start) * 256 + div // 2) // div
+    for base in range(0, cells - 63, 64):
+        preamble = patterns.get(tuple(level(base + i) ^ prev for i in range(8)))
+        assert preamble is not None, f"bad S/PDIF preamble at subframe {base // 64}"
+        prev, word = level(base + 7), 0
+        for bit in range(28):
+            a, b = level(base + 8 + 2*bit), level(base + 9 + 2*bit)
+            assert a != prev, f"broken S/PDIF BMC at subframe {base // 64}, bit {bit}"
+            word |= (a ^ b) << bit
+            prev = b
+        assert word.bit_count() % 2 == 0, "S/PDIF subframe parity"
+        subframes.append([preamble, word])
+    return subframes
+
+
+ORACLES["factory_spdif"] = factory_spdif_oracle
+
+
+def factory_arinc429_oracle(cap, params, hi, lo, check):
+    # ARINC 429 Part 1: positive/negative states return to NULL halfway
+    # through each bit, with at least four bit times of NULL between words.
+    period = params["period"]
+    pins = [a | b << 1 for a, b in zip(cap[hi], cap[lo])]
+    pulses = []
+    for i, level in enumerate(pins):
+        assert level != 3, "ARINC positive and negative driven together"
+        if i and level == pins[i-1]:
+            continue
+        if level:
+            assert i and pins[i-1] == 0, "ARINC pulse lacks preceding NULL"
+            pulses.append((i, level))
+        elif i:
+            assert abs(i - pulses[-1][0] - period // 2) <= 4, "ARINC half-bit width"
+    assert pins[-1] == 0 and len(pulses) % 32 == 0, "truncated ARINC word"
+    words = []
+    for idx in range(0, len(pulses), 32):
+        if idx:
+            assert pulses[idx][0] - pulses[idx-1][0] >= 4 * period + period // 2, "ARINC word gap"
+        group = pulses[idx:idx+32]
+        start = group[0][0]
+        word = 0
+        for bit, (edge, level) in enumerate(group):
+            assert abs(edge - start - bit * period) <= 4, "ARINC bit timing"
+            # Label MSB on the wire first; the rest of the word is LSB first.
+            pos = 7 - bit if bit < 8 else bit
+            word |= (level == 1) << pos
+        words.append([word & 0x7FFFFFFF, word.bit_count() % 2])
+    return words
+
+
+ORACLES["factory_arinc429"] = factory_arinc429_oracle
+
+
+
+def spdif_acquisition_capture(cap, pin):
+    # libsigrokdecode's S/PDIF startup discards the first edge, but measures
+    # the next pulse from sample zero. Retain one idle sample so the long
+    # host setup interval is not mistaken for a clock-recovery pulse.
+    samples = cap[pin]
+    edge = next((i for i, level in enumerate(samples) if level != samples[0]), None)
+    assert edge is not None, "S/PDIF capture has no transitions"
+    return {pin: samples[edge - 1:]}
