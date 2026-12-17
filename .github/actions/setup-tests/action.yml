@@ -1,0 +1,39 @@
+name: Set up WEAVE simulation tests
+description: Install the simulators, Python dependencies, and pinned sigrok decoders
+inputs:
+  verilator:
+    description: Install Verilator for timing simulations
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Install Icarus and sigrok
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y iverilog sigrok-cli
+
+    - name: Install pinned upstream sigrok decoders
+      shell: bash
+      run: bash tools/ci_install_sigrok.sh
+
+    # Ubuntu 26.04 ships 5.032; cocotb 2.1 requires at least 5.036.
+    - name: Install Verilator from OSS CAD Suite
+      if: inputs.verilator == 'true'
+      uses: YosysHQ/setup-oss-cad-suite@v4
+      with:
+        version: '2026-11-10'
+        python-override: false
+
+    - name: Keep using the packaged Icarus with OSS CAD Suite on PATH
+      if: inputs.verilator == 'true'
+      shell: bash
+      run: |
+        echo "ICARUS_BIN_DIR=/usr/bin" >> "$GITHUB_ENV"
+        verilator --version
+
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.11'
+
+    - name: Install Python packages
+      shell: bash
+      run: python -m pip install -r test/requirements.txt

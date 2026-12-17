@@ -7,6 +7,86 @@ on:
   workflow_dispatch:
 
 jobs:
+  shard-plan:
+    runs-on: ubuntu-26.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Plan protocol shards
+        id: plan
+        shell: bash
+        run: |
+          python3 tools/ci_shards.py
+          matrix=$(python3 tools/ci_shards.py --json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  protocols:
+    needs: shard-plan
+    name: Protocol shard ${{ matrix.shard }} (~${{ matrix.minutes }} min)
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.shard-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-tests
+        with:
+          verilator: ${{ matrix.verilator != '' }}
+
+      - name: Run protocol shard
+        id: run
+        shell: bash
+        env:
+          ICARUS_PROTOCOLS: ${{ matrix.icarus }}
+          VERILATOR_PROTOCOLS: ${{ matrix.verilator }}
+        run: |
+          status=0
+          if [[ -n "$ICARUS_PROTOCOLS" ]]; then
+            python3 tools/scoreboard.py --run --only "$ICARUS_PROTOCOLS" --evidence-only --simulator icarus || status=1
+          fi
+          if [[ -n "$VERILATOR_PROTOCOLS" ]]; then
+            python3 tools/scoreboard.py --run --only "$VERILATOR_PROTOCOLS" --evidence-only --simulator verilator || status=1
+          fi
+          exit "$status"
+
+      - name: Upload protocol evidence and logs
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: protocol-evidence-${{ matrix.shard }}
+          if-no-files-found: error
+          overwrite: true
+          # The glob roots share test/ so downloaded artifacts match --results-dir.
+          path: |
+            test/results_*.xml
+            test/build/scoreboard/*/l1.json
+            test/build/scoreboard/*/l2.json
+            test/build/scoreboard/*/run.log
+
+  scoreboard:
+    needs: protocols
+    if: ${{ !cancelled() && (needs.protocols.result == 'success' || needs.protocols.result == 'failure') }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install scoreboard dependency
+        run: python -m pip install pyyaml==6.0.2
+      - name: Merge protocol evidence
+        uses: actions/download-artifact@v8
+        with:
+          pattern: protocol-evidence-*
+          path: protocol-evidence
+          merge-multiple: true
+      - name: Check protocol scoreboard count
+        run: python3 tools/scoreboard.py --results-dir protocol-evidence --check
+
   test:
     runs-on: ubuntu-26.04
     steps:
@@ -15,63 +95,9 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install simulators and sigrok
-        shell: bash
-        run: sudo apt-get update && sudo apt-get install -y iverilog verilator sigrok-cli
-
-      - name: Install pinned upstream sigrok decoders
-        shell: bash
-        run: |
-          # libsigrokdecode discovers decoders in SIGROKDECODE_DIR.
-          decoders=$(mktemp -d "$RUNNER_TEMP/sigrok-decoders.XXXXXX")
-          cp -a /usr/share/libsigrokdecode/decoders/. "$decoders/"
-          fetch_decoder() {
-            local decoder=$1 revision=$2 file
-            shift 2
-            mkdir -p "$decoders/$decoder"
-            for file in __init__.py pd.py "$@"; do
-              curl --fail --silent --show-error --location --retry 3 \
-                "https://raw.githubusercontent.com/sigrokproject/libsigrokdecode/$revision/decoders/$decoder/$file" \
-                --output "$decoders/$decoder/$file"
-            done
-          }
-          fetch_decoder xy2-100 483b0915765af398d5d579a03d431e598c017757
-          fetch_decoder ir_sirc a9e9573999e59154192a73dda0e9ad36868d6fbe lists.py
-          fetch_decoder sae_j1850_vpw df3a4a3bd1763324765f53932d878525a4a20102
-
-          # Keep the packaged common helpers and supply the newer names where needed.
-          helper="$decoders/common/srdhelper/__init__.py"
-          if [[ ! -f "$helper" ]]; then
-            helper="$decoders/common/srdhelper.py"
-          fi
-          test -f "$helper"
-          cat >> "$helper" <<'PY'
-
-          if "bitpack_lsb" not in globals():
-              def bitpack_lsb(bits, index=None):
-                  values = bits if index is None else (entry[index] for entry in bits)
-                  return bitpack(values)
-
-          if "bitpack_msb" not in globals():
-              def bitpack_msb(bits, index=None):
-                  return bitpack_lsb(reversed(tuple(bits)), index)
-          PY
-
-          export SIGROKDECODE_DIR="$decoders"
-          for decoder in xy2-100 ir_sirc sae_j1850_vpw; do
-            sigrok-cli -P "$decoder" --show
-          done
-          echo "SIGROKDECODE_DIR=$decoders" >> "$GITHUB_ENV"
-
-      # Set Python up and install cocotb
-      - name: Setup python
-        uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-tests
         with:
-          python-version: '3.11'
-
-      - name: Install Python packages
-        shell: bash
-        run: pip install -r test/requirements.txt
+          verilator: true
 
       - name: Run tests
         run: |
@@ -87,22 +113,14 @@ jobs:
       - name: Config map tables up to date
         run: python tools/gen_cfg.py --check
 
-      - name: Assembler + model unit tests
-        run: python -m pytest -q sw
+      - name: Assembler, model and tooling unit tests
+        run: python -m pytest -q sw tools
 
       - name: Whole-chip lockstep vs Python models (random seed, printed in the log)
         run: |
           cd test
           ROUNDS=40 COCOTB_RESULTS_FILE=results_lockstep.xml make COCOTB_TEST_MODULES=test_lockstep
           python -m cocotb_tools.check_results results_lockstep.xml
-
-      - name: Protocols through weavec (make proto)
-        run: |
-          cd test
-          for p in ../protocols/*.yaml; do make proto P=$(basename $p .yaml) || exit 1; done
-
-      - name: Check protocol scoreboard count
-        run: python tools/scoreboard.py --check --run
 
       - name: UART framing, clock mismatch, and 300 baud
         run: cd test && UART_SIGROK=sigrok-cli make uart-check uart-slow-check
