@@ -1113,3 +1113,27 @@ def build_dshot(spec, params):
 
 
 BUILDERS["dshot"] = build_dshot
+
+
+def build_irig_b(spec, params):
+    """Pack BCD TOY and year fields into IRIG-B FIFO words."""
+    tx = []
+    for second, minute, hour, day, year in spec["list"]:
+        if not (0 <= second <= 59 and 0 <= minute <= 59 and 0 <= hour <= 23
+                and 1 <= day <= 366 and 0 <= year <= 99):
+            raise ValueError("invalid IRIG-B time fields")
+        cells = ([0] * 9 + [2]) * 10
+        cells[0] = 2
+        for start, count, value in ((1, 7, second), (10, 7, minute), (20, 6, hour),
+                                    (30, 8, day % 100), (40, 2, day // 100), (50, 8, year)):
+            bcd = int(str(value), 16)
+            for bit in range(count):
+                slot = start + bit + int(bit >= 4 and start < 40)
+                cells[slot] = (bcd >> bit) & 1
+        tx.extend(sum(symbol << (2 * i) for i, symbol in enumerate(cells[start:start + 10]))
+                  for start in range(0, 100, 10))
+    tx.append(2 | (3 << 2))
+    return {"tx": tx, "line": [], "messages": spec["list"], "device": None}
+
+
+BUILDERS["irig_b"] = build_irig_b

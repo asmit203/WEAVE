@@ -1993,3 +1993,42 @@ def factory_dshot_oracle(cap, params, pin):
 
 ORACLES["factory_dshot"] = factory_dshot_oracle
 # END factory hooks: dshot
+
+
+# BEGIN factory hooks: irig_b
+def factory_irig_b_oracle(cap, params, pin, check):
+    """RCC 200-16 Figure 5-2 and Tables 5-4 through 5-6."""
+    clocks_ms = params["core_khz"]
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == runs[-1][0] == 0, "IRIG-B must start and end low"
+    marks = []
+    for i in range(1, len(runs), 2):
+        high = runs[i][1]
+        width = min((2, 5, 8), key=lambda ms: abs(high - ms * clocks_ms))
+        assert abs(high - width * clocks_ms) <= clocks_ms // 5, "IRIG-B invalid mark width"
+        marks.append(width)
+        if i + 2 < len(runs):
+            cell = high + runs[i + 1][1]
+            assert abs(cell - 10 * clocks_ms) <= clocks_ms // 5, "IRIG-B bit cell"
+    assert len(marks) > 1 and len(marks) % 100 == 1 and marks[-1] == 8, "IRIG-B frame count"
+
+    result = []
+    weights = (
+        dict(zip((1, 2, 3, 4, 6, 7, 8), (1, 2, 4, 8, 10, 20, 40))),
+        dict(zip((10, 11, 12, 13, 15, 16, 17), (1, 2, 4, 8, 10, 20, 40))),
+        dict(zip((20, 21, 22, 23, 25, 26), (1, 2, 4, 8, 10, 20))),
+        dict(zip((30, 31, 32, 33, 35, 36, 37, 38, 40, 41), (1, 2, 4, 8, 10, 20, 40, 80, 100, 200))),
+        dict(zip(range(50, 58), (1, 2, 4, 8, 10, 20, 40, 80))),
+    )
+    occupied = {slot for field in weights for slot in field}
+    positions = {0, *range(9, 100, 10)}
+    for offset in range(0, len(marks) - 1, 100):
+        frame = marks[offset:offset + 100]
+        assert {i for i, value in enumerate(frame) if value == 8} == positions, "IRIG-B marker positions"
+        assert all(value == 2 for i, value in enumerate(frame) if i not in positions | occupied), "IRIG-B reserved cells"
+        result.append([sum(weight for i, weight in field.items() if frame[i] == 5) for field in weights])
+    return result
+
+
+ORACLES["factory_irig_b"] = factory_irig_b_oracle
+# END factory hooks: irig_b
