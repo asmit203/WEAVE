@@ -307,3 +307,21 @@ def test_biss_c_zero_channel_and_inverted_crc():
     assert biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 15}) == [[0, 0, 0, 1]]
     serial[-13] = 0
     assert biss_c({"MA": clock, "SLO": serial}, {"half": 3, "bits": 15}) == [[0, 0, 0, 0]]
+
+
+def test_endat_mode7_position_and_crc():
+    from spec_oracles import endat_22
+
+    # Two flags then position 0b100 in LSB-first order. With preset
+    # 11111, polynomial 101011 gives remainder 01101 before inversion.
+    symbols = [1, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]
+    clock, serial = [1] * 8, [0] * 8
+    for bit in symbols:
+        clock.extend([0] * 3 + [1] * 3)
+        serial.extend([bit] * 6)
+    clock.extend([1] * 12)
+    serial.extend([0] * 12)
+    cap = {"CLK": clock, "DATA": serial, "BUS": serial}
+    assert endat_22(cap, {"half": 3}) == [[4, 0, 1, 1]]
+    serial[-13] ^= 1
+    assert endat_22(cap, {"half": 3}) == [[4, 0, 1, 0]]

@@ -727,3 +727,36 @@ def biss_c(cap, params):
 
 
 ORACLES["biss_c"] = biss_c
+
+
+def _endat_crc(bits):
+    remainder = 31
+    for bit in bits:
+        feedback = (remainder >> 4) ^ bit
+        remainder = ((remainder << 1) & 31) ^ (11 if feedback else 0)
+    return remainder ^ 31
+
+
+def endat_22(cap, params):
+    """HEIDENHAIN EnDat 2.2 Technical Information pp. 8–10, TI TIDUAL5
+    §6 Table 4 and Figure 17, and Analog Devices AN-2634, Read Encoder Data.
+    """
+    half = params["half"]
+    result = []
+    for edges in _clock_bursts(cap["CLK"], half):
+        drive = [cap["DATA"][edge - 1] for edge in edges]
+        mode = [1, 1, 1, 0, 0, 0]
+        header = next((i for i in range(3) if drive[i:i + 6] == mode), None)
+        assert header is not None, "EnDat mode 7 must transmit 111000"
+        cells = [cap["BUS"][edge + half - 1] for edge in edges[header + 6:]]
+        assert 1 in cells, "missing EnDat start bit"
+        reply = cells[cells.index(1) + 1:]
+        assert len(reply) >= 8, "truncated EnDat position response"
+        flags, position, check = reply[:2], reply[2:-5], reply[-5:]
+        value = sum(bit << i for i, bit in enumerate(position))
+        crc = int("".join(map(str, check)), 2)
+        result.append([value, *flags, int(crc == _endat_crc(flags + position))])
+    return result
+
+
+ORACLES["endat_22"] = endat_22
