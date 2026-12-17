@@ -101,6 +101,8 @@ the received payload. The host reads those status words over SPI.
 | `spi_flash_read` | `address_low_byte_glitch` | `glitch` | Flash observes address `0x1234D6` in place of `0x123456`. | Bench flash target |
 | `i2s` | `left_sign_flip` | `flip` | Left sample becomes `0x80000000`, right stays at zero. | I²S pin oracle and bench receiver |
 | `i2s` | `right_sample_glitch` | `glitch` | Right sample becomes `0x20000000`, left stays at zero. | I²S pin oracle and bench receiver |
+| `swd` | `turnaround_stretch` | `stretch` | The DPIDR request-to-turnaround clock interval exceeds the configured timing. | SW-DP pin oracle |
+| `swd` | `read_parity_clock_restart` | `shorten` | Restart from phase zero lengthens the clock interval into the DPIDR read parity sample. | SW-DP pin oracle |
 
 `spi_target` has no L4 profiles. In `src/kit.v`, synchronous target mode drives
 MISO from `sbit` and clocks the shifter from external `target_sample`. The pool

@@ -1427,6 +1427,29 @@ def factory_swd_oracle(cap, params, clock, bus, **opts):
 ORACLES["factory_swd"] = factory_swd_oracle
 
 
+def swd_read_timing_oracle(cap, params, clock, bus, **opts):
+    """Locate the first SW-DP read and check timing into turnaround and parity."""
+    edges = [i for i in range(1, len(cap[clock])) if cap[clock][i] > cap[clock][i - 1]]
+    bits = [cap[bus][i] for i in edges]
+    entry = SwdEntry()
+    cursor = 0
+    while cursor < len(bits) and entry.phase != "ready":
+        entry.sample(bits[cursor])
+        cursor += 1
+    while cursor < len(bits) and not bits[cursor]:
+        cursor += 1
+    assert len(bits) >= cursor + 45, "incomplete SW-DP read"
+    assert swd_header(bits[cursor:cursor + 8]) == (0, 0), "expected DPIDR request"
+    assert lsb_value(bits[cursor + 9:cursor + 12]) == 1, "DPIDR read needs ACK OK"
+    for offset, phase in ((8, "turnaround"), (44, "read parity")):
+        period = edges[cursor + offset] - edges[cursor + offset - 1]
+        assert abs(period - 2 * params["half"]) <= 3, f"SWCLK gap at {phase}"
+    return factory_swd_oracle(cap, params, clock, bus, **opts)
+
+
+ORACLES["swd_read_timing"] = swd_read_timing_oracle
+
+
 def factory_swd_device(spec, params, data, evaluate):
     return SwdTarget(spec)
 

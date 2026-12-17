@@ -63,6 +63,7 @@ lanes:
           act tmr_stop
           jmp command
       turnaround:
+      fault_turnaround:
           wait tick
           setp PINS, CLK, 0
           wait tick
@@ -111,6 +112,7 @@ lanes:
           jnf pin0, parity_sampled
           ori r2, 1
       parity_sampled:
+      fault_parity:
           wait tick
           setp CLK, CLK, CLK
           mov rx_push, r2
@@ -145,3 +147,23 @@ test:
       stack: "swd:swclk=0:swdio=1"
       expect: [LINERESET, JTAG->SWD, LINERESET, IDCODE, OK, "0x2ba01477", R AP0, WAIT, R AP0, FAULT]
   drain_cycles: "120 * half + 1000"
+fault_profiles:
+  - name: turnaround_stretch
+    type: stretch
+    manual_shift: true
+    lane: host
+    fire_at: fault_turnaround
+    pos: 1
+    mag: half
+    test: &read_timing
+      decode: {oracle: swd_read_timing}
+    expect:
+      decode: {reject: "^SWCLK gap at turnaround"}
+  - name: read_parity_clock_restart
+    type: shorten
+    manual_shift: true
+    lane: host
+    fire_at: fault_parity
+    test: *read_timing
+    expect:
+      decode: {reject: "^SWCLK gap at read parity"}
