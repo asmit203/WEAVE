@@ -179,6 +179,14 @@ Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is track
 | 66 | DALI (Manchester, 1200 bps) | F | T S BP SR F | 2 | DALI PHY | 1200 bps | sigrok `dali` |
 | 67 | ARM SWO (Manchester or NRZ) | F | T S BP SR F | 1 in | – | up to 6 Mbps | sigrok `arm_tpiu`/`arm_itm` |
 
+### Line-coded family status
+
+| # | Profile | Roles and coverage | Verified speeds | Oracle | Evidence |
+|---|---|---|---|---|---|
+| 60 | `usb_pd_bmc` | SOP transmit with pool 4b5b LUT and host CRC-32. Matched-clock RX delivers raw symbols. | 270.27, 300.00 and 329.67 kbps | sigrok `usb_power_delivery` and USB PD 3.2 model | L1, L2, matching pin trace at 300 kbps |
+| 63 | `arinc429` | Bipolar RZ TX and RX, reversed label byte, four-bit NULL gap and RX parity rejection | 12.5 and 100 kbps | ARINC 429 Part 1 model | L1, L2, matching pin trace at 100 kbps |
+| 64 | `spdif` | Stereo TX with B/M/W, 24-bit audio, V/U/C/P and 192-frame blocks | 24 and 32 kHz sample rate | sigrok `spdif` and IEC 60958-1 model | L1, L2, matching pin trace at 32 kHz |
+
 ## 6. Parallel / display
 
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |

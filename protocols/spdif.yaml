@@ -5,7 +5,7 @@ name: spdif
 title: S/PDIF
 family: line_coded_framed
 roles: [stereo transmitter]
-speeds: ["32 kHz sample rate"]
+speeds: ["24 kHz sample rate", "32 kHz sample rate"]
 oracle: "sigrok spdif + spec model (IEC 60958-1:2021 §4)"
 faults: []
 params:
