@@ -3630,18 +3630,11 @@ class Dcf77Capture:
         return self.samples[::self.clocks_per_second // 100]
 
 
-def factory_dcf77_oracle(cap, params, pin):
+def factory_dcf77_oracle(cap, params, analyzer):
     import sigrok
 
-    sigrok.check({
-        "pin": pin, "resample": 600000, "stack": "dcf77",
-        "ann": "dcf77=fields:warnings",
-        "match": r"^(Start of minute|Minutes: \d+|Hours: \d+|Day: \d+|Day of week: \d+|"
-                 r"Month: \d+|Year: \d+|(?:Minute|Hour|Date) parity: OK)",
-        "expect": ["Start of minute", "Minutes: 34", "Minute parity: OK",
-                   "Hours: 12", "Hour parity: OK", "Day: 17", "Day of week: 4",
-                   "Month: 12", "Year: 26", "Date parity: OK"],
-    }, {pin: Dcf77Capture(cap[pin], 250 * params["tick_clocks"])}, params)
+    pin = analyzer["pin"]
+    sigrok.check(analyzer, {pin: Dcf77Capture(cap[pin], 250 * params["tick_clocks"])}, params)
     return []
 
 
