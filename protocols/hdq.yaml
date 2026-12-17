@@ -1,0 +1,99 @@
+# TI SLUA408A, HDQ8 controller. A FIFO word carries the command octet
+# (address in bits 6:0, bit 7 = write) followed by optional write data.
+# The host reads one RX word for each read, 0x100 on a missing response.
+name: hdq
+title: TI HDQ
+extends: _templates/pulse_time
+family: open_drain
+roles: [HDQ8 controller]
+speeds: [200 and 210 us nominal bit cells]
+oracle: "TI SLUA408A Figures 1-4 and Table 1 pin timing and transaction model"
+faults: [missing response]
+params:
+  slot_ticks: 40
+  core_mhz: 6
+checks:
+  - {expr: "(slot_ticks - 40) * (slot_ticks - 42) == 0", msg: "choose a 200 or 210 us slot"}
+  - {expr: "(core_mhz - 6) * (core_mhz - 60) == 0", msg: "use a 6 or 60 MHz core"}
+slots: [2, 3, 3, 3, 2, 3, 6, 3]
+lanes:
+  tx:
+    thread: 2
+    config: {div: "5 * core_mhz * 256", bcn: 63, msb: 1, emode0: 2, manual_rx_commit: 1}
+    misc: [tmr_on, oe_all, bc_smx14]
+    mux: {edge0_in: lane_in0, lane_out2: pool_line, bc_inc: tick}
+    pins:
+      HDQ: {dir: out, pin: uio0, from: lane_out2, mode: open_drain}
+      HDQ_IN: {dir: in, pin: uio0, to: lane_in0}
+    program: |2
+          act coder_reset
+      next:
+          wait !tx_empty
+          act sh_load_tx, tmr_restart
+          ldi r2, 2
+          mov pool_in, r2
+          wait pulse_done
+          mov r0, sh_lo
+          ldi r1, 8
+          ldi r2, 128
+          tst r0, r2
+          jf eq, write_bits
+          ldi r1, 16
+      write_bits:
+          mov r2, r0
+          andi r2, 1
+          clrf edge0
+          mov pool_in, r2
+          shr r0, r0, 1
+          wait pulse_done
+          djnz r1, write_bits
+          mov r0, sh_lo
+          ldi r2, 128
+          tst r0, r2
+          jnf eq, next
+          ldi r0, 8
+          ldi r2, 0
+          clrf edge0
+      read:
+          clrf bdone
+          act tmr_restart, bc_clear
+          wait edge0 | bdone keep
+          jf bdone, timeout
+          clrf edge0
+          act tmr_restart
+          clrf tick
+          ldi r1, 13
+      sample_delay:
+          wait tick
+          djnz r1, sample_delay
+          shr r2, r2, 1
+          jnf pin0, stored
+          ori r2, 128
+      stored:
+          djnz r0, read
+      report:
+          ldi r3, 0
+          wait !rx_full
+          mov rx_push, r2
+          jmp next
+      timeout:
+          li r2, 0x100
+          jmp report
+pool:
+  pc:
+    lane: tx
+    misc: {symw: 1, idle: 1}
+    # 0: 120 us low, 1: 40 us low, 2: break and 50 us recovery.
+    seg: [24, "(slot_ticks - 24) | 768", 0, 0,
+          8, "(slot_ticks - 8) | 768", 0, 0,
+          42, "10 | 768", 0, 0,
+          0, 0, 0, 0]
+test:
+  timeout_cycles: "11000 * core_mhz"
+  drain_cycles: "84 * core_mhz"
+  data: [0xA5A1, 0x21, 0x7F]
+  send: {lane: tx, word: d}
+  receive: {lane: tx, word: w, expect_list: [0xA5, 0x100]}
+  device: {model: factory_hdq, pin: HDQ, address: 0x21}
+  device_expect: [[0xA1, 0xA5], [0x21], [0x7F]]
+  decode: {oracle: factory_hdq, pin: HDQ, expect_list: [[0xA1, 0xA5], [0x21, 0xA5], [0x7F]]}

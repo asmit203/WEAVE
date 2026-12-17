@@ -2169,3 +2169,99 @@ def factory_dht_device(spec, params, data, evaluate):
 
 DEVICES["factory_dht"] = factory_dht_device
 # END factory hooks: dht
+
+
+# BEGIN factory hooks: hdq
+def factory_hdq_oracle(cap, params, pin):
+    """TI SLUA408A Figures 1-4 and Table 1 for bq2019."""
+    clocks_us = params["core_mhz"]
+    runs = list(pulse_runs(cap[pin]))
+    assert runs and runs[0][0] == runs[-1][0] == 1, "HDQ must idle high"
+    packets, bits = [], []
+    for i in range(1, len(runs), 2):
+        low, high = runs[i][1] / clocks_us, runs[i + 1][1] / clocks_us
+        if low >= 190:
+            assert high >= 40, "HDQ break recovery"
+            bits = []
+            packets.append(bits)
+            continue
+        assert packets, "HDQ data before break"
+        if 32 <= low <= 50:
+            bits.append(1)
+        else:
+            assert 100 <= low <= 145, "HDQ invalid low pulse"
+            bits.append(0)
+        if i + 2 < len(runs) and runs[i + 2][1] < 190 * clocks_us:
+            assert 190 <= low + high <= 300, "HDQ cell or read turnaround"
+    assert all(len(packet) in (8, 16) for packet in packets), "HDQ incomplete transaction"
+    return [[sum(bit << i for i, bit in enumerate(packet[offset:offset + 8]))
+             for offset in range(0, len(packet), 8)] for packet in packets]
+
+
+ORACLES["factory_hdq"] = factory_hdq_oracle
+
+
+class HdqGauge:
+    def __init__(self, pin, address, clocks_us):
+        self.pin, self.address = pin, address
+        self.clocks_us = clocks_us
+        self.register = 0
+        self.got = []
+        self.bits = []
+        self.armed = False
+        self.low = 0
+        self.cycles = 0
+        self.reply_at = None
+
+    def initial(self):
+        return {self.pin: 1}
+
+    def step(self, out):
+        self.cycles += 1
+        host = out[self.pin]
+        if not host:
+            self.low += 1
+        elif self.low:
+            self._host_release()
+            self.low = 0
+        reply = 1
+        if self.reply_at is not None:
+            elapsed = self.cycles - self.reply_at
+            if elapsed >= 0:
+                bit, phase = divmod(elapsed, 200 * self.clocks_us)
+                if bit == 8:
+                    self.reply_at = None
+                else:
+                    reply = int(phase >= (40 if (self.register >> bit) & 1 else 120) * self.clocks_us)
+        return {self.pin: host & reply}
+
+    def _host_release(self):
+        if self.low >= 190 * self.clocks_us:
+            self.bits.clear()
+            self.armed = True
+            return
+        if not self.armed:
+            return
+        self.bits.append(int(self.low <= 50 * self.clocks_us))
+        count = len(self.bits)
+        if count == 8:
+            command = sum(bit << i for i, bit in enumerate(self.bits))
+            self.got.append([command])
+            if command < 128:
+                self.armed = False
+                if command == self.address:
+                    self.reply_at = self.cycles - self.low + 230 * self.clocks_us
+        elif count == 16:
+            value = sum(bit << i for i, bit in enumerate(self.bits[8:]))
+            self.got[-1].append(value)
+            if self.got[-1][0] & 127 == self.address:
+                self.register = value
+            self.armed = False
+
+
+def factory_hdq_device(spec, params, data, evaluate):
+    return HdqGauge(spec["pin"], spec["address"], params["core_mhz"])
+
+
+DEVICES["factory_hdq"] = factory_hdq_device
+# END factory hooks: hdq

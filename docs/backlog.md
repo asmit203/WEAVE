@@ -408,3 +408,5 @@ wire values, peer transactions and host RX values for profiles that receive.
 - **Wiegand.** The host supplies parity-framed pulse commands. The profile covers the H10301 and H10306 field layouts, with receive and physical rise-time characterization still open. [Hikvision Wiegand format guide](https://ftp.distriseg.uy/HIKVISION/2021-24/06%20%20Access%20Control/05%20%20FAQ/Hikvision%20Access%20Control%20Wiegand%20Format.pdf#page=3)
 
 - **DHT11 / DHT22.** The host validates the checksum on the returned bytes and enforces the sensor's polling interval. Digital sweeps cover 22/78 us and 26/70 us zero/one high pulses. Timeout paths and physical pull-up behavior need separate proofs.
+
+- **HDQ.** The profile covers HDQ8 with one fixture address. HDQ16, fastest slave turnaround and physical pull-ups remain open. The 60 MHz configuration compiles. The fixture answers 230 us after the command R/W falling edge. [TI SLUA408A, Figures 1–4 and Table 1](https://www.ti.com/lit/an/slua408a/slua408a.pdf)

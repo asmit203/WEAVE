@@ -148,6 +148,12 @@ Gaps: IrDA RX needs a pulse-to-bit timer. The T=0 profile covers direct conventi
 
 Both roles are evidence for row 33. The 1 MHz Fast-mode Plus controller is tracked in [B11](docs/backlog.md#b11-i2c-controller-rate-and-target-composition).
 
+### Open-drain factory status
+
+| # | YAML and role | L1 | L2 | Trace | Coverage |
+|---|---|---|---|---|---|
+| 37 | `hdq`, HDQ8 controller | Pass | Pass | Pass | 200 and 210 us nominal bits (6 MHz core). TI timing model checks break, recovery, LSB-first write/read, target turnaround and missing response. |
+
 ## 4. Pulse-time coded (pulse codec block)
 
 | # | Protocol | Ph | Key blocks | Pins | Ext HW | Target speed | Oracle (verify) |
