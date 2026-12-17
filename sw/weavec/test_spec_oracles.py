@@ -2,7 +2,7 @@
 import pytest
 
 from spec_oracles import _hdlc_fcs, arinc429, hdlc, iso7816_t0
-from spec_oracles import iolink, irda_sir, pdm, psx, sgpio, updi
+from spec_oracles import debugwire, iolink, irda_sir, pdm, psx, sgpio, updi
 
 
 def _iso_capture(*attempts):
@@ -160,3 +160,15 @@ def test_updi_break_synch_and_cs_command_formats():
     with pytest.raises(AssertionError, match="without SYNCH"):
         updi({"UPDI": initial + _async_line(data, period, parity=1, stops=2)},
              {"period": period})
+
+
+def test_debugwire_break_reply_and_signature_read():
+    period = 32
+    initial = [1] * period + [0] * (12 * period)
+    # Standard AVR signature for ATtiny85 is 1E 93 0B. F3 returns the last two bytes.
+    line = initial + _async_line([0x55, 0xF3, 0x93, 0x0B], period)
+    assert debugwire({"DW": line}, {"period": period}) == [
+        "break", {"cmd": 0xF3, "reply": [0x93, 0x0B]}
+    ]
+    with pytest.raises(AssertionError, match="BREAK reply"):
+        debugwire({"DW": initial + _async_line([0xAA], period)}, {"period": period})

@@ -398,3 +398,26 @@ def updi(cap, params):
         else:
             messages.append({"stcs": [address, value]})
     return messages
+
+
+def debugwire(cap, params):
+    """Microchip Atmel-ICE User Guide §4.2.4, debugWIRE, and the public
+    reverse-engineered debugWIRE transport (BREAK, 55h, F3h and F0h).
+
+    Decode the serial transport, break response, signature and PC reads.
+    """
+    period = params["period"]
+    stream = iter(_async_bytes(cap["DW"], period, parity=0, stops=1,
+                               break_range=(10 * period - 1, float("inf"))))
+    messages = []
+    for _, command in stream:
+        if command is None:
+            _, sync = next(stream, (None, None))
+            assert sync == 0x55, f"debugWIRE BREAK reply must be 55h, got {sync!r}"
+            messages.append("break")
+            continue
+        assert command in (0xF0, 0xF3), f"unexpected debugWIRE command {command:#04x}"
+        reply = [next(stream, (None, None))[1] for _ in range(2)]
+        assert None not in reply, f"truncated debugWIRE reply to {command:#04x}"
+        messages.append({"cmd": command, "reply": reply})
+    return messages
