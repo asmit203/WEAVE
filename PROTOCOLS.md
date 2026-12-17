@@ -264,7 +264,7 @@ remains open. See [B13](docs/backlog.md#b13-can-and-hdlc-profile-limits).
 |---|---|---|---|---|---|
 | 68 | `lcd_8080` | 24 and 48 clocks/phase | 24 and 48 clocks/phase | 24 clocks/phase | 8080-I controller, eight-bit command and data writes, register reads with dummy cycles, host RX, and turnaround checked against [ILI9341 sections 7.1.2-7.1.4 and 19.3.1](https://www.digikey.com/htmldatasheets/production/1640716/0/0/1/ILI9341-Datasheet.pdf#page=226). |
 | 69 | `ieee1284_spp` | 48 and 96 clocks/phase | 48 and 96 clocks/phase | 48 clocks/phase | Compatibility-mode byte writes, nStrobe/BUSY/nAck, sigrok `parallel` on both nibbles and printer handshake model |
-| 70 | `hub75` | 32 and 64 columns | 32 and 64 columns | 32 columns | One RGB row pair on a 16-row panel, ABC addresses 5 and 2, 24- and 48-clock phases, panel shift/latch/OE model |
+| 70 | `hub75` | 32 and 64 columns | 32 and 64 columns | 32 columns | One RGB row pair on a 16-row panel, ABC addresses 5 and 2, 24- and 48-clock phases, panel shift/latch/OE model W16 compared the captured RGB columns, latch, blanking and row selection with the Waveshare interface and MBI5124 timing. |
 
 ## 7. Stretch (only after 60 are counted)
 

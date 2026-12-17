@@ -789,3 +789,47 @@ def pic_icsp(cap, params):
 
 
 ORACLES["pic_icsp"] = pic_icsp
+
+
+def hub75(cap, params):
+    """Waveshare LED Matrix, Interface Timing and Scanning Principle.
+
+    https://docs.waveshare.com/LED
+    Macroblock MBI5124 V0.01, pp. 9–10, Switching Characteristics.
+    https://atta.szlcsc.com/upload/public/pdf/source/20211220/CCB3B852691B0283CD7CEB6E22A6A23D.pdf
+    Return the six RGB samples per column in R1-first bit order.
+    """
+    clk, lat, oe = (cap[name] for name in ("CLK", "LAT", "OE_N"))
+    rgb = list(zip(*(cap[name] for name in ("R1", "G1", "B1", "R2", "G2", "B2"))))
+    address = [a | b << 1 | c << 2 for a, b, c in zip(cap["A"], cap["B"], cap["C"])]
+    pixels, transferred = [], []
+    last_edge = 0
+    displayed = False
+    for i in range(1, len(clk)):
+        if clk[i] != clk[i - 1]:
+            # 20 ns requires two sampled clocks on the 60 MHz core.
+            assert not last_edge or i - last_edge >= 2, "HUB75 short CLK phase"
+            last_edge = i
+            if clk[i]:
+                assert i + 1 < len(rgb) and rgb[i - 1] == rgb[i] == rgb[i + 1], (
+                    "HUB75 RGB setup/hold violation"
+                )
+                assert not (lat[i - 1] or lat[i]), "HUB75 LAT overlaps shift edge"
+                pixels.append(sum(bit << pos for pos, bit in enumerate(rgb[i])))
+        if lat[i] and not lat[i - 1]:
+            assert i + 1 < len(lat) and lat[i + 1], "HUB75 short LAT pulse"
+            assert len(pixels) == params["width"], f"HUB75 latched {len(pixels)} columns"
+            transferred.extend(pixels)
+            pixels.clear()
+        if lat[i] or address[i] != address[i - 1]:
+            assert oe[i] and oe[i - 1], "HUB75 latch or row change while enabled"
+        if oe[i - 1] and not oe[i]:
+            assert transferred and not lat[i - 1], "HUB75 enabled before latching"
+            assert address[i] == params["row"], f"HUB75 enabled row {address[i]}"
+            assert i + 2 < len(oe) and not any(oe[i:i + 3]), "HUB75 short OE pulse"
+            displayed = True
+    assert displayed and not pixels and not lat[-1], "incomplete HUB75 display scan"
+    return transferred
+
+
+ORACLES["hub75"] = hub75

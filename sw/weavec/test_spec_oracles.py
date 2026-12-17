@@ -331,3 +331,19 @@ def test_pic_icsp_lvp_key_and_table_4_1():
     cap["PGD"][0] ^= 1
     with pytest.raises(AssertionError, match="LVP key"):
         pic_icsp(cap, {})
+
+
+def test_hub75_panel_scan():
+    from spec_oracles import hub75
+
+    cap = {name: [0] * 24 for name in ("R1", "G1", "B1", "R2", "G2", "B2", "CLK", "LAT", "A", "B", "C")}
+    cap["A"] = [1] * 24
+    cap["OE_N"] = [1] * 18 + [0] * 4 + [1] * 2
+    cap["CLK"][4:7] = cap["CLK"][10:13] = [1] * 3
+    cap["LAT"][15:17] = [1, 1]
+    cap["R1"][3:6] = cap["B2"][9:12] = [1] * 3
+    params = {"width": 2, "row": 1}
+    assert hub75(cap, params) == [1, 32]
+    cap["B2"][9] = 0
+    with pytest.raises(AssertionError, match="setup/hold"):
+        hub75(cap, params)
