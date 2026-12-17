@@ -2662,3 +2662,66 @@ def factory_pic_icsp_oracle(cap, params, **opts):
 
 ORACLES["factory_pic_icsp"] = factory_pic_icsp_oracle
 # END factory hooks: pic_icsp
+
+
+# BEGIN factory hooks: ieee1284_spp
+class CentronicsPrinter:
+    """IEEE 1284 Compatibility mode (Epson interface timing charts)."""
+
+    def __init__(self):
+        self.strobe = 0
+        self.age = None
+        self.got = []
+
+    def initial(self):
+        return {"BUSY": 0, "ACK_N": 1}
+
+    def step(self, out):
+        strobe = out["STROBE_N"]
+        if not strobe and self.strobe:
+            assert self.age is None, "SPP strobe arrived while printer was BUSY"
+            self.got.append(sum(out[f"D{bit}"] << bit for bit in range(8)))
+            self.age = -1
+        if self.age is not None:
+            if strobe:
+                self.age += 1
+            if self.age == 200:
+                self.age = None
+        self.strobe = strobe
+        active = self.age is not None
+        return {"BUSY": int(active), "ACK_N": int(not active or not 24 <= self.age < 96)}
+
+
+def factory_ieee1284_spp_device(spec, params, data, evaluate):
+    return CentronicsPrinter()
+
+
+DEVICES["factory_ieee1284_spp"] = factory_ieee1284_spp_device
+
+
+def factory_ieee1284_spp_oracle(cap, params, **opts):
+    """Forward compatibility timing, independent of the printer's state."""
+    strobe, busy, ack = (cap[name] for name in ("STROBE_N", "BUSY", "ACK_N"))
+    falls = [i for i in range(1, len(strobe)) if not strobe[i] and strobe[i - 1]]
+    rises = [i for i in range(1, len(strobe)) if strobe[i] and not strobe[i - 1]]
+    if rises and (not falls or rises[0] < falls[0]):
+        rises = rises[1:]
+    assert len(rises) == len(falls), "SPP incomplete strobe"
+    result = []
+    for start, stop, end in zip(falls, rises, falls[1:] + [len(strobe)]):
+        assert not busy[start] and ack[start], "SPP nStrobe while printer was not ready"
+        assert stop - start >= 30, "SPP strobe shorter than 0.5 us"
+        assert any(busy[start:stop]) and 0 in ack[stop:end] and not busy[end - 1] and ack[end - 1], (
+            "SPP handshake incomplete")
+        value = 0
+        for k in range(8):
+            data = cap[f"D{k}"]
+            bit = data[start]
+            assert all(v == bit for v in data[start - 30:stop + 30]), "SPP data setup or hold shorter than 0.5 us"
+            value |= bit << k
+        result.append(value)
+    return result
+
+
+ORACLES["factory_ieee1284_spp"] = factory_ieee1284_spp_oracle
+# END factory hooks: ieee1284_spp

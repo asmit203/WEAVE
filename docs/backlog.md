@@ -479,3 +479,10 @@ wire values, peer transactions and host RX values for profiles that receive.
   Program/verify exit, memory writes, read turnaround and other PIC entry
   variants remain open.
   [Microchip DS41390C, §§4.2–4.3 and Fig. 8-9](https://ww1.microchip.com/downloads/en/DeviceDoc/41390C.pdf#page=36)
+- **IEEE 1284 SPP.** Eight outputs for data, an output for nStrobe and two
+  inputs for BUSY and nAck use 11 pins. The host waits for printer readiness
+  and has no timeout for a missing acknowledgment. The checked phase lengths
+  exclude host service and peripheral latency. Sustained 150 kB/s, reverse
+  mode and the 5 V fixture remain open. The sigrok adapter captures two data
+  nibbles with the same strobe because each raw sample holds eight channels.
+  [Epson Parallel Interface timing](https://support2.epson.net/manuals/english/page/aculaserc2000/ref_g/APSPE_3.HTM)
