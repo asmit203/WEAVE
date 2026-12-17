@@ -606,3 +606,35 @@ def xy2_100(cap, params):
 
 
 ORACLES["xy2_100"] = xy2_100
+
+
+def lcd_8080(cap, params):
+    """ILI9341 V1.13 §§7.1.2–7.1.4 and 19.3.1, 8080-I and ID reads.
+
+    Compare resolved read data and driven write data at the trailing
+    edge of each active-low strobe. The capture sample clock is 60 MHz.
+    """
+    cs, dc, wr, rd = (cap[pin] for pin in ("CS", "DC", "WR", "RD"))
+    assert not any(not w and not r for w, r in zip(wr, rd)), "LCD strobes overlap"
+    transfers = {}
+    reads, writes = ([cap[f"{bus}{i}"] for i in range(8)] for bus in ("R", "D"))
+    for read, strobe, bus in ((False, wr, writes), (True, rd, reads)):
+        previous = None
+        for start, end, level in _runs(strobe):
+            if level:
+                continue
+            assert 0 < start < end < len(cs), "incomplete LCD strobe"
+            assert not any(cs[start:end]), "LCD strobe while deselected"
+            assert all(bit == dc[end - 1] for bit in dc[start - 1:end]), "LCD D/C setup or hold"
+            # Write pulse 15 ns, ID read pulse 45 ns, cycles 66 / 160 ns.
+            assert end - start >= (3 if read else 1), "LCD strobe too short"
+            assert previous is None or start - previous >= (10 if read else 4), "LCD cycle too short"
+            previous = start
+            if not read:
+                assert all(line[end - 1] == line[end] for line in bus), "LCD write data hold"
+            value = sum(line[end - 1] << i for i, line in enumerate(bus))
+            transfers[end] = value | (0x200 if read else dc[end - 1] << 8)
+    return [transfers[edge] for edge in sorted(transfers)]
+
+
+ORACLES["lcd_8080"] = lcd_8080

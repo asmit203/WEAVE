@@ -255,3 +255,17 @@ def test_xy2_100_standard_frame_page_2():
     cap["Y"][-1] = 0
     with pytest.raises(AssertionError, match="parity"):
         xy2_100(cap, {})
+
+
+def test_lcd_8080_write_strobe():
+    from spec_oracles import lcd_8080
+
+    cap = {"CS": [1, 0, 0, 0, 0, 1], "DC": [0] * 6,
+           "WR": [1, 1, 0, 0, 1, 1], "RD": [1] * 6}
+    for index in range(8):
+        cap[f"D{index}"] = [(0x3A >> index) & 1] * 6
+        cap[f"R{index}"] = [0] * 6
+    assert lcd_8080(cap, {}) == [0x3A]
+    cap["D1"][4] = 0
+    with pytest.raises(AssertionError, match="data hold"):
+        lcd_8080(cap, {})
