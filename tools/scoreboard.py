@@ -124,7 +124,7 @@ def result(status="-", commit=None, detail=None):
     return {"status": status, "commit": commit, "detail": detail}
 
 
-def xml_result(path):
+def xml_result(path, *, raw_gate=False):
     if not path.exists():
         return result()
     try:
@@ -133,6 +133,8 @@ def xml_result(path):
         return result("FAIL", detail="Invalid JUnit XML")
     if root.tag not in {"testsuite", "testsuites"}:
         return result("FAIL", detail="Invalid JUnit XML root")
+    if raw_gate and root.get("powerup_seed") is not None:
+        return result(detail="Binary power-up is supplemental gate evidence")
     commit = root.get("weave_commit")
     cases = list(root.iter("testcase"))
     for case in cases:
@@ -204,7 +206,7 @@ def reviewed_oracle(row, test):
 def protocol_entry(row, spec, protocol, results):
     l1 = recorded_result(evidence_path(results, protocol, "l1.json"))
     l2 = xml_result(results / f"results_{protocol}.xml")
-    l3 = xml_result(results / f"results_gl_{protocol}.xml")
+    l3 = xml_result(results / f"results_gl_{protocol}.xml", raw_gate=True)
     l4_path = results / f"results_fault_{protocol}.xml"
     l4 = xml_result(l4_path)
     if l2["status"] == "-":
