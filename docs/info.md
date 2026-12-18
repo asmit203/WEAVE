@@ -48,7 +48,7 @@ The baseline includes UART, SPI controller and target, and I²C controller and t
 
 This is a board bring-up procedure derived from the simulated UART loopback and SPI loader. The expected observations below are predictions for a physical board. [UART recipe](../protocols/uart.yaml) · [Pin-level testbench](../test/test_proto.py)
 
-1. With power off, connect the logic analyser to `uo[0]` and jumper `uo[0]` to `ui[0]` for loopback. Connect the SPI host and ground as listed below. Select WEAVE on the Tiny Tapeout board and supply the 60 MHz core clock. Keep host CS high and SCK low outside transfers.
+1. With power off, connect the logic analyser to `uo[0]`. For the optional loopback, hold `ui[0]` high with a pull-up during setup and leave the loopback jumper open. Connect the SPI host and ground as listed below. Select WEAVE on the Tiny Tapeout board and supply the 60 MHz core clock. Keep host CS high and SCK low outside transfers.
 2. Pulse `rst_n` low with the core clock running. Allow at least ten core clocks low and ten after release. Use SPI mode 0, MSB first, at 1 MHz for bring-up. With CS low, send `03 00 00 00 00` in hex. The last byte received should be `57`. The fourth byte is a dummy. [Host bridge](../src/host_bridge.v) · [SPI test helper](../test/test.py)
 3. Compile the UART image from the repository root. It sets up 8N1 at about 115.2 kbaud with TX in kit 0 and RX in kit 1.
 
@@ -57,12 +57,12 @@ This is a board bring-up procedure derived from the simulated UART loopback and 
    ```
 
 4. Have the RP2350 or other SPI host replay the `image` list in the generated `uart.json` in order. For a `reset` record, pulse reset as in step 2. For each `write` record, assert CS, send `02`, the address high byte, the address low byte and all the data bytes, then release CS. Wait at least one SPI clock between transactions. The image initialises configuration, loads the program and enables outputs at the end. Replay it after reset or reselection. [Image format](../sw/weavec/weavec.py) · [Configuration map](../isa/weave_cfg.yaml)
-5. Wait until kit 0 status at `0x0114` has bit 4 clear, then send `02 01 1A FE FF FF AA`. This queues the encoded word `0xFFFFFEAA` for payload `0x55`. Decode `uo[0]` at 115200 baud, 8N1. Expect idle high, a low start bit, `0x55` least-significant bit first, and a high stop bit. [UART encoding](uart.md) · [FIFO byte order](../isa/weave_cfg.yaml)
+5. Allow at least 100 core clocks after the load and check that TX on `uo[0]` is high. To run the loopback, connect `uo[0]` to `ui[0]` at this point. Keeping RX high during loading prevents a startup transition from being read as a start bit. Wait until kit 0 status at `0x0114` has bit 4 clear, then send `02 01 1A FE FF FF AA`. This queues the encoded word `0xFFFFFEAA` for payload `0x55`. Decode `uo[0]` at 115200 baud, 8N1. Expect idle high, a low start bit, `0x55` least-significant bit first, and a high stop bit. [UART encoding](uart.md) · [FIFO byte order](../isa/weave_cfg.yaml)
 6. For loopback, wait until kit 1 status at `0x0214` has bit 3 clear. Read four bytes at `0x0218` with command `03` and one dummy byte. Expect `55 01 00 00` in wire order. The low eight bits hold the payload and bit 8 is the sampled stop bit. Pop the word with `02 02 1E 00`. [RX format](uart.md) · [Testbench readback](../test/test_proto.py)
 
 ## External hardware
 
-The UART procedure needs a Tiny Tapeout demo board with WEAVE, an SPI host such as the demo board's RP2350, and a logic analyser or logic-level USB-UART receiver. Use a common ground and match the demo board's I/O voltage. The optional UART jumper closes the digital loopback. [Platform notes](../BUILD_INSTRUCTIONS.md#0-key-facts)
+The UART procedure needs a Tiny Tapeout demo board with WEAVE, an SPI host such as the demo board's RP2350, and a logic analyser or logic-level USB-UART receiver. Use a common ground and match the demo board's I/O voltage. The optional UART loopback needs a pull-up and a jumper. [Platform notes](../BUILD_INSTRUCTIONS.md#0-key-facts)
 
 | Tiny Tapeout signal | Use |
 | --- | --- |
