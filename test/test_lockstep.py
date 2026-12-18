@@ -45,7 +45,7 @@ KIT_STATE = {"acts": "acts", "mw": "mw", "mp": "mp", "stopped": "stopped", "bank
              "bdone": "count_done", "sh": "u_sh.sh", "sticky": "sticky", "md": "md", "mport": "mport",
              "sync_state": "sync_state", "sync_drain": "sync_drain", "sync_selected": "sync_selected",
              "sync_reload": "sync_reload", "sync_samples": "sync_samples",
-             "u_tx_dup.pending": "tx_dup_pending"}
+             "tx_dup_pending": "u_tx_dup.pending"}
 
 STATE = ("halt", "sig", "db", "tbl", "cnt", "v1", "v2", "v3", "t1", "t2", "t3", "p1", "p2", "p3",
          "ir", "kb3", "cf3", "db3", "irqc", "tsl", "tsc", "dsel", "commit", "tbl_sh", "h_pend")
