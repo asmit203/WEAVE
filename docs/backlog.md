@@ -74,6 +74,16 @@ routed net, corner, limit, actual value, and driver type for each check.
 It contains 180 failing pin checks across three corners. SRAM pins drive
 48 of the capacitance failures, and core logic drives the other failing nets.
 
+The first fault-wired route had 19 distinct slew-failing nets and 45
+capacitance-failing nets. Thirteen of the slew-failing nets were driven by
+`sg13cmos5l_nor2_1`. Twenty-nine of the cap-failing nets were driven by
+`sg13cmos5l_buf_1` and the other 16 by SRAM outputs. The median routed lengths
+were 1,269 µm and 1,519 µm respectively. Across these nets, the nominal
+extracted wire capacitance was higher than the estimate used before
+post-global-route repair. The median ratios were 1.88× for slew-failing nets
+and 2.00× for cap-failing nets. The route measurements and the two SPEF values
+are in `b2_violation_groups.csv`.
+
 ### B3. Hold slack margin
 - **What:** `PL_RESIZER_HOLD_SLACK_MARGIN` raised 0.1 -> 0.15 in stage 2 to clear
   6 fast-corner hold violations (pool cfg -> CRC register, -28 ps).
