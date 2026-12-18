@@ -18,9 +18,11 @@ import run_proto  # noqa: E402
 from run_proto import weavec  # noqa: E402
 
 
-def simulate(args, profiles, scratch):
+def simulate(args, profiles, scratch, test_filter=None):
     env = {**os.environ, "PWD": str(TEST), "PROTO": args.protocol, "PROTO_D": args.params,
            "PROTO_FAULT_PROFILES": json.dumps(profiles)}
+    if test_filter is not None:
+        env["COCOTB_TEST_FILTER"] = test_filter
     scratch.unlink(missing_ok=True)
     result = subprocess.run([args.make, "COCOTB_TEST_MODULES=test_proto_fault",
                              f"COCOTB_RESULTS_FILE={scratch}", f"GATES={args.gates}"], cwd=TEST, env=env)
@@ -30,6 +32,20 @@ def simulate(args, profiles, scratch):
         cases = {}
     scratch.unlink(missing_ok=True)
     return result.returncode, cases
+
+
+def simulate_powerups(args, profiles, scratch):
+    # A fault control and its injection are independent power-up experiments.
+    cases = {}
+    status = 0
+    for index in range(len(profiles)):
+        for role in ("control", "fault"):
+            name = f"{role}_{index}"
+            rc, results = simulate(args, profiles, scratch, test_filter=f"[.]{name}$")
+            status = status or rc
+            if name in results:
+                cases[name] = results[name]
+    return status, cases
 
 
 def model_case(protocol, overrides, profile, control):
@@ -69,6 +85,7 @@ def main():
     parser.add_argument("--params", default="")
     parser.add_argument("--make", default="make")
     parser.add_argument("--gates", default="no")
+    parser.add_argument("--separate-powerups", action="store_true")
     args = parser.parse_args()
     path = ROOT / "protocols" / f"{args.protocol}.yaml"
     try:
@@ -93,7 +110,8 @@ def main():
             print(f"{args.protocol}/{profile}: L1 {role}", flush=True)
             verdicts[profile][f"L1 {role}"] = model_case(args.protocol, overrides, profile, control)
 
-    status, cases = simulate(args, profiles, folder / "fault_sim.xml")
+    run_simulation = simulate_powerups if args.separate_powerups else simulate
+    status, cases = run_simulation(args, profiles, folder / "fault_sim.xml")
     suite = ET.Element("testsuite", {"name": f"{args.protocol} L4", "tests": str(len(profiles))})
     commit = os.environ.get("WEAVE_COMMIT")
     if commit:

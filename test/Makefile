@@ -31,8 +31,14 @@ PDK_CELL_PREFIX = $(patsubst ihp-%,%,$(PDK))
 PDK_LIBS_REF = $(PDK_ROOT)/$(PDK)/libs.ref
 VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_io/verilog/$(PDK_CELL_PREFIX)_io.v
 # Newer PDK versions ship the UDP (user-defined primitive) models in a separate file
+ifeq ($(BINARY_POWERUP_DIR),)
 VERILOG_SOURCES += $(wildcard $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL_PREFIX)_udp.v)
 VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL_PREFIX)_stdcell.v
+else
+COMPILE_ARGS += -DWEAVE_BINARY_POWERUP -I$(BINARY_POWERUP_DIR)
+VERILOG_SOURCES += $(BINARY_POWERUP_DIR)/udp.v $(BINARY_POWERUP_DIR)/stdcell.v
+CUSTOM_COMPILE_DEPS += $(BINARY_POWERUP_DIR)/powerup.vh
+endif
 
 # this gets copied in by the GDS action workflow
 VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
