@@ -35,6 +35,18 @@ position and magnitude and reloads the seed after the image reset.
 | `drop` | Hold the output at `idle` until another trigger. |
 | `dup` | Either injector can suppress one pop of its owner's current TX FIFO head. The shifter still loads the word and the next transfer reads the same head. An empty FIFO ignores the pulse. |
 
+The DUP pop gate keeps its own synthesis hierarchy. With the gate flattened,
+the mapped UART startup trace showed an X in the host address on a write at
+11.624 µs and in kit 0's TX FIFO write pointer one clock later. The reference
+netlist decoded the same SPI write as `0x0107`, a kit configuration byte.
+The FIFO push register is at `0x011d`. The sequencer was halted, both its
+configuration write and kit MOV write were low, and protocol outputs were
+disabled. The host address comes from reset SPI state, serialized address
+bits and a byte increment. In binary hardware those inputs select the
+configuration register independent of unprogrammed kit or fault state.
+Preserving the hierarchy eliminates this propagation in the synthesized UART
+test. UART also passes the DUP fault and its unfaulted control on that netlist.
+
 Put `fire_at` on the owning lane's existing sequencer program. It defaults to
 `fault_fire`. The compiler inserts separate `act fi_arm` and `act fi_fire`
 instructions before the instruction at the label. Branches to that label execute
