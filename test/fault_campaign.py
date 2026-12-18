@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run a campaign on the model and in one simulator, then publish per-profile evidence."""
 import argparse
+from decimal import Decimal
 from functools import partial
 import json
 import os
@@ -51,6 +52,16 @@ def sim_errors(cases, name, status):
     return []
 
 
+def sim_duration(case):
+    duration = case.find("./properties/property[@name='sim_time_duration']")
+    if duration is not None:
+        unit = case.find("./properties/property[@name='sim_time_unit']")
+        return Decimal(duration.attrib["value"]) if unit is not None and unit.get("value") == "ns" else None
+    if "sim_time_ns" in case.attrib:
+        return Decimal(case.attrib["sim_time_ns"])
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("protocol")
@@ -89,9 +100,14 @@ def main():
         suite.set("weave_commit", commit)
     failed = 0
     for i, (profile, checks) in enumerate(verdicts.items()):
+        sim_names = [f"control_{i}", f"fault_{i}"]
         for role in ("control", "fault"):
             checks[f"{target} {role}"] = sim_errors(cases, f"{role}_{i}", status)
         case = ET.SubElement(suite, "testcase", name=profile, classname=args.protocol)
+        if all(name in cases for name in sim_names):
+            durations = [sim_duration(cases[name]) for name in sim_names]
+            if None not in durations:
+                case.set("sim_time_ns", str(sum(durations)))
         errors = [f"{check}: {error}" for check, errors in checks.items() for error in errors]
         if errors:
             failed += 1
