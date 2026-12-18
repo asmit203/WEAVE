@@ -160,6 +160,9 @@ class Lockstep:
     def __init__(self, dut, kits=False, pool=False, xr=False):
         self.dut, self.s = dut, dut.user_project.u_seq
         self.m = SeqModel(T=T, K=4)
+        # The instruction SRAM persists across cocotb tests in one simulator.
+        imem = dut.user_project.imem.i_SRAM_1P_behavioral_bm_bist
+        self.m.mem = [to_int(imem.memory[i].value)[0] for i in range(len(self.m.mem))]
         self.kh = [dut.user_project.g_kit[k].u_kit for k in range(4)] if kits else []
         self.km = [KitModel(kid=k) for k in range(len(self.kh))]
         self.kev = [0] * len(self.kh)          # sticky events seen per kit
