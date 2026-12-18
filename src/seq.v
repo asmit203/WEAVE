@@ -201,19 +201,23 @@ module weave_seq #(
   wire [7:0] rel  = nxt + {ir[11], ir[`ISA_F_REL7]};
   wire [7:0] jmsk = f2 == 2'd0 ? 8'h01 : f2 == 2'd1 ? 8'h03 : f2 == 2'd2 ? 8'h0F : 8'hFF;
 
-  reg [7:0] npc;
+  reg [7:0] decoded_pc;
   always @(*) begin
     case (op)
-      OP_WAIT:   npc = whit ? nxt : p3;
-      OP_JMP:    npc = take ? imm : nxt;
-      OP_JF:     npc = fa ? rel : nxt;
-      OP_JNF:    npc = fa ? nxt : rel;
-      OP_JTAB:   npc = imm + (ra[7:0] & jmsk);
-      OP_RSVD_F: npc = p3;
-      OP_SYS:    npc = sub == SYS_HALT ? p3 : nxt;
-      default:   npc = nxt;
+      OP_WAIT:   decoded_pc = whit ? nxt : p3;
+      OP_JMP:    decoded_pc = take ? imm : nxt;
+      OP_JF:     decoded_pc = fa ? rel : nxt;
+      OP_JNF:    decoded_pc = fa ? nxt : rel;
+      OP_JTAB:   decoded_pc = imm + (ra[7:0] & jmsk);
+      OP_RSVD_F: decoded_pc = p3;
+      OP_SYS:    decoded_pc = sub == SYS_HALT ? p3 : nxt;
+      default:   decoded_pc = nxt;
     endcase
   end
+
+  wire [7:0] npc;
+  weave_seq_direct_jump u_direct_jump (
+      .op(op), .condition(f2), .target(imm), .decoded(decoded_pc), .npc(npc));
   wire redirect = v3 && (npc != nxt);
 
   // MOV read value
@@ -414,4 +418,16 @@ module weave_seq #(
     endcase
   end
 
+endmodule
+
+// Keep an unconditional jump independent of the register operands used by
+// conditional jumps and table jumps when the next-PC logic is mapped.
+(* keep_hierarchy *) module weave_seq_direct_jump (
+    input wire [3:0] op,
+    input wire [1:0] condition,
+    input wire [7:0] target, decoded,
+    output wire [7:0] npc
+);
+`include "weave_isa.vh"
+  assign npc = (op == OP_JMP && condition == JC_ALWAYS) ? target : decoded;
 endmodule
