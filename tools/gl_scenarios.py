@@ -37,9 +37,6 @@ def report(results, protocols_dir=None):
             else:
                 result = "PASS"
             rows.append((scenario, result, duration_ns(case)))
-    if not rows:
-        raise ValueError(f"{results} has no gate-level protocol or fault XML files")
-
     if protocols_dir is not None:
         expected = set()
         for path in protocols_dir.glob("*.yaml"):
@@ -48,6 +45,8 @@ def report(results, protocols_dir=None):
             expected.update(f"{path.stem}/{profile['name']}" for profile in spec.get("fault_profiles", []))
         reported = {name for name, _, _ in rows}
         rows.extend((name, "NO XML", None) for name in expected - reported)
+    if not rows:
+        raise ValueError(f"{results} has no gate-level protocol or fault scenarios")
 
     passed = sum(result == "PASS" for _, result, _ in rows)
     failed = sum(result == "FAIL" for _, result, _ in rows)
