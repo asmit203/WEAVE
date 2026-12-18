@@ -103,6 +103,7 @@ class KitModel:
         self.bcount = self.bdone = 0                   # blk_bitcnt
         self.sh = 0                                    # blk_shift
         self.sticky = 0
+        self.tx_dup_pending = 0
         self.txf.reset()
         self.rxf.reset()
 
@@ -332,8 +333,11 @@ class KitModel:
 
         # FIFOs
         wr, waddr, wdata = i["wr"], i["waddr"], i["wdata"]
+        tx_pop = sh_load_tx or target_pop
+        tx_retain = self.tx_dup_pending or b(i["pool_in"], 15)
+        self.tx_dup_pending = int(tx_retain and rst_n and not (act("tx_flush") or self.txf.empty or tx_pop))
         tx_commit = self.txf.next(rst_n, act("tx_flush"), (wr and waddr == 29) or mw_tx,
-                                  md if mw_tx else (self.tx_stage << 8) | wdata, sh_load_tx or target_pop)
+                                  md if mw_tx else (self.tx_stage << 8) | wdata, tx_pop and not tx_retain)
         rx_commit = self.rxf.next(rst_n, act("rx_flush"), auto_commit or mw_rx or act("rx_commit"),
                                   md if mw_rx else c["aligned"], (wr and waddr == 30) or self.mp)
 

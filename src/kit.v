@@ -139,6 +139,7 @@ module weave_kit #(
   wire        p_rxb  = pool_in[3], p_rxv = pool_in[4], p_rxon = pool_in[5];
   wire        p_hold = pool_in[6], p_kick = pool_in[7];
   wire [6:0]  p_ev   = pool_in[14:8];
+  wire        p_dup  = pool_in[15];
   wire [15:0] p_res  = pool_in[31:16];
   wire        rxb    = p_rxon ? p_rxb : sbit;     // RX bit stream into the shift register
   wire        rxv    = p_rxon ? p_rxv : sval;
@@ -282,10 +283,17 @@ module weave_kit #(
                   .cfg_bps(bps), .cfg_msb_first(msb), .cfg_len(len),
                   .sout(sout), .par_out(aligned), .raw(raw));
 
+  wire tx_pop = sh_load_tx | target_pop;
+  reg tx_dup_pending;
+  wire tx_retain = tx_dup_pending | p_dup;
+  always @(posedge clk)
+    if (!rst_n || acts[ACT_TX_FLUSH] || txf_empty || tx_pop) tx_dup_pending <= 1'b0;
+    else tx_dup_pending <= tx_retain;
+
   blk_fifo #(.WIDTH(32), .AW(FAW)) u_txf (
       .clk(clk), .rst_n(rst_n), .flush(acts[ACT_TX_FLUSH]),
       .push((wr && waddr == CF_KIT_R_TX_PUSH_W) | mw_tx), .din(mw_tx ? md : {tx_stage, wdata}),
-      .pop(sh_load_tx | target_pop), .dout(txf_dout), .empty(txf_empty), .full(txf_full), .level(txf_level));
+      .pop(tx_pop & ~tx_retain), .dout(txf_dout), .empty(txf_empty), .full(txf_full), .level(txf_level));
   blk_fifo #(.WIDTH(32), .AW(FAW)) u_rxf (
       .clk(clk), .rst_n(rst_n), .flush(acts[ACT_RX_FLUSH]),
       .push(auto_commit | mw_rx | acts[ACT_RX_COMMIT]), .din(mw_rx ? md : aligned),
