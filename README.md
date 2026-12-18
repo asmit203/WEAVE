@@ -1,32 +1,11 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
+# WEAVE, the chip that attacks the bus
 
-# WEAVE: protocol emulator + fault injector
+WEAVE is a reprogrammable protocol emulator and hardware fault injector for the Jane Street ASIC competition. It targets an 8×4 Tiny Tapeout slot in IHP SG13CMOS5L at 60 MHz. A host loads a YAML recipe's configuration and sequencer code over SPI. The recipe defines the pin routing, bit timing and bus decisions.
 
-Entry to the Jane Street protocol emulator ASIC competition (Tiny Tapeout, IHP SG13CMOS5L, 8x4 tiles).
+- **Reprogram it.** Apple Desktop Bus uses one recipe to time an open-drain wire, send Listen commands, read Talk replies and detect service requests. [Worked example and board bring-up](docs/info.md)
+- **Break a frame on purpose.** Stretch a SENT data interval by one tick. It still encodes a legal nibble, but the receiver rejects the frame on CRC. [Fault profiles and coverage](docs/fault_injection.md)
+- **Check the evidence.** The frozen design counts **70 protocols** against a target of **60**. At RTL, **75 protocol scenarios and 40 fault profiles** passed. Raw routed simulation recorded **107 passes and 8 X failures**. Each failing case passed with ten binary power-up patterns. That diagnostic covers the tested patterns. [Scoreboard](docs/scoreboard.md) · [Verification and reproduction](docs/verification.md)
 
-WEAVE has four parts:
-- a host-loaded config table, which wires reusable bit-level blocks into a per-protocol datapath;
-- a tiny sequencer per lane, which decides when the blocks act;
-- a target of 60+ protocols, all expressed as firmware;
-- a hardware fault injector, which can corrupt any of those protocols on purpose.
+[Protocol catalogue](PROTOCOLS.md) · [Architecture](docs/architecture.md) · [AI usage](docs/ai_usage.md)
 
-Status: **M2** (sizing): the silicon in this repo is still the M1 datapath proof (host SPI bridge,
-one lane running UART TX/RX built from generic blocks). M2 added every pool block (CRC, NRZI,
-stuffer, biphase family, pulse codec, symbol LUT, fault injector, pattern matcher) with unit
-tests, and fixed the architecture from hardened proxies: 2 lanes, a pool of 1 + 2 fault
-injectors, a packet-buffer SRAM. See [docs/architecture.md](docs/architecture.md) and
-[docs/info.md](docs/info.md) (register map).
-
-- Build plan: [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md)
-- Protocol catalogue: [PROTOCOLS.md](PROTOCOLS.md)
-- Datasheet: [docs/info.md](docs/info.md)
-
-## Credits
-
-- SRAM power step (`librelane_plugin_sram_pdn.py`, `odb_stripes.py`) and SRAM demo: Tiny Tapeout B.V. and Ken Pettit, Apache-2.0.
-- IHP SRAM behavioural model (`test/sram_model`): IHP, Apache-2.0.
-
-## What is Tiny Tapeout?
-
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your
-digital and analog designs manufactured on a real chip. To learn more and get started, visit https://tinytapeout.com.
+The SRAM power step and example come from Tiny Tapeout B.V. and Ken Pettit. The SRAM behavioural model comes from IHP. Both are Apache-2.0.
