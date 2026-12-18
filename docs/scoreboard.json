@@ -2,7 +2,7 @@
   "counted_total": 70,
   "target": 60,
   "design_set": {
-    "l2_and_l3": 18,
+    "l2_and_l3": 19,
     "total": 20
   },
   "families": {
@@ -2450,8 +2450,8 @@
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
