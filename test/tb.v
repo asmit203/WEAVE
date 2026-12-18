@@ -35,4 +35,7 @@ module tb ();
       .rst_n  (rst_n)     // not reset
   );
 
+`ifdef WEAVE_BINARY_POWERUP
+  `include "powerup.vh"
+`endif
 endmodule

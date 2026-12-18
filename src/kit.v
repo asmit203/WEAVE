@@ -139,6 +139,7 @@ module weave_kit #(
   wire        p_rxb  = pool_in[3], p_rxv = pool_in[4], p_rxon = pool_in[5];
   wire        p_hold = pool_in[6], p_kick = pool_in[7];
   wire [6:0]  p_ev   = pool_in[14:8];
+  wire        p_dup  = pool_in[15];
   wire [15:0] p_res  = pool_in[31:16];
   wire        rxb    = p_rxon ? p_rxb : sbit;     // RX bit stream into the shift register
   wire        rxv    = p_rxon ? p_rxv : sval;
@@ -282,10 +283,14 @@ module weave_kit #(
                   .cfg_bps(bps), .cfg_msb_first(msb), .cfg_len(len),
                   .sout(sout), .par_out(aligned), .raw(raw));
 
+  wire tx_fifo_pop;
+  weave_tx_dup u_tx_dup (.clk(clk), .rst_n(rst_n), .flush(acts[ACT_TX_FLUSH]),
+                         .empty(txf_empty), .request(p_dup), .pop(sh_load_tx | target_pop),
+                         .fifo_pop(tx_fifo_pop));
   blk_fifo #(.WIDTH(32), .AW(FAW)) u_txf (
       .clk(clk), .rst_n(rst_n), .flush(acts[ACT_TX_FLUSH]),
       .push((wr && waddr == CF_KIT_R_TX_PUSH_W) | mw_tx), .din(mw_tx ? md : {tx_stage, wdata}),
-      .pop(sh_load_tx | target_pop), .dout(txf_dout), .empty(txf_empty), .full(txf_full), .level(txf_level));
+      .pop(tx_fifo_pop), .dout(txf_dout), .empty(txf_empty), .full(txf_full), .level(txf_level));
   blk_fifo #(.WIDTH(32), .AW(FAW)) u_rxf (
       .clk(clk), .rst_n(rst_n), .flush(acts[ACT_RX_FLUSH]),
       .push(auto_commit | mw_rx | acts[ACT_RX_COMMIT]), .din(mw_rx ? md : aligned),
@@ -328,4 +333,19 @@ module weave_kit #(
     endcase
   end
 
+endmodule
+
+// Preserve the replay gate as a synthesis boundary. Flattening it into the
+// FIFO control allowed X values to reach the mapped FIFO during configuration.
+(* keep_hierarchy *) module weave_tx_dup (
+    input wire clk, rst_n, flush, empty, request, pop,
+    output wire fifo_pop
+);
+  reg pending;
+  wire retain = pending | request;
+
+  assign fifo_pop = pop & ~retain;
+  always @(posedge clk)
+    if (!rst_n || flush || empty || pop) pending <= 1'b0;
+    else pending <= retain;
 endmodule

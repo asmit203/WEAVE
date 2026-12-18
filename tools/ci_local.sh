@@ -6,9 +6,10 @@
 #   tt-support-tools precheck, cocotb in the IIC-OSIC-TOOLS container.
 # GitHub Actions is the final stamp at milestones only (tag milestone-*).
 #
-# Usage (host, Git Bash):  tools/ci_local.sh [--fast | --no-harden] [--committed] [project dir under DESIGNS]
+# Usage (host, Git Bash):  tools/ci_local.sh [--fast | --no-harden | --signoff] [--committed] [project dir under DESIGNS]
 #   --fast       tests only (ISA check, unit tests, cocotb RTL, lockstep, blocks): ~5 min
 #   --no-harden  reuse the last harden; run precheck + gate-level test on it
+#   --signoff   harden, metrics, submission, then precheck and top-level gate test
 #   (default)    everything: ~40 min (incl. gate-level protocols)
 #   --committed  test HEAD only (git archive), not the working tree: use it
 #                before a milestone tag, so uncommitted work cannot leak in
@@ -112,15 +113,25 @@ printf '{\n  "app": "Tiny Tapeout local (ci_local.sh)",\n  "repo": "local",\n  "
 step "tt submission"    submission.log c "cd $P/tt && $L/venv/bin/python -c \"import json; from tech import tech_map; from librelane_utils import write_pdk_json; r = json.load(open('../runs/wokwi/resolved.json')); write_pdk_json(tech_map['ihp-sg13cmos5l'], r, '../runs/wokwi/pdk.json')\" && cd $P && rm -rf tt_submission && $L/venv/bin/python tt/tt_tool.py --print-warnings --pdk ihp-sg13cmos5l && $L/venv/bin/python tt/tt_tool.py --print-stats --pdk ihp-sg13cmos5l && $L/venv/bin/python tt/tt_tool.py --create-tt-submission --pdk ihp-sg13cmos5l && ls tt_submission"
 
 # ---------------------------------------------------------------- gds.yaml: precheck
-step "precheck"         precheck.log c "
+precheck() { c "
   if [ ! -x $L/precheck-venv/bin/python ]; then
     python3 -m venv $L/precheck-venv && $L/precheck-venv/bin/pip install -q -r $P/tt/precheck/requirements.txt
   fi
   cd $P/tt/precheck && PDK_ROOT=$L/pdk PDK=ihp-sg13cmos5l $L/precheck-venv/bin/python precheck.py \
-    --gds $P/tt_submission/*.gds* --tech ihp-sg13cmos5l"
+    --gds $P/tt_submission/*.gds* --tech ihp-sg13cmos5l"; }
 
 # ---------------------------------------------------------------- gds.yaml: gl_test
-step "gate-level test"  gl.log       c "cd $P/test && cp ../tt_submission/*.v gate_level_netlist.v && make clean >/dev/null && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make && python3 -m cocotb_tools.check_results results.xml"
+gl_top() { c "cd $P/test && cp ../tt_submission/*.v gate_level_netlist.v && make clean >/dev/null && GATES=yes PDK=ihp-sg13cmos5l PDK_ROOT=$L/pdk make $* && python3 -m cocotb_tools.check_results results.xml"; }
+if [ "$MODE" = signoff ]; then
+  (FAIL=0; step "precheck" precheck.log precheck; exit "$FAIL") > "$LOG/precheck.summary" &
+  precheck_pid=$!
+  step "gate-level test" gl.log gl_top FST=-none
+  wait "$precheck_pid" || FAIL=1
+  cat "$LOG/precheck.summary"
+else
+  step "precheck" precheck.log precheck
+  step "gate-level test" gl.log gl_top
+fi
 # Not in gds.yaml: every protocol on the same netlist (~4-5 min for uart / spi / i2c)
 if [ "$MODE" != signoff ]; then   # signoff: protocol suites run per design-set row elsewhere
 step "gate-level protocols" gl_proto.log c "cd $P/test && for p in ../protocols/*.yaml; do q=\$(basename \$p .yaml); \

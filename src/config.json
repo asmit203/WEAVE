@@ -20,8 +20,8 @@
   "CLOCK_PERIOD": 16.6,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.2,
-  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.15,
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.30,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.26,
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
@@ -34,8 +34,8 @@
   "//": "The 5L PDK synth/pnr exclude lists miss the IO pad cells; ABC then uses them as 14k um2 buffers.",
   "EXTRA_EXCLUDED_CELLS": ["sg13cmos5l_IOPad*"],
 
-  "//": "WEAVE SDC: base.sdc with hold uncertainty 0.05 ns (setup keeps 0.25). See weave.sdc and docs/architecture.md D12.",
-  "PNR_SDC_FILE": "dir::weave.sdc",
+  "//": "WEAVE SDC: the PNR copy targets lower fanout. Signoff keeps the original timing constraints.",
+  "PNR_SDC_FILE": "dir::b2_pnr.sdc",
   "SIGNOFF_SDC_FILE": "dir::weave.sdc",
 
   "//": "======== IHP SRAM macros: IMEM RM_IHPSG13_1P_1024x16_c2_bm_bist, packet buffer RM_IHPSG13_1P_512x32_c2_bm_bist (D3, D4, D13) ========",
@@ -132,6 +132,22 @@
   "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 25,
   "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 25,
   "DRT_ANTENNA_REPAIR_ITERS": 5,
+
+  "//": "B2: repair loads after placement and exclude the weakest buffer from PNR insertion.",
+  "DESIGN_REPAIR_MAX_SLEW_PCT": 65,
+  "DESIGN_REPAIR_MAX_CAP_PCT": 65,
+  "PNR_EXCLUDED_CELL_FILE": "dir::b2_pnr_exclude.cells",
+
+  "//": "B2: effective PNR RC in kohm/um and pF/um, fitted against extracted nominal wire capacitance.",
+  "LAYERS_RC": {
+    "nom_*": {
+      "Metal1": {"res": 0.00084375, "cap": 0.00006878},
+      "Metal2": {"res": 0.000515, "cap": 0.00015548},
+      "Metal3": {"res": 0.000515, "cap": 0.00019667},
+      "Metal4": {"res": 0.000515, "cap": 0.00012136}
+    }
+  },
+  "SET_RC_VERBOSE": true,
 
   "//": "Repair setup again with global-route parasitics (kit readback -> sequencer register file path).",
   "RUN_POST_GRT_RESIZER_TIMING": true,

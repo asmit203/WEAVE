@@ -25,7 +25,7 @@
  * Pool -> kit, 32 bits per kit: [0] TX line, [1] take (shift), [2] TX chain
  *   on, [3] RX bit, [4] RX valid, [5] RX chain on, [6] timer hold, [7] timer
  *   kick, [14:8] events {code_err, fi_done, pulse_rx, pulse_done, stuff_err,
- *   crc_bad, crc_ok}, [15] 0, [31:16] result.
+ *   crc_bad, crc_ok}, [15] TX FIFO duplicate request, [31:16] result.
  *
  * Config fields and page registers (unit config, FI seed load, LUT table,
  * FI2 config): isa/weave_cfg.yaml (single source -> src/weave_cfg.vh).
@@ -188,12 +188,14 @@ module weave_pool #(
   always @(posedge clk)
     if (!rst_n || st_clr || act_of(k_act, st_o, A_STUFF_OFF)) st_on <= 1'b0;
     else if (act_of(k_act, st_o, A_STUFF_ON)) st_on <= 1'b1;
-  wire st_bit, st_v, st_err, fi_inh;
+  wire st_bit, st_v, st_err, fi_inh, f2_inh, f2_en;
+  wire [1:0] f2_o;
   wire r2_bit, r2_v;                                  // RX stream after NRZI
   blk_stuff u_st (.clk(clk), .rst_n(rst_n), .clear(st_clr | ~st_on),
                   .bit_in(st_rx ? r2_bit : s1[st_o % L]),
                   .bit_valid(st_rx ? r2_v : bt[st_o % L]),
-                  .inhibit(fi_inh & fi_en & fi_o == st_o), .cfg_rx(st_rx), .cfg_n(st_n),
+                  .inhibit((fi_inh & fi_en & (fi_o == st_o)) | (f2_inh & f2_en & (f2_o == st_o))),
+                  .cfg_rx(st_rx), .cfg_n(st_n),
                   .cfg_val(st_val), .cfg_any(st_any),
                   .bit_out(st_bit), .out_valid(st_v), .stall(st_stall), .stuff_err(st_err));
 
@@ -288,28 +290,28 @@ module weave_pool #(
   always @(*)
     for (k = 0; k < L; k = k + 1) l1[k] = (fi_en && fi_o == k) ? fi_line : cl[k];
 
-  wire       f2_line, f2_hold, f2_kick, f2_done, f2_en;
-  wire [1:0] f2_o;
+  wire       f2_line, f2_hold, f2_kick, f2_dup, f2_done;
   generate if (FI2) begin : g_fi2
     wire [63:0] c2;
     cfg_store #(.NB(CF_FI2_NB), .AW(3)) u_cfg2 (.clk(clk), .wr(wr && (waddr >> 3) == (CF_POOL_R_FI2_W >> 3)), .waddr(waddr[2:0]),
                                          .wdata(wdata), .q(c2));
     assign f2_o  = c2[CF_FI2_OWNER_LSB +: CF_FI2_OWNER_W];
     assign f2_en = c2[CF_FI2_EN_LSB];
-    wire f_inh, f_dup, f_act;
+    wire f_act;
     blk_fault u_fi2 (.clk(clk), .rst_n(rst_n), .arm(f2_en & act_of(k_act, f2_o, A_FI_ARM)),
                      .trig(f2_en & act_of(k_act, f2_o, A_FI_FIRE)), .bit_tick(bt[f2_o % L]),
                      .line_in(l1[f2_o % L]), .line_out(f2_line), .tmr_hold(f2_hold), .tmr_kick(f2_kick),
-                     .stuff_inh(f_inh), .dup(f_dup), .active(f_act), .fault_done(f2_done),
+                     .stuff_inh(f2_inh), .dup(f2_dup), .active(f_act), .fault_done(f2_done),
                      .cfg_type(c2[CF_FI2_TYPE_LSB +: CF_FI2_TYPE_W]), .cfg_pos(c2[CF_FI2_POS_LSB +: CF_FI2_POS_W]),
                      .cfg_mag(c2[CF_FI2_MAG_LSB +: CF_FI2_MAG_W]), .cfg_len(c2[CF_FI2_LEN_LSB +: CF_FI2_LEN_W]),
                      .cfg_repeat(c2[CF_FI2_REP_LSB +: CF_FI2_REP_W]), .cfg_rand(c2[CF_FI2_RAND_LSB]),
                      .cfg_rmask(c2[CF_FI2_RMASK_LSB +: CF_FI2_RMASK_W]), .cfg_seed(c2[CF_FI2_SEED_LSB +: CF_FI2_SEED_W]),
                      .cfg_seed_load(wr && waddr == CF_POOL_R_FI2_W + 7), .cfg_idle(c2[CF_FI2_IDLE_LSB]),
                      .cfg_bypass(c2[CF_FI2_BYP_LSB]));
-    wire _unused_f2 = &{f_inh, f_dup, f_act, c2[61:59], 1'b0};
+    wire _unused_f2 = &{f_act, c2[61:59], 1'b0};
   end else begin : g_nofi2
     assign f2_line = 1'b0; assign f2_hold = 1'b0; assign f2_kick = 1'b0; assign f2_done = 1'b0;
+    assign f2_inh = 1'b0; assign f2_dup = 1'b0;
     assign f2_o = 2'd0; assign f2_en = 1'b0;
   end endgenerate
 
@@ -362,7 +364,7 @@ module weave_pool #(
         2'd2: res = {pc_wl, pc_wv, 4'd0, pc_w};
         default: res = {lt_v, 7'd0, lt_out};
       endcase
-    assign to_kits[g*32 +: 32] = {res, 1'b0, ev,
+    assign to_kits[g*32 +: 32] = {res, (own_fi & fi_dup) | (own_f2 & f2_dup), ev,
         (own_fi & fi_kick) | (own_f2 & f2_kick), (own_fi & fi_hold) | (own_f2 & f2_hold),
         rxon, r3vv[g], r3b[g], txon, adv[g], line};
   end endgenerate
@@ -381,6 +383,6 @@ module weave_pool #(
     endcase
   end
 
-  wire _unused = &{bp_hc, bp_hv, fi_dup, fi_act, pc_idle_o, s2v, bt_d, cfg[NB-1:NB-2], 1'b0};
+  wire _unused = &{bp_hc, bp_hv, fi_act, pc_idle_o, s2v, bt_d, cfg[NB-1:NB-2], 1'b0};
 
 endmodule

@@ -207,7 +207,8 @@ def _select_fault(spec, name):
     if profile is None:
         raise WeavecError(f"{where}: unknown profile")
     _check_keys(profile, {"name", "type", "lane", "pos", "mag", "len", "repeat", "rand", "idle",
-                          "injector", "fire_at", "done_at", "params", "test", "expect", "manual_shift"}, where)
+                          "injector", "fire_at", "fire_once", "done_at", "params", "test", "expect",
+                          "manual_shift"}, where)
     expect = profile.get("expect")
     if not isinstance(expect, dict) or not (set(expect) & {"receive", "decode", "device_expect"}):
         raise WeavecError(f"{where}.expect: requires a receive, decode or device_expect reaction")
@@ -330,13 +331,18 @@ def _fault_lane(profile, lane, pool, control):
                     src[role] = "pool_line"
         lane = {**lane, "pins": pins, "mux": mux, **({"mux_b": mux_b} if mux_b else {})}
     actions = ["    nop", "    nop"] if control else ["    act fi_arm", "    act fi_fire"]
+    if profile.get("fire_once"):
+        skip = "__weavec_fi_fire_skip"
+        actions = [f"    jf fi_done, {skip}", *actions, f"{skip}:"]
     program = _insert_fault_actions(lane["program"], profile.get("fire_at", "fault_fire"), actions,
                                     f"{where}.fire_at")
     if profile["expect"].get("fi_done"):
         skip = "__weavec_fi_done_skip"
-        program = _insert_fault_actions(program, profile["done_at"],
-                                        [f"    jnf fi_done, {skip}", f"    irq {FAULT_DONE_CODE}",
-                                         "    clrf fi_done", f"{skip}:"], f"{where}.done_at")
+        report = [f"    jnf fi_done, {skip}", f"    irq {FAULT_DONE_CODE}"]
+        if not profile.get("fire_once"):
+            report.append("    clrf fi_done")
+        program = _insert_fault_actions(program, profile["done_at"], [*report, f"{skip}:"],
+                                        f"{where}.done_at")
     return {**lane, "program": program}
 
 
@@ -376,10 +382,6 @@ def compile_protocol(spec, overrides=None, fault=None, *, control=False):
         lanes = {**lanes, owner: _fault_lane(profile, lanes[owner], spec.get("pool") or {}, control)}
         mode = "unfaulted control" if control else "fault"
         out.report.append(f"{mode} {fault}: {injector} {profile['type']} on {owner}")
-        if profile["type"] == "dup":
-            out.warnings.append("dup pulses are not connected to the kit FIFO in this RTL")
-        if profile["type"] == "nostuff" and injector == "fi2":
-            out.warnings.append("fi2 stuff inhibit is not connected to the pool stuffer in this RTL")
 
     # ---- kit / thread allocation
     kits_used, threads_used = {}, {}

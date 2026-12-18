@@ -18,9 +18,16 @@
  *   2 SKEW      delay the line by 8 + k clocks, k = signed cfg_mag[3:0], for cfg_len bit times (jitter / skew +-k)
  *   3 STRETCH   `tmr_hold` high for cfg_mag cycles: the lane's bit timer pauses, so one bit is longer
  *   4 SHORTEN   `tmr_kick` pulse: the lane's bit timer ends the bit early (restarted with phase)
- *   5 NOSTUFF   `stuff_inh` pulse: the next due stuff bit is skipped (stuffing violation)
+ *   5 NOSTUFF   `stuff_inh` pulse: the open TX stuffer window on the owner lane
+ *               latches the inhibit and skips its next due stuff bit
  *   6 DROP      force the line to cfg_idle until the next `trig` (drop a frame)
- *   7 DUP       `dup` pulse: tells the lane to send the same TX FIFO word / frame again
+ *   7 DUP       `dup` pulse: keep the owner lane's current TX FIFO head for
+ *               one extra transfer. The first pop request on or after the
+ *               pulse consumes the inhibit; loading/shifting proceeds normally.
+ *               The next transfer reads the same head and pops it normally.
+ *               An empty FIFO ignores the pulse, even with a simultaneous push.
+ *               Reset or TX flush clears the inhibit. FI and FI2 act on their
+ *               own lanes; requests sharing one pending inhibit coalesce.
  * Every path through the injector has the same 8-cycle base delay (the SKEW
  * tap centre), so enabling it does not move edges by itself. FLIP, GLITCH
  * and DROP act on the input side of the delay line, so they line up with

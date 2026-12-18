@@ -50,6 +50,107 @@ pick what the requirements call for. Each entry: what, why, cost, risk, when.
 - **Cost:** option 1 ~1 h; option 2 ~2-3 h + harden.
 - **When:** final GDS step, or earlier if a harden drops below ~+1 ns.
 
+#### Freeze trial results
+
+Post-global-route design repair ran in each trial. All four routed
+baselines had zero setup, hold, DRC, LVS, and antenna violations.
+
+| Baseline recipe | Setup WS (ns) | Hold WS (ns) | Max slew | Max cap |
+|---|---:|---:|---:|---:|
+| 25% slew and cap with timing repair (97c3d98) | +4.272 | +0.133 | 46 | 27 |
+| 50% slew and cap with timing repair | +4.620 | +0.132 | 53 | 31 |
+| 75% slew and cap with timing repair | +4.496 | +0.136 | 59 | 30 |
+| 50% slew and cap with timing repair disabled | +5.030 | +0.160 | 62 | 35 |
+
+The 25% recipe gave the lowest extracted slew and capacitance counts on
+the baseline RTL. The fault-wired signoff kept both post-global-route
+repair steps and the 25% design repair margins. Run `asmit/w24_final` at `72b84c9` measured
++3.516 ns setup and +0.038 ns hold with 50 max-slew and 45 max-cap
+violations. DRC, LVS, and antenna were clean. The requested +0.13 ns hold
+margin and zero slew and capacitance targets remain open.
+
+The signoff evidence includes `final_violations.csv` with the measured pin,
+routed net, corner, limit, actual value, and driver type for each check.
+It contains 180 failing pin checks across three corners. SRAM pins drive
+48 of the capacitance failures, and core logic drives the other failing nets.
+
+The first fault-wired route had 19 distinct slew-failing nets and 45
+capacitance-failing nets. Thirteen of the slew-failing nets were driven by
+`sg13cmos5l_nor2_1`. Twenty-nine of the cap-failing nets were driven by
+`sg13cmos5l_buf_1` and the other 16 by SRAM outputs. The median routed lengths
+were 1,269 µm and 1,519 µm respectively. Across these nets, the nominal
+extracted wire capacitance was higher than the estimate used before
+post-global-route repair. The median ratios were 1.88× for slew-failing nets
+and 2.00× for cap-failing nets. The route measurements and the two SPEF values
+are in `b2_violation_groups.csv`.
+
+The full nominal SPEF comparison matched 36,799 nets between the pre-repair
+global route and detailed-route extraction. Extracted capacitance was 1.18
+times the estimate at the median and 1.64 times the estimate in aggregate.
+A nonnegative fit used global-route length by layer across the matched nets.
+On 7,294 held-out nets, the original estimate accounted for 61.1% of extracted
+capacitance in aggregate. The fitted model accounted for 96.7% and reduced
+RMSE from 12.3 fF to 3.73 fF. The full fit gave 0.15548, 0.19667, and
+0.12136 fF/um for Metal2, Metal3, and Metal4. The saved routes provided no
+Metal1 wire lengths for the fit. The calibrated trial uses those three
+coefficients during placement and routing, with the existing Metal1 cap,
+layer resistance, and via resistance. OpenRCX and the signoff SDC retain
+their original inputs.
+
+The reviewed fault RTL was routed with three first-round recipes.
+`weave.sdc` supplied the signoff constraints for each. The agreed selection
+floor is at most 46 slew and 27 cap violations, at least +1.00 ns setup and
++0.10 ns hold, and zero DRC, LVS, and antenna errors.
+
+| First-round layout | Util. | Setup WS (ns) | Hold WS (ns) | Max slew | Max cap | DRC / LVS / antenna |
+|---|---:|---:|---:|---:|---:|---:|
+| PNR-only cap 0.24 pF and transition 2.0 ns | 70.70% | +2.580 | +0.235 | 74 | 33 | 0 / 0 / 0 |
+| Earlier design repair, fanout 8, exclude `buf_1` from PNR | 71.12% | +4.161 | +0.253 | 13 | 3 | 0 / 0 / 0 |
+| Targeted post-route-estimate driver ECO | 70.09% | +3.230 | +0.213 | 10 | 15 | 0 / 0 / 0 |
+
+The earlier-repair run set both placement design-repair margins to 65% and
+the placement and global-route hold targets to +0.30 and +0.26 ns. Its
+remaining checks cover nine core-logic nets. The last round combines that
+recipe with calibrated RC in one trial and edits those nine drivers before
+detailed routing in a separate trial. OpenSTA rejected a pin-scoped
+`set_max_transition` in the PNR-only trial, which used design-wide limits.
+
+| Final-round layout | Util. | Setup WS (ns) | Hold WS (ns) | Max slew | Max cap | DRC / LVS / antenna |
+|---|---:|---:|---:|---:|---:|---:|
+| Nine-net driver ECO on the earlier-repair layout | 71.14% | +4.465 | +0.234 | 12 | 3 | 0 / 0 / 0 |
+| **Selected: calibrated RC with earlier repair** | **71.24%** | **+4.241** | **+0.244** | **5** | **1** | **0 / 0 / 0** |
+
+The selected route was the closest to the zero-violation goal after two
+rounds. It meets the agreed timing and physical floor. The original OpenRCX
+rules and signoff SDC produced the extracted checks below. The six
+worst-corner violations correspond to eight failing checks across three
+logic-driven nets, with no SRAM or Tiny Tapeout wrapper involvement.
+
+| Net | Corner | Pin | Check | Limit | Actual |
+|---|---|---|---|---:|---:|
+| `_27024_` | Fast | `_39199_/X` | Capacitance | 0.300000 pF | 0.346387 pF |
+| `_27024_` | Typical | `_39199_/X` | Capacitance | 0.300000 pF | 0.345198 pF |
+| `_27024_` | Slow | `_39199_/X` | Capacitance | 0.300000 pF | 0.344128 pF |
+| `_03346_` | Slow | `_52560_/A2` | Slew | 2.507400 ns | 2.897101 ns |
+| `_03346_` | Slow | `_52559_/Y` | Slew | 2.507400 ns | 2.895079 ns |
+| `_13794_` | Slow | `_36985_/A` | Slew | 2.507400 ns | 2.612786 ns |
+| `_13794_` | Slow | `ANTENNA_50/A` | Slew | 2.507400 ns | 2.612785 ns |
+| `_13794_` | Slow | `_36984_/Y` | Slew | 2.507400 ns | 2.606004 ns |
+
+#### Reroute with the unconditional-jump selector
+
+The `a64c377` design used the calibrated recipe in `asmit/w24_seq_signoff`.
+Utilization was 71.78%, extracted setup was +3.796 ns, and extracted
+hold was +0.238 ns. Routed DRC, LVS, antenna, and capacitance violations
+were all zero. One pin exceeded its slew limit in two corners. The
+driver is `u_pbdly.g[31].u/X` and the sink is the packet SRAM. The
+configured fanout limit of eight also had 48 reported violations.
+
+| Net | Corner | Pin | Limit | Actual |
+|---|---|---|---:|---:|
+| `pb_d[31]` | Typical | `pbuf/A_DIN[31]` | 0.476000 ns | 0.487115 ns |
+| `pb_d[31]` | Slow | `pbuf/A_DIN[31]` | 0.595200 ns | 0.752297 ns |
+
 ### B3. Hold slack margin
 - **What:** `PL_RESIZER_HOLD_SLACK_MARGIN` raised 0.1 -> 0.15 in stage 2 to clear
   6 fast-corner hold violations (pool cfg -> CRC register, -28 ps).

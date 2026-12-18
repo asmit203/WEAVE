@@ -114,6 +114,22 @@ def test_fault_coverage_uses_only_passing_yaml_profiles(tmp_path):
     assert entry["fault_coverage"] == ["parity"]
 
 
+def test_binary_powerup_cannot_satisfy_l3(tmp_path):
+    fixture(tmp_path)
+    results = tmp_path / "test"
+    protocol(tmp_path, "uart", test={"sigrok": [{"stack": "uart:rx=0"}]})
+    junit(results, "uart")
+    (results / "results_gl_uart.xml").write_text(
+        '<testsuite powerup_seed="2401"><testcase name="test_proto"/></testsuite>', encoding="utf-8")
+    board = scoreboard.scoreboard(tmp_path, results)
+    assert board["counted_total"] == 1
+    assert board["design_set"]["l2_and_l3"] == 0
+    l3 = board["protocols"][0]["profiles"][0]["evidence"]["L3"]
+    assert l3 == scoreboard.result(detail="Binary power-up is supplemental gate evidence")
+    junit(results, "gl_uart")
+    assert scoreboard.scoreboard(tmp_path, results)["design_set"]["l2_and_l3"] == 1
+
+
 def test_run_protocols_runs_configured_fault_campaign(tmp_path, monkeypatch):
     fixture(tmp_path)
     results = tmp_path / "test"

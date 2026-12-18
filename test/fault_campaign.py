@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run a campaign on the model and in one simulator, then publish per-profile evidence."""
 import argparse
+from decimal import Decimal
 from functools import partial
 import json
 import os
@@ -17,9 +18,11 @@ import run_proto  # noqa: E402
 from run_proto import weavec  # noqa: E402
 
 
-def simulate(args, profiles, scratch):
+def simulate(args, profiles, scratch, test_filter=None):
     env = {**os.environ, "PWD": str(TEST), "PROTO": args.protocol, "PROTO_D": args.params,
            "PROTO_FAULT_PROFILES": json.dumps(profiles)}
+    if test_filter is not None:
+        env["COCOTB_TEST_FILTER"] = test_filter
     scratch.unlink(missing_ok=True)
     result = subprocess.run([args.make, "COCOTB_TEST_MODULES=test_proto_fault",
                              f"COCOTB_RESULTS_FILE={scratch}", f"GATES={args.gates}"], cwd=TEST, env=env)
@@ -29,6 +32,20 @@ def simulate(args, profiles, scratch):
         cases = {}
     scratch.unlink(missing_ok=True)
     return result.returncode, cases
+
+
+def simulate_powerups(args, profiles, scratch):
+    # A fault control and its injection are independent power-up experiments.
+    cases = {}
+    status = 0
+    for index in range(len(profiles)):
+        for role in ("control", "fault"):
+            name = f"{role}_{index}"
+            rc, results = simulate(args, profiles, scratch, test_filter=f"[.]{name}$")
+            status = status or rc
+            if name in results:
+                cases[name] = results[name]
+    return status, cases
 
 
 def model_case(protocol, overrides, profile, control):
@@ -51,6 +68,16 @@ def sim_errors(cases, name, status):
     return []
 
 
+def sim_duration(case):
+    duration = case.find("./properties/property[@name='sim_time_duration']")
+    if duration is not None:
+        unit = case.find("./properties/property[@name='sim_time_unit']")
+        return Decimal(duration.attrib["value"]) if unit is not None and unit.get("value") == "ns" else None
+    if "sim_time_ns" in case.attrib:
+        return Decimal(case.attrib["sim_time_ns"])
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("protocol")
@@ -58,6 +85,7 @@ def main():
     parser.add_argument("--params", default="")
     parser.add_argument("--make", default="make")
     parser.add_argument("--gates", default="no")
+    parser.add_argument("--separate-powerups", action="store_true")
     args = parser.parse_args()
     path = ROOT / "protocols" / f"{args.protocol}.yaml"
     try:
@@ -82,16 +110,22 @@ def main():
             print(f"{args.protocol}/{profile}: L1 {role}", flush=True)
             verdicts[profile][f"L1 {role}"] = model_case(args.protocol, overrides, profile, control)
 
-    status, cases = simulate(args, profiles, folder / "fault_sim.xml")
+    run_simulation = simulate_powerups if args.separate_powerups else simulate
+    status, cases = run_simulation(args, profiles, folder / "fault_sim.xml")
     suite = ET.Element("testsuite", {"name": f"{args.protocol} L4", "tests": str(len(profiles))})
     commit = os.environ.get("WEAVE_COMMIT")
     if commit:
         suite.set("weave_commit", commit)
     failed = 0
     for i, (profile, checks) in enumerate(verdicts.items()):
+        sim_names = [f"control_{i}", f"fault_{i}"]
         for role in ("control", "fault"):
             checks[f"{target} {role}"] = sim_errors(cases, f"{role}_{i}", status)
         case = ET.SubElement(suite, "testcase", name=profile, classname=args.protocol)
+        if all(name in cases for name in sim_names):
+            durations = [sim_duration(cases[name]) for name in sim_names]
+            if None not in durations:
+                case.set("sim_time_ns", str(sum(durations)))
         errors = [f"{check}: {error}" for check, errors in checks.items() for error in errors]
         if errors:
             failed += 1
@@ -100,10 +134,14 @@ def main():
                 print(f"FAIL {profile}: {error}")
         print(f"{args.protocol}/{profile}: L4 {'FAIL' if errors else 'PASS'} (L1 + {target})")
     suite.set("failures", str(failed))
-    ET.ElementTree(suite).write(report, encoding="utf-8", xml_declaration=True)
-    summary.write_text(json.dumps({"protocol": args.protocol, "status": "FAIL" if failed else "PASS",
-                                   "commit": commit, "simulation": target, "profiles": verdicts}, indent=2) + "\n",
-                       encoding="utf-8")
+    pending_report = report.with_suffix(".xml.tmp")
+    ET.ElementTree(suite).write(pending_report, encoding="utf-8", xml_declaration=True)
+    pending_report.replace(report)
+    pending_summary = summary.with_suffix(".json.tmp")
+    summary_data = {"protocol": args.protocol, "status": "FAIL" if failed else "PASS",
+                    "commit": commit, "simulation": target, "profiles": verdicts}
+    pending_summary.write_text(json.dumps(summary_data, indent=2) + "\n", encoding="utf-8")
+    pending_summary.replace(summary)
     return int(bool(failed))
 
 

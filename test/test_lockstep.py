@@ -27,7 +27,8 @@ from pool_model import INPUTS as POOL_INPUTS, PoolModel  # noqa: E402
 from xpool_model import ROUTER_INPUTS, XPOOL_INPUTS, RouterModel, XPoolModel  # noqa: E402
 from top_model import TopModel  # noqa: E402
 from weave_asm import assemble, encode  # noqa: E402
-from test import POOL, ROUTER, XPOOL, SEQ, Pins, R, init_config, kit_page, load_program, rd, rd1, start, wr  # noqa: E402
+from test import (GCTL, POOL, ROUTER, XPOOL, SEQ, Pins, R, init_config, kit_cfg, kit_page,  # noqa: E402
+                  load_program, rd, rd1, start, uo_bit, wr)
 
 PR, PBR, GR = C.REGS["pool"], C.REGS["pbuf"], C.REGS["global"]
 PBUF = C.PAGES["pbuf"]
@@ -43,7 +44,8 @@ KIT_STATE = {"acts": "acts", "mw": "mw", "mp": "mp", "stopped": "stopped", "bank
              "prev1": "u_e1.prev", "hist": "u_s.hist", "sbit": "sbit", "sval": "sval", "bcount": "bcount",
              "bdone": "count_done", "sh": "u_sh.sh", "sticky": "sticky", "md": "md", "mport": "mport",
              "sync_state": "sync_state", "sync_drain": "sync_drain", "sync_selected": "sync_selected",
-             "sync_reload": "sync_reload", "sync_samples": "sync_samples"}
+             "sync_reload": "sync_reload", "sync_samples": "sync_samples",
+             "tx_dup_pending": "u_tx_dup.pending"}
 
 STATE = ("halt", "sig", "db", "tbl", "cnt", "v1", "v2", "v3", "t1", "t2", "t3", "p1", "p2", "p3",
          "ir", "kb3", "cf3", "db3", "irqc", "tsl", "tsc", "dsel", "commit", "tbl_sh", "h_pend")
@@ -158,6 +160,9 @@ class Lockstep:
     def __init__(self, dut, kits=False, pool=False, xr=False):
         self.dut, self.s = dut, dut.user_project.u_seq
         self.m = SeqModel(T=T, K=4)
+        # The instruction SRAM persists across cocotb tests in one simulator.
+        imem = dut.user_project.imem.i_SRAM_1P_behavioral_bm_bist
+        self.m.mem = [to_int(imem.memory[i].value)[0] for i in range(len(self.m.mem))]
         self.kh = [dut.user_project.g_kit[k].u_kit for k in range(4)] if kits else []
         self.km = [KitModel(kid=k) for k in range(len(self.kh))]
         self.kev = [0] * len(self.kh)          # sticky events seen per kit
@@ -436,6 +441,140 @@ async def test_host_slot_keeps_thread_zero_redirect(dut):
 @cocotb.test()
 async def test_idle_slot_keeps_thread_one_redirect(dut):
     await check_non_thread_slot_redirect(dut, 1, C.THREADS + 1, C.THREADS)
+
+
+async def start_fault_lockstep(dut):
+    pins = await start(dut)
+    ls = Lockstep(dut, kits=True, pool=True)
+    for h in ls.kh:
+        for fifo in (h.u_txf, h.u_rxf):
+            for j in range(2):
+                fifo.mem[j].value = 0
+    cocotb.start_soon(ls.run())
+    await init_config(pins)
+    await ClockCycles(dut.clk, 10)
+    ls.full = True
+    return pins, ls
+
+
+async def push_tx(pins, lane, word):
+    data = word.to_bytes(4, "little")
+    await wr(pins, kit_page(lane) + R("kit", "tx_stage"), data[1:] + data[:1])
+
+
+@cocotb.test()
+async def test_dup_lockstep(dut):
+    """FI on kit 0 coincides with a load. FI2 on kit 1 precedes its load."""
+    pins, ls = await start_fault_lockstep(dut)
+    await wr(pins, POOL, C.pack("pool", fi_en=1, fi_o=0, fi_type=7, fi_byp=1))
+    await wr(pins, POOL + R("pool", "fi2"), C.pack("fi2", en=1, owner=1, type=7, byp=1))
+    await wr(pins, SEQ + R("seq", "kit", "rw"), [4, 0])  # thread 1 -> kit 1
+    for lane, delay in enumerate(("", "nop")):
+        program = assemble(f"""
+            act fi_arm
+            act fi_fire
+            wait fi_done
+            wait tx_full
+            act sh_load_tx
+            act fi_arm
+            act fi_fire
+            nop
+            {delay}
+            act sh_load_tx
+            act sh_load_tx
+            halt
+        """)
+        await load_program(pins, 64 * lane, program)
+        await wr(pins, SEQ + R("seq", "base") + lane, 4 * lane)
+    for lane in (0, 1):
+        await write_slots(pins, [lane] * 8)
+        await wr(pins, SEQ + R("seq", "halt", "rw"), 0x3F ^ (1 << lane))
+        await ClockCycles(dut.clk, 50)  # injector fires while the FIFO is empty
+        kit = ls.kh[lane]
+        assert ls.km[lane].tx_dup_pending == 0
+
+        async def loads():
+            trace, requests = [], []
+            popping = False
+            for _ in range(1600):
+                await RisingEdge(dut.clk)
+                await ReadOnly()
+                if popping:
+                    trace.append((int(kit.raw.value), int(kit.txf_level.value)))
+                    if len(trace) == 3:
+                        return trace, requests
+                popping = bool(kit.u_tx_dup.pop.value)
+                mask = sum(int(h.p_dup.value) << k for k, h in enumerate(ls.kh))
+                if mask:
+                    requests.append((mask, int(popping)))
+            raise AssertionError(f"kit {lane}: timed out waiting for TX loads")
+
+        capture = cocotb.start_soon(loads())
+        await push_tx(pins, lane, 0x12345678)
+        await push_tx(pins, lane, 0xA5A50000 + lane)
+        trace, requests = await capture
+        assert requests == [(1 << lane, int(lane == 0))]
+        assert trace == [(0x12345678, 1), (0xA5A50000 + lane, 1), (0xA5A50000 + lane, 0)]
+        await ClockCycles(dut.clk, 10)
+
+
+@cocotb.test()
+async def test_fi2_nostuff_lockstep(dut):
+    """Exercise the top-level TX stuffer. Shipped stuffer users only destuff RX."""
+    pins, ls = await start_fault_lockstep(dut)
+    program = assemble("""
+        act tmr_stop
+        act coder_reset
+        act stuff_on
+        act fi_arm
+        act fi_fire
+        nop
+        act tmr_restart, sh_load_tx
+        wait sig3
+    """)
+    for k in (0, 1):
+        await wr(pins, kit_page(k), kit_cfg(div=64 * 256, rmisc=0x11,
+                                          smx12=C.mux_sel(12, "pool_line_b")))
+        await load_program(pins, 64 * k, program)
+
+    for lane, owner, expected in ((0, 1, [0, 0, 0, 1, 0, 0]),
+                                  (0, 0, [0, 0, 0, 0, 0, 1]),
+                                  (1, 1, [0, 0, 0, 0, 0, 1])):
+        await wr(pins, SEQ + R("seq", "halt", "rw"), 0x3F)
+        await wr(pins, POOL, C.pack("pool", st_en=1, st_o=lane, st_n=3))
+        await wr(pins, POOL + R("pool", "fi2"), C.pack("fi2", en=1, owner=owner, type=5, byp=1))
+        router = [0] * C.BLOCKS["router"]["nbytes"]
+        router[0], router[7] = 4 * lane + 2, 1
+        await wr(pins, ROUTER, router)
+        ls.full = False
+        dut.rst_n.value = 0
+        await ClockCycles(dut.clk, 10)
+        dut.rst_n.value = 1
+        await ClockCycles(dut.clk, 10)
+        ls.full = True
+        await wr(pins, SEQ + R("seq", "base") + 1, 4)
+        await wr(pins, SEQ + R("seq", "kit", "rw"), [4, 0])
+        await write_slots(pins, [0, 1] * 4)
+        await wr(pins, GCTL, 1)
+        await push_tx(pins, lane, 0xFFFFFFE0)
+
+        async def sample_stuffer():
+            bits = []
+            for _ in range(1500):
+                await RisingEdge(dut.clk)
+                await ReadOnly()
+                if int(ls.ph.u_st.out_valid.value):
+                    await ClockCycles(dut.clk, 8)
+                    await ReadOnly()
+                    bits.append(uo_bit(dut, 0))
+                    if len(bits) == len(expected):
+                        return bits
+            raise AssertionError("timed out waiting for TX stuffer pin output")
+
+        capture = cocotb.start_soon(sample_stuffer())
+        await wr(pins, SEQ + R("seq", "halt", "rw"), 0x3C)
+        assert await capture == expected, f"stuffer kit {lane}, FI2 kit {owner}"
+        await ClockCycles(dut.clk, 1)
 
 
 async def host_traffic(pins, rng, rounds):

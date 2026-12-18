@@ -31,9 +31,21 @@ position and magnitude and reloads the seed after the image reset.
 | `skew` | Select a different delay tap for `len` bit strobes. `mag` encodes the signed four-bit skew. |
 | `stretch` | Hold the owner kit's timer for `mag` core clocks. Zero represents 256 clocks. |
 | `shorten` | Kick the timer, which reloads its configured phase. The effect depends on the phase and kick time. |
-| `nostuff` | Pulse the primary injector's inhibit input to the same kit's hardware stuffer. Time the pulse to the stuff decision. |
+| `nostuff` | Either injector can inhibit the TX stuffer it owns. Pulse during the open stuffing window before the due stuff decision. |
 | `drop` | Hold the output at `idle` until another trigger. |
-| `dup` | Generate the injector's duplicate pulse. The frozen chip leaves this pulse unconnected to the lane FIFO. |
+| `dup` | Either injector can suppress one pop of its owner's current TX FIFO head. The shifter still loads the word and the next transfer reads the same head. An empty FIFO ignores the pulse. |
+
+The DUP pop gate keeps its own synthesis hierarchy. With the gate flattened,
+the mapped UART startup trace showed an X in the host address on a write at
+11.624 µs and in kit 0's TX FIFO write pointer one clock later. The reference
+netlist decoded the same SPI write as `0x0107`, a kit configuration byte.
+The FIFO push register is at `0x011d`. The sequencer was halted, both its
+configuration write and kit MOV write were low, and protocol outputs were
+disabled. The host address comes from reset SPI state, serialized address
+bits and a byte increment. In binary hardware those inputs select the
+configuration register independent of unprogrammed kit or fault state.
+Preserving the hierarchy eliminates this propagation in the synthesized UART
+test. UART also passes the DUP fault and its unfaulted control on that netlist.
 
 Put `fire_at` on the owning lane's existing sequencer program. It defaults to
 `fault_fire`. The compiler inserts separate `act fi_arm` and `act fi_fire`
@@ -42,6 +54,11 @@ both actions. Place the label after the idle wait and before the first timer
 restart when possible. The actions occupy two thread slots and the line injector
 adds eight clocks before pin routing. An insertion within a live frame can also
 change the intervals between edges.
+
+Use `fire_once: true` for a recurring label that should fire only until the
+first injector completion. This leaves the lane's sticky `fi_done` set so it
+can guard the hook on subsequent visits. The UART DUP profile uses this guard
+to replay the first word and then drain the rest of the TX FIFO.
 
 Line faults need a pin driven by `sout` or `pool_line`. The compiler selects the
 pool line in the corresponding output mux. `seq_pins` selects SETP directly, so
@@ -88,6 +105,11 @@ I²C target fixture has a configurable SCL watchdog. A high or low timeout abort
 the address transaction and the controller observes a NACK. The watchdog limit
 belongs to the fixture.
 
+CAN, HDLC and USB low speed use the hardware stuffer in RX mode. Their TX
+programs therefore cannot demonstrate `nostuff`. The top-level lockstep test
+configures a TX stuffer, observes the resulting bit stream on a pin, and tests
+FI2 on each of two kits and with a mismatched stuffer owner.
+
 `make proto-fault P=uart_selftest` runs the on-chip UART loopback demonstration.
 The RX sequencer computes parity and checks the stop bit. It pushes `0x100` for
 bad parity or `0x200` for a bad stop bit into its FIFO, and the control returns
@@ -95,6 +117,7 @@ the received payload. The host reads those status words over SPI.
 
 | Protocol | Profile | Type | Expected reaction | Detected by |
 | --- | --- | --- | --- | --- |
+| UART | `duplicate_tx_word` | `dup` | Receives `55 55` in place of `55` | UART pin oracle, Sigrok and WEAVE RX FIFO |
 | HDLC | `fcs_bit_stretch` | `stretch` | Rejects the octet-aligned frame after an FCS mismatch | Independent HDLC pin decoder |
 | HDLC | `stuffed_run_stretch` | `stretch` | Rejects a run of six ones in the frame body | Independent HDLC pin decoder |
 | HDLC | `off_grid_kick` | `shorten` | Rejects a run that falls off the bit grid | Independent HDLC pin decoder |

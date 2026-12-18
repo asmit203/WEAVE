@@ -517,7 +517,8 @@ class PoolModel:
                 res = self.lt.out_valid << 15 | self.lt.out
             kick = (own_fi and self.fi.tmr_kick) or (own_f2 and self.f2.tmr_kick)
             hold = (own_fi and self.fi.tmr_hold) or (own_f2 and self.f2.tmr_hold)
-            low = [line, adv[g], txon, r3b[g], r3v[g], rxon, hold, kick] + ev + [0]
+            dup = (own_fi and self.fi.dup) or (own_f2 and self.f2.dup)
+            low = [line, adv[g], txon, r3b[g], r3v[g], rxon, hold, kick] + ev + [dup]
             w = sum(int(bool(b)) << i for i, b in enumerate(low)) | res << 16
             to_kits |= w << (32 * g)
 
@@ -602,7 +603,8 @@ class PoolModel:
         self.st.step(rst_n, st_clr | (1 - self.st_on),
                      c["r2b"][st_o] if st_rx else c["s1"][st_o],
                      c["r2v"][st_o] if st_rx else bt[st_o],
-                     self.fi.stuff_inh & f["fi_en"] & int(fi_o == st_o),
+                     (self.fi.stuff_inh & f["fi_en"] & int(fi_o == st_o)) |
+                     (self.f2.stuff_inh & f["f2_en"] & int(f2_o == st_o)),
                      st_rx, f["st_n"], f["st_val"], f["st_any"])
         nz_rx = f["nz_rx"]
         self.nz.step(rst_n, act(nz_o, A_CODER_RESET),

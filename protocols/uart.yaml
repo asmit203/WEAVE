@@ -136,6 +136,22 @@ fault_profiles:
       receive: {expect_list: [], min_invalid: 1, max_invalid: 1}
       sigrok: []
       fi_done: true
+  - name: duplicate_tx_word
+    type: dup
+    lane: tx
+    fire_once: true
+    done_at: fault_complete
+    params: {period: 48}
+    test: {data: [0x55], timeout_cycles: 3000}
+    expect:
+      decode: {expect_list: [0x55, 0x55]}
+      receive: {expect_list: [0x55, 0x55]}
+      sigrok:
+        - pins: [TXD]
+          stack: "uart:rx=0:baudrate={baud}:data_bits=8:parity=none:stop_bits=1.0"
+          ann: uart=rx-data:rx-parity-err:rx-warnings
+          expect: ['55', '55']
+      fi_done: true
   - name: stop_flip
     type: flip
     lane: tx

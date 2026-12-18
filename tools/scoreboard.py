@@ -124,7 +124,7 @@ def result(status="-", commit=None, detail=None):
     return {"status": status, "commit": commit, "detail": detail}
 
 
-def xml_result(path):
+def xml_result(path, *, raw_gate=False):
     if not path.exists():
         return result()
     try:
@@ -133,6 +133,8 @@ def xml_result(path):
         return result("FAIL", detail="Invalid JUnit XML")
     if root.tag not in {"testsuite", "testsuites"}:
         return result("FAIL", detail="Invalid JUnit XML root")
+    if raw_gate and root.get("powerup_seed") is not None:
+        return result(detail="Binary power-up is supplemental gate evidence")
     commit = root.get("weave_commit")
     cases = list(root.iter("testcase"))
     for case in cases:
@@ -204,7 +206,7 @@ def reviewed_oracle(row, test):
 def protocol_entry(row, spec, protocol, results):
     l1 = recorded_result(evidence_path(results, protocol, "l1.json"))
     l2 = xml_result(results / f"results_{protocol}.xml")
-    l3 = xml_result(results / f"results_gl_{protocol}.xml")
+    l3 = xml_result(results / f"results_gl_{protocol}.xml", raw_gate=True)
     l4_path = results / f"results_fault_{protocol}.xml"
     l4 = xml_result(l4_path)
     if l2["status"] == "-":
@@ -287,7 +289,9 @@ def scoreboard(root, results):
 
 
 def write_json(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    pending = path.with_suffix(path.suffix + ".tmp")
+    pending.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    pending.replace(path)
 
 
 def failure_line(log):
@@ -336,14 +340,14 @@ def run_protocols(root, commit, protocols=None, simulator=None):
                                 f"COCOTB_RESULTS_FILE={scratch.name}", f"PROTO={name}", "PROTO_D="],
                                cwd=results, env=env, stdout=log_file, stderr=subprocess.STDOUT)
         if scratch.exists():
-            scratch.replace(l2_xml)
             try:
-                tree = ET.parse(l2_xml)
+                tree = ET.parse(scratch)
                 if commit:
                     tree.getroot().set("weave_commit", commit)
-                    tree.write(l2_xml, encoding="utf-8", xml_declaration=True)
+                    tree.write(scratch, encoding="utf-8", xml_declaration=True)
             except ET.ParseError:
                 pass  # Report invalid XML alongside the other results.
+            scratch.replace(l2_xml)
             l2 = xml_result(l2_xml)
         else:
             rtl_log = log_path.read_text(encoding="utf-8", errors="replace")[len(log):]
