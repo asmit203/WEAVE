@@ -137,6 +137,20 @@ logic-driven nets, with no SRAM or Tiny Tapeout wrapper involvement.
 | `_13794_` | Slow | `ANTENNA_50/A` | Slew | 2.507400 ns | 2.612785 ns |
 | `_13794_` | Slow | `_36984_/Y` | Slew | 2.507400 ns | 2.606004 ns |
 
+#### Reroute with the unconditional-jump selector
+
+The `a64c377` design used the calibrated recipe in `asmit/w24_seq_signoff`.
+Utilization was 71.78%, extracted setup was +3.796 ns, and extracted
+hold was +0.238 ns. Routed DRC, LVS, antenna, and capacitance violations
+were all zero. One pin exceeded its slew limit in two corners. The
+driver is `u_pbdly.g[31].u/X` and the sink is the packet SRAM. The
+configured fanout limit of eight also had 48 reported violations.
+
+| Net | Corner | Pin | Limit | Actual |
+|---|---|---|---:|---:|
+| `pb_d[31]` | Typical | `pbuf/A_DIN[31]` | 0.476000 ns | 0.487115 ns |
+| `pb_d[31]` | Slow | `pbuf/A_DIN[31]` | 0.595200 ns | 0.752297 ns |
+
 ### B3. Hold slack margin
 - **What:** `PL_RESIZER_HOLD_SLACK_MARGIN` raised 0.1 -> 0.15 in stage 2 to clear
   6 fast-corner hold violations (pool cfg -> CRC register, -28 ps).
