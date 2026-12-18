@@ -116,10 +116,14 @@ def main():
                 print(f"FAIL {profile}: {error}")
         print(f"{args.protocol}/{profile}: L4 {'FAIL' if errors else 'PASS'} (L1 + {target})")
     suite.set("failures", str(failed))
-    ET.ElementTree(suite).write(report, encoding="utf-8", xml_declaration=True)
-    summary.write_text(json.dumps({"protocol": args.protocol, "status": "FAIL" if failed else "PASS",
-                                   "commit": commit, "simulation": target, "profiles": verdicts}, indent=2) + "\n",
-                       encoding="utf-8")
+    pending_report = report.with_suffix(".xml.tmp")
+    ET.ElementTree(suite).write(pending_report, encoding="utf-8", xml_declaration=True)
+    pending_report.replace(report)
+    pending_summary = summary.with_suffix(".json.tmp")
+    summary_data = {"protocol": args.protocol, "status": "FAIL" if failed else "PASS",
+                    "commit": commit, "simulation": target, "profiles": verdicts}
+    pending_summary.write_text(json.dumps(summary_data, indent=2) + "\n", encoding="utf-8")
+    pending_summary.replace(summary)
     return int(bool(failed))
 
 

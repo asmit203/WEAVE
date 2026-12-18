@@ -287,7 +287,9 @@ def scoreboard(root, results):
 
 
 def write_json(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    pending = path.with_suffix(path.suffix + ".tmp")
+    pending.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    pending.replace(path)
 
 
 def failure_line(log):
@@ -336,14 +338,14 @@ def run_protocols(root, commit, protocols=None, simulator=None):
                                 f"COCOTB_RESULTS_FILE={scratch.name}", f"PROTO={name}", "PROTO_D="],
                                cwd=results, env=env, stdout=log_file, stderr=subprocess.STDOUT)
         if scratch.exists():
-            scratch.replace(l2_xml)
             try:
-                tree = ET.parse(l2_xml)
+                tree = ET.parse(scratch)
                 if commit:
                     tree.getroot().set("weave_commit", commit)
-                    tree.write(l2_xml, encoding="utf-8", xml_declaration=True)
+                    tree.write(scratch, encoding="utf-8", xml_declaration=True)
             except ET.ParseError:
                 pass  # Report invalid XML alongside the other results.
+            scratch.replace(l2_xml)
             l2 = xml_result(l2_xml)
         else:
             rtl_log = log_path.read_text(encoding="utf-8", errors="replace")[len(log):]
