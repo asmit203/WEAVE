@@ -84,6 +84,19 @@ post-global-route repair. The median ratios were 1.88× for slew-failing nets
 and 2.00× for cap-failing nets. The route measurements and the two SPEF values
 are in `b2_violation_groups.csv`.
 
+The full nominal SPEF comparison matched 36,799 nets between the pre-repair
+global route and detailed-route extraction. Extracted capacitance was 1.18
+times the estimate at the median and 1.64 times the estimate in aggregate.
+A nonnegative fit used global-route length by layer across the matched nets.
+On 7,294 held-out nets, the original estimate accounted for 61.1% of extracted
+capacitance in aggregate. The fitted model accounted for 96.7% and reduced
+RMSE from 12.3 fF to 3.73 fF. The full fit gave 0.15548, 0.19667, and
+0.12136 fF/um for Metal2, Metal3, and Metal4. The saved routes provided no
+Metal1 wire lengths for the fit. The calibrated trial uses those three
+coefficients during placement and routing, with the existing Metal1 cap,
+layer resistance, and via resistance. OpenRCX and the signoff SDC retain
+their original inputs.
+
 ### B3. Hold slack margin
 - **What:** `PL_RESIZER_HOLD_SLACK_MARGIN` raised 0.1 -> 0.15 in stage 2 to clear
   6 fast-corner hold violations (pool cfg -> CRC register, -28 ps).
