@@ -97,6 +97,24 @@ coefficients during placement and routing, with the existing Metal1 cap,
 layer resistance, and via resistance. OpenRCX and the signoff SDC retain
 their original inputs.
 
+The reviewed fault RTL was routed with three first-round recipes.
+`weave.sdc` supplied the signoff constraints for each. The agreed selection
+floor is at most 46 slew and 27 cap violations, at least +1.00 ns setup and
++0.10 ns hold, and zero DRC, LVS, and antenna errors.
+
+| First-round layout | Util. | Setup WS (ns) | Hold WS (ns) | Max slew | Max cap | DRC / LVS / antenna |
+|---|---:|---:|---:|---:|---:|---:|
+| PNR-only cap 0.24 pF and transition 2.0 ns | 70.70% | +2.580 | +0.235 | 74 | 33 | 0 / 0 / 0 |
+| Earlier design repair, fanout 8, exclude `buf_1` from PNR | 71.12% | +4.161 | +0.253 | 13 | 3 | 0 / 0 / 0 |
+| Targeted post-route-estimate driver ECO | 70.09% | +3.230 | +0.213 | 10 | 15 | 0 / 0 / 0 |
+
+The earlier-repair run set both placement design-repair margins to 65% and
+the placement and global-route hold targets to +0.30 and +0.26 ns. Its
+remaining checks cover nine core-logic nets. The last round combines that
+recipe with calibrated RC in one trial and edits those nine drivers before
+detailed routing in a separate trial. OpenSTA rejected a pin-scoped
+`set_max_transition` in the PNR-only trial, which used design-wide limits.
+
 ### B3. Hold slack margin
 - **What:** `PL_RESIZER_HOLD_SLACK_MARGIN` raised 0.1 -> 0.15 in stage 2 to clear
   6 fast-corner hold violations (pool cfg -> CRC register, -28 ps).
