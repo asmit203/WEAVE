@@ -115,6 +115,28 @@ recipe with calibrated RC in one trial and edits those nine drivers before
 detailed routing in a separate trial. OpenSTA rejected a pin-scoped
 `set_max_transition` in the PNR-only trial, which used design-wide limits.
 
+| Final-round layout | Util. | Setup WS (ns) | Hold WS (ns) | Max slew | Max cap | DRC / LVS / antenna |
+|---|---:|---:|---:|---:|---:|---:|
+| Nine-net driver ECO on the earlier-repair layout | 71.14% | +4.465 | +0.234 | 12 | 3 | 0 / 0 / 0 |
+| **Selected: calibrated RC with earlier repair** | **71.24%** | **+4.241** | **+0.244** | **5** | **1** | **0 / 0 / 0** |
+
+The selected route was the closest to the zero-violation goal after two
+rounds. It meets the agreed timing and physical floor. The original OpenRCX
+rules and signoff SDC produced the extracted checks below. The six
+worst-corner violations correspond to eight failing checks across three
+logic-driven nets, with no SRAM or Tiny Tapeout wrapper involvement.
+
+| Net | Corner | Pin | Check | Limit | Actual |
+|---|---|---|---|---:|---:|
+| `_27024_` | Fast | `_39199_/X` | Capacitance | 0.300000 pF | 0.346387 pF |
+| `_27024_` | Typical | `_39199_/X` | Capacitance | 0.300000 pF | 0.345198 pF |
+| `_27024_` | Slow | `_39199_/X` | Capacitance | 0.300000 pF | 0.344128 pF |
+| `_03346_` | Slow | `_52560_/A2` | Slew | 2.507400 ns | 2.897101 ns |
+| `_03346_` | Slow | `_52559_/Y` | Slew | 2.507400 ns | 2.895079 ns |
+| `_13794_` | Slow | `_36985_/A` | Slew | 2.507400 ns | 2.612786 ns |
+| `_13794_` | Slow | `ANTENNA_50/A` | Slew | 2.507400 ns | 2.612785 ns |
+| `_13794_` | Slow | `_36984_/Y` | Slew | 2.507400 ns | 2.606004 ns |
+
 ### B3. Hold slack margin
 - **What:** `PL_RESIZER_HOLD_SLACK_MARGIN` raised 0.1 -> 0.15 in stage 2 to clear
   6 fast-corner hold violations (pool cfg -> CRC register, -28 ps).
