@@ -2,7 +2,7 @@
   "counted_total": 70,
   "target": 60,
   "design_set": {
-    "l2_and_l3": 19,
+    "l2_and_l3": 18,
     "total": 20
   },
   "families": {
@@ -42,28 +42,75 @@
             "receive framing error",
             "clock mismatch"
           ],
-          "fault_coverage": null,
-          "commit_verified": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+          "fault_coverage": [
+            "parity_flip",
+            "duplicate_tx_word",
+            "stop_flip"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "uart"
             },
             "L2": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": null
+            }
+          },
+          "reason": null
+        },
+        {
+          "yaml": "uart_selftest",
+          "extends": "uart",
+          "roles": [
+            "transmitter",
+            "receiver"
+          ],
+          "speeds": [
+            "1.25 Mbaud (8E1)"
+          ],
+          "independent_oracle": null,
+          "oracle": "UART pin decoder and receiver-generated status words",
+          "fault_profile": null,
+          "fault_coverage": [
+            "parity_flag",
+            "framing_flag"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
+          "evidence": {
+            "L1": {
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": null,
+              "protocol": "uart_selftest"
+            },
+            "L2": {
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": null
+            },
+            "L3": {
+              "status": "FAIL",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": "Cannot convert Logic('X') to int"
+            },
+            "L4": {
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -93,22 +140,22 @@
           "oracle": "sigrok modbus + own model (frames.decode_modbus, DE timing)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "modbus_rtu"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -143,22 +190,22 @@
           "oracle": "sigrok lin + own model (frames.decode_lin)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "lin"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -193,22 +240,22 @@
           "oracle": "sigrok dmx512 + own model (frames.decode_dmx)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "dmx512"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -243,22 +290,22 @@
           "oracle": "sigrok midi",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "midi"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -292,22 +339,22 @@
           "oracle": "own model (bench.irda_oracle: pulse width and bit grid)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "irda_sir"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -344,22 +391,22 @@
             "card signals error on terminal character"
           ],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "iso7816_t0"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -394,22 +441,22 @@
           "oracle": "own model (frames.decode_sbus) + sigrok uart (inverted)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "sbus"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -445,22 +492,22 @@
           "oracle": "own model (frames.decode_profibus, DE timing) + sigrok uart",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "profibus_dp"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -496,22 +543,22 @@
           "oracle": "own model (frames.decode_iolink)",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "iolink"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -545,22 +592,22 @@
           "oracle": "own model (frames.decode_updi on the bus) + target model",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "updi"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -594,22 +641,22 @@
           "oracle": "own model (frames.decode_dwire on the bus) + target model",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "debugwire"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -644,22 +691,22 @@
           "oracle": "own model (frames.decode_crsf) + sigrok uart",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "crsf"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -692,28 +739,31 @@
           "independent_oracle": null,
           "oracle": "sigrok spi",
           "fault_profile": null,
-          "fault_coverage": null,
-          "commit_verified": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+          "fault_coverage": [
+            "mosi_bit_flip",
+            "mosi_sample_glitch"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "spi"
             },
             "L2": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -742,22 +792,22 @@
           "oracle": "sigrok spi",
           "fault_profile": null,
           "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "spi_target"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -790,28 +840,31 @@
           "independent_oracle": null,
           "oracle": "sigrok spi, spiflash",
           "fault_profile": null,
-          "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "fault_coverage": [
+            "address_msb_flip",
+            "address_low_byte_glitch"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "spi_flash_read"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -840,22 +893,22 @@
           "oracle": "sigrok microwire",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "microwire"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -890,22 +943,22 @@
           "oracle": "SICK SSI sections 2.2 and 2.4 encoder and pin model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "ssi"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -941,22 +994,22 @@
           "oracle": "independent BiSS C rev D2 frame and AN3 CRC-6 model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "biss_c"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -992,22 +1045,22 @@
           "oracle": "TI TIDUAL5 section 5.3 and Analog Devices AN-2634 wire model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "endat_22"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1041,28 +1094,31 @@
           "independent_oracle": null,
           "oracle": "sigrok i2s and UM11732 pin timing",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "left_sign_flip",
+            "right_sample_glitch"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "i2s"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -1082,22 +1138,22 @@
           "oracle": "sigrok i2s and UM11732 pin timing",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "i2s_target"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1131,22 +1187,22 @@
           "oracle": "sigrok tdm_audio and one-bit DSP-mode frame sync model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "tdm"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1183,22 +1239,22 @@
           "oracle": "TI PCMD3140 Figure 7-15 pin model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "pdm"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1232,22 +1288,22 @@
           "oracle": "SFF-8485 pin model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "sgpio"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1282,22 +1338,22 @@
           "oracle": "XY2-100 protocol description p. 2 pin model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "xy2_100"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1331,22 +1387,22 @@
           "oracle": "PSX-SPX controller port model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "psx"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1380,22 +1436,22 @@
           "oracle": "sigrok nes_gamepad (NES), sigrok spi and pad model (SNES)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "nes_snes"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1430,23 +1486,23 @@
           "oracle": "sigrok mdio and IEEE 802.3 PHY turnaround model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "mdio"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
-              "detail": null
+              "status": "FAIL",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": "Cannot convert Logic('X') to int"
             },
             "L4": {
               "status": "-",
@@ -1479,28 +1535,31 @@
           "independent_oracle": null,
           "oracle": "sigrok jtag and IEEE 1149.1 TAP model",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "tck_low_stretch",
+            "tck_high_restart"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "jtag"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -1532,28 +1591,31 @@
             "AP WAIT",
             "AP FAULT"
           ],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "turnaround_stretch",
+            "read_parity_clock_restart"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "swd"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -1583,23 +1645,23 @@
           "oracle": "sigrok avr_pdi plus XMEGA AU sections 32.3–32.5 enable and turnaround model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "avr_pdi"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
-              "detail": null
+              "status": "FAIL",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": "Cannot convert Logic('X') to int"
             },
             "L4": {
               "status": "-",
@@ -1633,22 +1695,22 @@
           "oracle": "Microchip DS41390C sections 4.2 and 4.3 pin model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "pic_icsp"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1682,28 +1744,31 @@
           "independent_oracle": null,
           "oracle": "sigrok i2c",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+          "fault_coverage": [
+            "high_timeout",
+            "low_timeout"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "i2c"
             },
             "L2": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -1723,22 +1788,22 @@
           "oracle": "sigrok i2c",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "i2c_target"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1774,22 +1839,22 @@
             "clock-low timeout"
           ],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "smbus"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1824,22 +1889,22 @@
           "oracle": "sigrok ps2 for device frames and PS/2 host turnaround model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "ps2"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1872,28 +1937,31 @@
           "independent_oracle": null,
           "oracle": "sigrok onewire_link + onewire_network, DS18B20 target model",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "invert_reset",
+            "command_drop"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "onewire"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -1912,22 +1980,22 @@
           "oracle": "sigrok onewire_link + onewire_network, DS2431 target model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "onewire_overdrive"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -1963,22 +2031,22 @@
             "missing response"
           ],
           "fault_coverage": null,
-          "commit_verified": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "hdq"
             },
             "L2": {
               "status": "PASS",
-              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2015,22 +2083,22 @@
             "arbitration loss and retry"
           ],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "cec"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2064,22 +2132,22 @@
           "oracle": "Commodore 64 Programmer's Reference Guide, chapter 6, figure 6-4 and Serial Bus Timing",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "commodore_iec"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2114,22 +2182,22 @@
           "oracle": "Apple Guide to the Macintosh Family Hardware chapter 8, Table 8-14",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "apple_adb"
             },
             "L2": {
               "status": "PASS",
-              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2163,22 +2231,22 @@
           "oracle": "sigrok swim plus UM0470 entry and parity checks",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "swim"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2211,28 +2279,31 @@
           "independent_oracle": null,
           "oracle": "sigrok rgb_led_ws281x (RGB fields) and independent Worldsemi/SK6812 timing and word model",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "fault_coverage": [
+            "high_pulse_stretch",
+            "pixel_drop"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "ws2812"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -2263,22 +2334,22 @@
           "oracle": "independent Betaflight DShot frame and timing model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "dshot"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2312,22 +2383,22 @@
           "oracle": "independent RC CPPM edge-interval model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "rc_ppm"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2361,18 +2432,21 @@
           "independent_oracle": null,
           "oracle": "sigrok ir_nec (address, command, inverses and repeat)",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "0354a98e294883431303ed4bc42e40338fddca13",
+          "fault_coverage": [
+            "missing_leader",
+            "split_data_mark"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "0354a98e294883431303ed4bc42e40338fddca13",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "nec_ir"
             },
             "L2": {
               "status": "PASS",
-              "commit": "0354a98e294883431303ed4bc42e40338fddca13",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
@@ -2381,8 +2455,8 @@
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -2411,22 +2485,22 @@
           "oracle": "sigrok ir_rc5 (start, toggle, address and command)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "rc5"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2460,22 +2534,22 @@
           "oracle": "SIRC timing and field model (Realtek Ameba IR Sony Data, figures 2-3)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "sony_sirc"
             },
             "L2": {
               "status": "PASS",
-              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2509,22 +2583,22 @@
           "oracle": "sigrok am230x and host check of raw octets and checksum",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "dht"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2560,22 +2634,22 @@
             "missing reply"
           ],
           "fault_coverage": null,
-          "commit_verified": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "joybus"
             },
             "L2": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2608,28 +2682,31 @@
           "independent_oracle": "spec_oracles (W15, independent session)",
           "oracle": "independent SAE J2716 APR2016 sections 5.2 and 5.4, Appendix B.1",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "fault_coverage": [
+            "data_interval_stretch",
+            "short_low_kick"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "sent"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -2658,22 +2735,22 @@
           "oracle": "NXP AN1731 figure 2, table 3 and Message Structure",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "j1850_vpw"
             },
             "L2": {
               "status": "PASS",
-              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2707,23 +2784,23 @@
           "oracle": "RCC 200-16 section 5.3 pin timing and BCD time model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "irig_b"
             },
             "L2": {
               "status": "PASS",
-              "commit": "43968096e0f1f7028a6cfc95b24f3e1f1fc40ba3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
-              "detail": null
+              "status": "FAIL",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": "Cannot convert Logic('X') to int"
             },
             "L4": {
               "status": "-",
@@ -2757,22 +2834,22 @@
           "oracle": "sigrok dcf77 on the time-scaled receiver input",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "dcf77"
             },
             "L2": {
               "status": "PASS",
-              "commit": "cc633becc88727c06ba86a7b578dea4eb8c98ed5",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2806,22 +2883,22 @@
           "oracle": "sigrok wiegand and H10301/H10306 parity and timing checks",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "wiegand"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2855,22 +2932,22 @@
           "oracle": "sigrok morse and ITU-R M.1677-1 spacing checks",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "morse"
             },
             "L2": {
               "status": "PASS",
-              "commit": "655ebfb4c4aa630d99ef2c6955085c5ea7f48c7c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2905,22 +2982,22 @@
           "oracle": "Kansas City format, Tarbell Cassette Interface manual, Using the Tarbell Cassette Interface for the Kansas City Format",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "kansas_city"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -2958,28 +3035,31 @@
           "fault_profile": [
             "arbitration loss"
           ],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "crc_window_stretch",
+            "stuff_window_stretch"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "can"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -3012,28 +3092,32 @@
             "abort",
             "bad FCS"
           ],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "fcs_bit_stretch",
+            "stuffed_run_stretch",
+            "off_grid_kick"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "hdlc"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -3064,28 +3148,31 @@
             "bad token CRC5",
             "wrong address"
           ],
-          "fault_coverage": null,
-          "commit_verified": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+          "fault_coverage": [
+            "nak_sync_stretch",
+            "nak_eop_kick"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "usb_ls"
             },
             "L2": {
               "status": "PASS",
-              "commit": "38dc6c0b48d7bb5205ae1513f4ad401740fe1a69",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -3116,28 +3203,31 @@
           "independent_oracle": null,
           "oracle": "sigrok usb_power_delivery + spec model (USB PD 3.2 sections 5.6?5.8)",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "symbol_boundary_flip",
+            "crc_symbol_stretch"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "usb_pd_bmc"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -3165,28 +3255,31 @@
           "independent_oracle": "spec_oracles (W15, independent session)",
           "oracle": "independent IEEE 802.3 clauses 3.2 and 14 model",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "fault_coverage": [
+            "mac_bit_glitch",
+            "manchester_half_stretch"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "tenbase_t"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -3216,23 +3309,23 @@
           "oracle": "MIL-STD-1553B sections 4.3.3.2-4.3.3.5 and 4.3.3.8",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "mil1553"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
-              "detail": null
+              "status": "FAIL",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": "Cannot convert Logic('X') to int"
             },
             "L4": {
               "status": "-",
@@ -3268,28 +3361,31 @@
           "fault_profile": [
             "receiver rejects even parity"
           ],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "pulse_stretch",
+            "null_kick"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "arinc429"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -3318,28 +3414,31 @@
           "independent_oracle": null,
           "oracle": "sigrok spdif + spec model (IEC 60958-1:2021 §4)",
           "fault_profile": [],
-          "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "fault_coverage": [
+            "parity_stretch",
+            "bmc_glitch"
+          ],
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "spdif"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
               "status": "PASS",
-              "commit": null,
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             }
           },
@@ -3370,22 +3469,22 @@
           "oracle": "SMPTE ST 12-1:2014 sections 9.1-9.3 and tables 2-4",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "smpte_ltc"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -3421,22 +3520,22 @@
           "oracle": "sigrok dali on the forward and backward captures",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "dali"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -3470,22 +3569,22 @@
           "oracle": "sigrok uart and arm_itm (direct unformatted ITM)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "arm_swo"
             },
             "L2": {
               "status": "PASS",
-              "commit": "1b74a01d8eed8a62b58cd8a0f1423704e38431cc",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -3509,22 +3608,22 @@
           "oracle": "Arm DDI0314H table 11.11, direct ITM software stimulus",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "arm_swo_manchester"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -3560,23 +3659,23 @@
           "oracle": "independent ILI9341 V1.13 timing and read/write model (sections 7.1.2 through 7.1.4 and 19.3.1)",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "6bb642e82c13c381e689215b8bc64634b757a60c",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "lcd_8080"
             },
             "L2": {
               "status": "PASS",
-              "commit": "6bb642e82c13c381e689215b8bc64634b757a60c",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "PASS",
-              "commit": null,
-              "detail": null
+              "status": "FAIL",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
+              "detail": "Cannot convert Logic('X') to int"
             },
             "L4": {
               "status": "-",
@@ -3609,22 +3708,22 @@
           "oracle": "sigrok parallel and IEEE 1284 compatibility-mode printer model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "ieee1284_spp"
             },
             "L2": {
               "status": "PASS",
-              "commit": "2f40ad9fee67399732149b9493c9bd230158cfa3",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
@@ -3658,22 +3757,22 @@
           "oracle": "HUB75 shift-register and latch/blanking panel model",
           "fault_profile": [],
           "fault_coverage": null,
-          "commit_verified": "77babe2278662de08198f96d2ec612cdda86dee4",
+          "commit_verified": "a64c37771231550285f042dff57fd4f51195e97f",
           "evidence": {
             "L1": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null,
               "protocol": "hub75"
             },
             "L2": {
               "status": "PASS",
-              "commit": "77babe2278662de08198f96d2ec612cdda86dee4",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L3": {
-              "status": "-",
-              "commit": null,
+              "status": "PASS",
+              "commit": "a64c37771231550285f042dff57fd4f51195e97f",
               "detail": null
             },
             "L4": {
