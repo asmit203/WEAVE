@@ -50,6 +50,30 @@ pick what the requirements call for. Each entry: what, why, cost, risk, when.
 - **Cost:** option 1 ~1 h; option 2 ~2-3 h + harden.
 - **When:** final GDS step, or earlier if a harden drops below ~+1 ns.
 
+#### Freeze trial results
+
+Post-global-route design repair ran in each trial. All four routed
+baselines had zero setup, hold, DRC, LVS, and antenna violations.
+
+| Baseline recipe | Setup WS (ns) | Hold WS (ns) | Max slew | Max cap |
+|---|---:|---:|---:|---:|
+| 25% slew and cap with timing repair (97c3d98) | +4.272 | +0.133 | 46 | 27 |
+| 50% slew and cap with timing repair | +4.620 | +0.132 | 53 | 31 |
+| 75% slew and cap with timing repair | +4.496 | +0.136 | 59 | 30 |
+| 50% slew and cap with timing repair disabled | +5.030 | +0.160 | 62 | 35 |
+
+The 25% recipe gave the lowest extracted slew and capacitance counts on
+the baseline RTL. The fault-wired signoff kept both post-global-route
+repair steps and the 25% design repair margins. Run `asmit/w24_final` at `72b84c9` measured
++3.516 ns setup and +0.038 ns hold with 50 max-slew and 45 max-cap
+violations. DRC, LVS, and antenna were clean. The requested +0.13 ns hold
+margin and zero slew and capacitance targets remain open.
+
+The signoff evidence includes `final_violations.csv` with the measured pin,
+routed net, corner, limit, actual value, and driver type for each check.
+It contains 180 failing pin checks across three corners. SRAM pins drive
+48 of the capacitance failures, and core logic drives the other failing nets.
+
 ### B3. Hold slack margin
 - **What:** `PL_RESIZER_HOLD_SLACK_MARGIN` raised 0.1 -> 0.15 in stage 2 to clear
   6 fast-corner hold violations (pool cfg -> CRC register, -28 ps).
