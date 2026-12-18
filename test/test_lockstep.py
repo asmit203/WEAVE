@@ -503,7 +503,7 @@ async def test_dup_lockstep(dut):
                     trace.append((int(kit.raw.value), int(kit.txf_level.value)))
                     if len(trace) == 3:
                         return trace, requests
-                popping = bool(kit.tx_pop.value)
+                popping = bool(kit.u_tx_dup.pop.value)
                 mask = sum(int(h.p_dup.value) << k for k, h in enumerate(ls.kh))
                 if mask:
                     requests.append((mask, int(popping)))
