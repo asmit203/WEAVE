@@ -42,7 +42,7 @@ A trigger and a position select where the fault hits. A profile can flip the lin
 
 The baseline includes UART, SPI controller and target, and I²C controller and target. The higher-speed profiles include a 1.5 Mbit/s USB low-speed endpoint-zero NAK responder and a 10 Mbit/s digital minimum-size Ethernet frame transmitter. The scoreboard lists the specific roles and speeds exercised. The evidence is from simulation and local signoff. [Scoreboard](scoreboard.md) · [Profile limits](backlog.md#b16-lcd-usb-low-speed-and-ethernet-profile-limits)
 
-GitHub Actions passed on `3cf2f06`: the [chip build](https://github.com/asmit203/janecomp/actions/runs/50315955268) with precheck and the top-level gate test, the [RTL test and scoreboard run](https://github.com/asmit203/janecomp/actions/runs/50315955488), and the [documentation build](https://github.com/asmit203/janecomp/actions/runs/50315955262). The CI gate test covers the top-level suite. The per-protocol gate campaign above ran locally.
+GitHub Actions passed on `e545fe3` (tag `milestone-m6-signature`): the [chip build](https://github.com/asmit203/janecomp/actions/runs/50518297229) with precheck and the top-level gate test, the [RTL test and scoreboard run](https://github.com/asmit203/janecomp/actions/runs/50518297378), and the [documentation build](https://github.com/asmit203/janecomp/actions/runs/50518297256). The CI gate test covers the top-level suite. The per-protocol gate campaign above ran locally.
 
 ## How to test
 
