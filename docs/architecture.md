@@ -141,6 +141,8 @@ per pool copy ~60k µm² (+18k with the LUT), about half of it config.
 Proxies: `sizing/mt_seq.v`, `sizing/size_kit.v`, `sizing/size_xpool.v`, `sizing/size_mt_top.v` (K, T localparams). The 4-kit rerun with the IR stage was stopped: the area alone rules it out.
 M3 starts with area cuts that keep speed and flexibility (hold-buffer SDC, config field trims), then re-hardens with the M3 features.
 
+The floating Metal4 signature contains the author's name in English, Bengali and Hindi. After stream-out and LEF generation, LibreLane adds the fixed geometry from [metal4_signature.txt](../metal4_signature.txt) to the GDS views and adds matching Metal4 obstructions to the LEF. The step checks die containment, SRAM clearance and 0.5 micrometres of separation from existing Metal4. Tiny Tapeout derives the submission OAS from the decorated GDS. The routed database used for parasitic extraction precedes the signature step.
+
 ## 5. Protocol recount after the cuts
 
 Every M2 cut checked against `PROTOCOLS.md` (70 core):
