@@ -5,6 +5,9 @@ I made the design decisions for WEAVE. AI agents implemented them, tested them a
 ## My part
 
 - **Architecture.** The main ideas are mine: a pipelined sequencer shared between protocol threads, reusable hardware blocks that any protocol can claim instead of one fixed block per protocol, and on-chip SRAM for programs and packet data. [Design decisions](architecture.md#1-decisions)
+- **Flexibility over speed.** I chose to accept a slower implementation where that kept the chip more flexible, because the goal is to load protocols it was not designed for.
+- **Protocol selection.** I decided which protocol families to include. [Protocol catalogue](../PROTOCOLS.md)
+- **Test plan.** I decided how much testing the design needed and which tests to include. Agents wrote and ran them.
 - **Direction.** I decided what to build, chose between the options the agents measured, set the target of 60 protocols and decided when to freeze the hardware.
 - **Debugging.** When bugs came up, I pointed to the part of the design I suspected and proposed ways to fix it. Agents then implemented and tested the fixes.
 
