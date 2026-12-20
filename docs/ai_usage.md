@@ -1,13 +1,28 @@
-# AI usage
+# How this chip was made, and how AI was used
 
-Git history records Claude Opus 5.5 and Codex (gpt-6.2-sol) as co-authors. The entries cover protocol recipes, test fixtures, independent reference decoders, RTL fixes, routing experiments, gate startup diagnostics and the release merge. For example, `da5092f` adds the ADB recipe and peripheral fixture, `3a3a648` adds a separate ADB pin decoder, `a64c377` changes the sequencer's jump logic, and `e702dca` records the binary gate matrix. Claude is credited on the `3cf2f06` merge. These are attributions recorded in commits.
+I made the design decisions for WEAVE. AI agents implemented them, tested them and helped trace bugs under my direction.
 
-Codex drafted this write-up from the frozen sources, Git history and archived test results. It regenerated the score and gate summaries from saved results and checked the worked examples against the models.
+## My part
 
-The checks used for this work are visible in the repository. Named-spec pin decoders and upstream Sigrok decoders check captured data and timing. The Python model and RTL run shared vectors, and lockstep tests compare cycle-by-cycle behavior. The sequencer change has a recorded binary equivalence proof. The four-state gate failures remain in the raw scoreboard after the binary diagnostics. [Oracle provenance](scoreboard.md) · [Lockstep tests](../test/test_lockstep.py) · [Proof and signoff](verification.md) · [Gate verdicts](gl_scenarios.md)
+- **Architecture.** The main ideas are mine: a pipelined sequencer shared between protocol threads, reusable hardware blocks that any protocol can claim instead of one fixed block per protocol, and on-chip SRAM for programs and packet data. [Design decisions](architecture.md#1-decisions)
+- **Direction.** I decided what to build, chose between the options the agents measured, set the target of 60 protocols and decided when to freeze the hardware.
+- **Debugging.** When bugs came up, I pointed to the part of the design I suspected and proposed ways to fix it. Agents then implemented and tested the fixes.
 
-The ADB history gives a concrete example of checking agent-assisted work. The independently implemented pin decoder found a 70.02 µs Sync pulse outside the Apple timing window. A later change to the YAML and peer fixture set a 65 µs Sync pulse and rechecked the nominal and two tolerance endpoints. The scoreboard identifies the independent ADB oracle session. See commits `3a3a648` and `5997861`. [ADB recipe](../protocols/apple_adb.yaml) · [Independent decoder](../sw/weavec/spec_oracles.py) · [Scoreboard](scoreboard.md)
+## What AI did
 
-**TODO(author)** Confirm the human review and acceptance steps for agent-produced RTL, protocol recipes, and verification evidence.
+- **Implementation.** Agents wrote most of the RTL, the compiler, the models, the protocol recipes and the test benches from my design direction. They also worked out detailed settings, ran the layout experiments and drafted this documentation.
+- **Testing in parallel.** Several agents worked at the same time in separate checkouts, each on its own protocols or checks. One agent coordinated them and reviewed their work before merging it.
+- **Fault tracing.** Agents also traced some faults on their own. For example, one traced an unknown value in gate-level simulation to the jump logic in the sequencer. I approved the change before it went into the chip (`a64c377`, decision D28).
 
-**TODO(author)** Confirm any additional AI tools, models, or material uses beyond the Git attributions, and confirm which design decisions the author made or approved.
+Git history records the tools as co-authors: Claude Opus 5.5 and Codex (gpt-6.2-sol).
+
+## How AI work was checked
+
+Generated code was not accepted because it looked right. It had to pass checks that do not depend on the agent that wrote it:
+
+- **Independent decoders.** Captured signals go through upstream Sigrok decoders, or through decoders written from the protocol specification. The scoreboard names the decoder and records where a separate session wrote it. [Scoreboard](scoreboard.md)
+- **Model against RTL.** A cycle-accurate model and the RTL run the same traffic and are compared on every clock. [Lockstep tests](../test/test_lockstep.py)
+- **Proof.** The sequencer fix has a recorded equivalence proof against the version before it. [Verification](verification.md#sequencer-equivalence)
+- **Open failures.** Eight gate-level scenarios still fail with unknown values. They stay recorded as failures next to the follow-up runs that explain them. [Gate results](gl_scenarios.md)
+
+**An example.** An agent wrote the Apple Desktop Bus recipe. A separately written decoder then found that its Sync pulse was 70.02 µs long, outside Apple's timing window. The recipe was changed to 65 µs and checked again at both tolerance limits (commits `3a3a648` and `5997861`).
