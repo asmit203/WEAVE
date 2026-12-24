@@ -8,12 +8,12 @@ WEAVE's `rtl-freeze` tag is `3cf2f06`. The scoreboard's RTL evidence uses `a64c3
 | --- | --- | --- |
 | L1 | Run the compiled image in the whole-chip Python model. Check pin captures, peer reactions and applicable FIFO results. | Per-recipe verdicts in the scoreboard |
 | L2 | Load through the simulated host SPI pins and run the same fixtures against Verilog RTL. This is the simulation threshold for a counted standard. | 75 protocol scenarios passed |
-| L3 | Run the pin-level harness on the routed netlist with the IHP cell models and behavioural SRAM. Use the raw four-state result for scoring. | 105 passes and 8 X failures across 75 protocol and 40 fault scenarios. Two NEC IR scenarios were still running at this commit. |
+| L3 | Run the pin-level harness on the routed netlist with the IHP cell models and behavioural SRAM. Use the raw four-state result for scoring. | 107 passes and 8 X failures across 75 protocol and 40 fault scenarios |
 | L4 | Compare each injected fault against a matched unfaulted run and require the expected receiver or decoder reaction. | 40 profiles passed with the Python model and RTL. The gate report records the raw gate verdicts for those profiles. |
 
 [Counting and evidence rules](../PROTOCOLS.md) · [Per-recipe evidence](scoreboard.json) · [Raw gate results](gl_scenarios.md) · [Fault methodology](fault_injection.md)
 
-The 70 counts are distinct standards. The 75 are recipe scenarios, so extra roles and formats can share a count. In the archived JUnit results, `results_<protocol>.xml` contains the RTL protocol cases, and `results_fault_<protocol>.xml` contains one RTL verdict per selected fault profile. The scoreboard records the protocol verdicts and passing fault names. GitHub Actions passed on `a6c06bc` (tag `milestone-m7-submission`): the [test run](https://github.com/asmit203/WEAVE/actions/runs/51519091469) completed all 16 protocol shards and counted 70 standards, and the [chip build](https://github.com/asmit203/WEAVE/actions/runs/51519091454) passed precheck and the top-level gate test. The committed scoreboard reflects local evidence, and the per-protocol gate campaign runs locally. That campaign uses the netlist from the CI submission artifact, identified by its SHA-256. An earlier campaign on the LibreLane 3.1.0rc1 netlist gave the same verdict for every scenario finished so far. The workflow pins LibreLane 3.1.0 so later builds use the same tool version. [Scoreboard generator](../tools/scoreboard.py) · [Test workflow](../.github/workflows/test.yaml) · [GDS workflow](../.github/workflows/gds.yaml)
+The 70 counts are distinct standards. The 75 are recipe scenarios, so extra roles and formats can share a count. In the archived JUnit results, `results_<protocol>.xml` contains the RTL protocol cases, and `results_fault_<protocol>.xml` contains one RTL verdict per selected fault profile. The scoreboard records the protocol verdicts and passing fault names. GitHub Actions passed on `a6c06bc` (tag `milestone-m7-submission`): the [test run](https://github.com/asmit203/WEAVE/actions/runs/51519091469) completed all 16 protocol shards and counted 70 standards, and the [chip build](https://github.com/asmit203/WEAVE/actions/runs/51519091454) passed precheck and the top-level gate test. The committed scoreboard reflects local evidence, and the per-protocol gate campaign runs locally. That campaign uses the netlist from the CI submission artifact, identified by its SHA-256. An earlier campaign on the LibreLane 3.1.0rc1 netlist gave the same verdict for every scenario. The workflow pins LibreLane 3.1.0 so later builds use the same tool version. [Scoreboard generator](../tools/scoreboard.py) · [Test workflow](../.github/workflows/test.yaml) · [GDS workflow](../.github/workflows/gds.yaml)
 
 ### Independent oracles and controls
 
@@ -31,12 +31,11 @@ A mapped BiSS-C fetch propagated X from the unreset 64-bit register-file window 
 
 ### Routed gate simulation
 
-The raw gate suite uses four-state startup, the normal reset and SPI load sequence, and the same pin-level checks used at RTL. The SRAM model is shared by both simulations. The raw report contains 105 passes and eight X failures. `nec_ir` and `nec_ir/split_data_mark` simulate for hours and were still running on this netlist at this commit. The scoreboard's raw gate verdict for `nec_ir` comes from the previous netlist, where both scenarios passed. Their new results are added to the evidence bundle when they finish. [Gate test setup](../test/Makefile) · [Gate report](gl_scenarios.md)
+The raw gate suite uses four-state startup, the normal reset and SPI load sequence, and the same pin-level checks used at RTL. The SRAM model is shared by both simulations. The raw report contains 107 passes and eight X failures. [Gate test setup](../test/Makefile) · [Gate report](gl_scenarios.md)
 
 | Raw X failures | Binary power-up result |
 | --- | --- |
-| `avr_pdi`, `lcd_8080`, `mdio`, `mil1553`, `uart_selftest` | 10 of 10 patterns passed for each |
-| `irig_b` | 1 of 1 passed so far. 10 of 10 passed on the previous netlist |
+| `avr_pdi`, `irig_b`, `lcd_8080`, `mdio`, `mil1553`, `uart_selftest` | 10 of 10 patterns passed for each |
 | `uart_selftest/framing_flag`, `uart_selftest/parity_flag` | 10 of 10 patterns passed for each |
 
 The diagnostic harness initialises storage to binary values during reset and releases it before reset ends. It checks the submitted netlist's hash and runs the same stimulus and oracle. The patterns were all-zero, all-one and eight seeded assignments from 2401 through 2408. The passes support X-pessimism as the explanation for the raw failures. They cover the tested states. L3 still uses the raw results. [Binary diagnostic harness](../tools/gate_powerup.py) · [Pattern matrix](gl_scenarios.md#binary-power-up-on-raw-failures)

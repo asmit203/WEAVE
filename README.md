@@ -4,7 +4,7 @@ WEAVE is a reprogrammable protocol emulator and hardware fault injector for the 
 
 - **Reprogram it.** Apple Desktop Bus uses one recipe to time an open-drain wire, send Listen commands, read Talk replies and detect service requests. [Worked example and board bring-up](docs/info.md)
 - **Break a frame on purpose.** Stretch a SENT data interval by one tick. It still encodes a legal nibble, but the receiver rejects the frame on CRC. [Fault profiles and coverage](docs/fault_injection.md)
-- **Check the evidence.** The frozen design counts **70 protocols** against a target of **60**. At RTL, **75 protocol scenarios and 40 fault profiles** passed. Raw routed simulation of the submitted netlist recorded **105 passes and 8 X failures**, with two long NEC IR cases still running at this commit. On the previous netlist of the same RTL, both NEC IR cases passed and each failing case passed with ten binary power-up patterns. That diagnostic covers the tested patterns. [Scoreboard](docs/scoreboard.md) · [Verification and reproduction](docs/verification.md)
+- **Check the evidence.** The frozen design counts **70 protocols** against a target of **60**. At RTL, **75 protocol scenarios and 40 fault profiles** passed. Raw routed simulation of the submitted netlist recorded **107 passes and 8 X failures**. Each failing case passed with ten binary power-up patterns. That diagnostic covers the tested patterns. [Scoreboard](docs/scoreboard.md) · [Verification and reproduction](docs/verification.md)
 
 [Documentation site](https://asmit203.github.io/WEAVE/) · [Protocol catalogue](PROTOCOLS.md) · [Architecture](docs/architecture.md) · [AI usage](docs/ai_usage.md)
 

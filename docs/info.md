@@ -36,7 +36,7 @@ A trigger and a position select where the fault hits. A profile can flip the lin
 | --- | --- |
 | Counted standards | **70**, against a target of **60**. Separate roles, speeds and variants can share one counted entry. [Rules](../PROTOCOLS.md) · [Scoreboard](scoreboard.md) |
 | RTL scenarios | **75 protocol scenarios and 40 fault profiles passed**. [Scoreboard data](scoreboard.json) · [Reproduction](verification.md#reproduce-the-results) |
-| Raw routed gate simulation | **105 passes, 8 X failures**, and 2 NEC IR cases still running at this commit. Both passed on the previous netlist of the same RTL. Seven of the eight failing scenarios have passed all ten binary power-up patterns. `irig_b` has passed one so far, and passed all ten on the previous netlist. Those runs support X-pessimism as the explanation and cover ten patterns per case. [Gate report](gl_scenarios.md) · [Failure list](verification.md#routed-gate-simulation) |
+| Raw routed gate simulation | **107 passes, 8 X failures**. The eight failing scenarios each passed with ten binary power-up patterns. Those runs support X-pessimism as the explanation and cover ten patterns per case. [Gate report](gl_scenarios.md) · [Failure list](verification.md#routed-gate-simulation) |
 | Design set | **19 of 20** reached L2 plus raw L3. [Scoreboard](scoreboard.md) |
 | Physical signoff | **71.74%** utilisation, **+4.20 ns** setup, **+0.263 ns** hold, **1** max-slew and **1** max-cap violation. Routed DRC, LVS and antenna checks each reported **0**. Tiny Tapeout precheck passed. [Routed metrics](architecture.md#4-whole-chip-proxy) · [Signoff evidence](verification.md#signoff) |
 
