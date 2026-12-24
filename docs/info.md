@@ -30,19 +30,19 @@ In the `sent/data_interval_stretch` profile, the injector pauses the kit timer f
 
 A trigger and a position select where the fault hits. A profile can flip the line, inject a glitch, change delay, stretch or kick the timer, suppress a stuffed bit, drop output or replay a TX word. It can use a fixed position or a seeded selection. The available faults depend on the active route. `spi_target` and `lcd_8080` have no fault profiles. CAN and I²C use timer faults only. FI2 NOSTUFF is covered by directed tests only. [Fault types and routing](fault_injection.md) · [Directed tests](../test/test_lockstep.py)
 
-### Results at rtl-freeze
+### Results
 
 | Evidence | Result |
 | --- | --- |
 | Counted standards | **70**, against a target of **60**. Separate roles, speeds and variants can share one counted entry. [Rules](../PROTOCOLS.md) · [Scoreboard](scoreboard.md) |
 | RTL scenarios | **75 protocol scenarios and 40 fault profiles passed**. [Scoreboard data](scoreboard.json) · [Reproduction](verification.md#reproduce-the-results) |
-| Raw routed gate simulation | **107 passes, 8 X failures**. The eight failing scenarios each passed with ten binary power-up patterns. Those runs support X-pessimism as the explanation and cover ten patterns per case. [Gate report](gl_scenarios.md) · [Failure list](verification.md#routed-gate-simulation) |
+| Raw routed gate simulation | **105 passes, 8 X failures**, and 2 NEC IR cases still running at this commit. Both passed on the previous netlist of the same RTL. Seven of the eight failing scenarios have passed all ten binary power-up patterns. `irig_b` has passed one so far, and passed all ten on the previous netlist. Those runs support X-pessimism as the explanation and cover ten patterns per case. [Gate report](gl_scenarios.md) · [Failure list](verification.md#routed-gate-simulation) |
 | Design set | **19 of 20** reached L2 plus raw L3. [Scoreboard](scoreboard.md) |
-| Local physical signoff | **71.78%** utilisation, **+3.80 ns** setup, **+0.238 ns** hold, **1** max-slew and **0** max-cap violations. Routed DRC, LVS and antenna checks each reported **0**. Tiny Tapeout precheck passed locally. [Routed metrics](architecture.md#4-whole-chip-proxy) · [Signoff evidence](verification.md#local-signoff) |
+| Physical signoff | **71.74%** utilisation, **+4.20 ns** setup, **+0.263 ns** hold, **1** max-slew and **1** max-cap violation. Routed DRC, LVS and antenna checks each reported **0**. Tiny Tapeout precheck passed. [Routed metrics](architecture.md#4-whole-chip-proxy) · [Signoff evidence](verification.md#signoff) |
 
 The baseline includes UART, SPI controller and target, and I²C controller and target. The higher-speed profiles include a 1.5 Mbit/s USB low-speed endpoint-zero NAK responder and a 10 Mbit/s digital minimum-size Ethernet frame transmitter. The scoreboard lists the specific roles and speeds exercised. The evidence is from simulation and local signoff. [Scoreboard](scoreboard.md) · [Profile limits](backlog.md#b16-lcd-usb-low-speed-and-ethernet-profile-limits)
 
-GitHub Actions passed on `e545fe3` (tag `milestone-m6-signature`): the [chip build](https://github.com/asmit203/WEAVE/actions/runs/50518297229) with precheck and the top-level gate test, the [RTL test and scoreboard run](https://github.com/asmit203/WEAVE/actions/runs/50518297378), and the [documentation build](https://github.com/asmit203/WEAVE/actions/runs/50518297256). The CI gate test covers the top-level suite. The per-protocol gate campaign above ran locally.
+GitHub Actions passed on `a6c06bc` (tag `milestone-m7-submission`): the [chip build](https://github.com/asmit203/WEAVE/actions/runs/51519091454) with precheck and the top-level gate test, the [RTL test and scoreboard run](https://github.com/asmit203/WEAVE/actions/runs/51519091469), and the [documentation build](https://github.com/asmit203/WEAVE/actions/runs/51519091468). The CI gate test covers the top-level suite. The per-protocol gate campaign above ran locally on the netlist from that chip build.
 
 ## How to test
 

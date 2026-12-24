@@ -146,6 +146,9 @@ were all zero. One pin exceeded its slew limit in two corners. The
 driver is `u_pbdly.g[31].u/X` and the sink is the packet SRAM. The
 configured fanout limit of eight also had 48 reported violations.
 
+The submitted LibreLane 3.1.0 build has the same RTL. Its remaining electrical
+violations are listed in [Signoff](verification.md#signoff).
+
 | Net | Corner | Pin | Limit | Actual |
 |---|---|---|---:|---:|
 | `pb_d[31]` | Typical | `pbuf/A_DIN[31]` | 0.476000 ns | 0.487115 ns |

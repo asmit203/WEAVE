@@ -1,15 +1,15 @@
 #!/bin/bash
 # Local TT hardening environment matching tt-gds-action@ttihp27a:
-# librelane 3.1.0rc1 (pip) + ciel ihp-sg13 PDK at the CI commit + tt-support-tools.
+# librelane 3.1.0 (pip) + ciel ihp-sg13 PDK at the CI commit + tt-support-tools.
 set -e
 unset PYTHONPATH
 B=/foss/designs/.ttlocal
 mkdir -p $B && cd $B
 T0=$(date +%s)
-if [ ! -x venv/bin/librelane ]; then
+if ! venv/bin/pip show librelane 2>/dev/null | grep -qx 'Version: 3.1.0'; then
   python3 -m venv venv
   venv/bin/pip install -q --upgrade pip
-  venv/bin/pip install -q librelane==3.1.0rc1
+  venv/bin/pip install -q librelane==3.1.0
 fi
 echo "venv ok $(( $(date +%s) - T0 ))s: $(venv/bin/pip show librelane | grep Version)"
 if [ ! -d tt ]; then git clone -q --depth 1 https://github.com/TinyTapeout/tt-support-tools tt; fi

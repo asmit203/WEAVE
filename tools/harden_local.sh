@@ -1,12 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Harden a TT project locally, the same way tt-gds-action@ttihp27a does in CI:
-#   LibreLane 3.1.0rc1 in its own Docker image (ghcr.io/librelane/librelane:3.1.0rc1),
+#   LibreLane 3.1.0 in its own Docker image (ghcr.io/librelane/librelane:3.1.0),
 #   IHP PDK from ciel at commit e73adb40 (same as CI), tt-support-tools user config.
 #
 # One-time setup (inside the IIC-OSIC-TOOLS container, writes /foss/designs/.ttlocal):
 #   bash tools/setup_local_harden.sh
-#   docker pull ghcr.io/librelane/librelane:3.1.0rc1          (on the host)
+#   docker pull ghcr.io/librelane/librelane:3.1.0          (on the host)
 #
 # Usage (host, Git Bash): tools/harden_local.sh <project dir under DESIGNS>
 #   e.g. tools/harden_local.sh asmit/weave
@@ -16,7 +16,7 @@ set -euo pipefail
 
 DESIGNS_HOST=${DESIGNS_HOST:-D:/silicon/design/eda/designs}   # host folder mounted at /foss/designs
 CONTAINER=${IIC_CONTAINER:-iic-osic-tools_2612}                 # has the .ttlocal venv
-IMAGE=ghcr.io/librelane/librelane:3.1.0rc1
+IMAGE=ghcr.io/librelane/librelane:3.1.0
 PROJ=$1
 P=/foss/designs/$PROJ
 PDK_ROOT=/foss/designs/.ttlocal/pdk

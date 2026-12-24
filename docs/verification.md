@@ -1,6 +1,6 @@
 # Verification
 
-WEAVE's `rtl-freeze` tag is `3cf2f06`. The routed design and the scoreboard's protocol evidence use `a64c377`. The freeze tag contains the same `src/`, `isa/`, `protocols/`, and `info.yaml`, plus later evidence and gate-run tooling. The scoreboard counts 70 standards against a target of 60 and reports 19 of 20 design-set standards at L2 plus raw L3. The remaining design-set standard is `lcd_8080`. [Scoreboard](scoreboard.md) · [Scoreboard data](scoreboard.json) · [Routed design](architecture.md#4-whole-chip-proxy)
+WEAVE's `rtl-freeze` tag is `3cf2f06`. The scoreboard's RTL evidence uses `a64c377`, and the freeze tag contains the same RTL. The submitted layout is the GitHub Actions build of `a6c06bc` (tag `milestone-m7-submission`) with LibreLane 3.1.0. It adds the decorative Metal4 signature and has no RTL change. The raw gate campaign ran on that build's netlist. The scoreboard counts 70 standards against a target of 60 and reports 19 of 20 design-set standards at L2 plus raw L3. The remaining design-set standard is `lcd_8080`. [Scoreboard](scoreboard.md) · [Scoreboard data](scoreboard.json) · [Routed design](architecture.md#4-whole-chip-proxy)
 
 ## What each level checks
 
@@ -8,12 +8,12 @@ WEAVE's `rtl-freeze` tag is `3cf2f06`. The routed design and the scoreboard's pr
 | --- | --- | --- |
 | L1 | Run the compiled image in the whole-chip Python model. Check pin captures, peer reactions and applicable FIFO results. | Per-recipe verdicts in the scoreboard |
 | L2 | Load through the simulated host SPI pins and run the same fixtures against Verilog RTL. This is the simulation threshold for a counted standard. | 75 protocol scenarios passed |
-| L3 | Run the pin-level harness on the routed netlist with the IHP cell models and behavioural SRAM. Use the raw four-state result for scoring. | 107 passes and 8 X failures across 75 protocol and 40 fault scenarios |
+| L3 | Run the pin-level harness on the routed netlist with the IHP cell models and behavioural SRAM. Use the raw four-state result for scoring. | 105 passes and 8 X failures across 75 protocol and 40 fault scenarios. Two NEC IR scenarios were still running at this commit. |
 | L4 | Compare each injected fault against a matched unfaulted run and require the expected receiver or decoder reaction. | 40 profiles passed with the Python model and RTL. The gate report records the raw gate verdicts for those profiles. |
 
 [Counting and evidence rules](../PROTOCOLS.md) · [Per-recipe evidence](scoreboard.json) · [Raw gate results](gl_scenarios.md) · [Fault methodology](fault_injection.md)
 
-The 70 counts are distinct standards. The 75 are recipe scenarios, so extra roles and formats can share a count. In the archived JUnit results, `results_<protocol>.xml` contains the RTL protocol cases, and `results_fault_<protocol>.xml` contains one RTL verdict per selected fault profile. The scoreboard records the protocol verdicts and passing fault names. GitHub Actions passed on `e545fe3` (tag `milestone-m6-signature`): the [test run](https://github.com/asmit203/WEAVE/actions/runs/50518297378) completed all 16 protocol shards and counted 70 standards, and the [chip build](https://github.com/asmit203/WEAVE/actions/runs/50518297229) passed precheck and the top-level gate test. The committed scoreboard reflects local evidence, and the per-protocol gate campaign runs locally. The netlist in the CI submission artifact has the same SHA-256 as the one used for that campaign, and its timing, slew, cap and routing metrics match the local signoff. That build adds a decorative Metal4 signature to the frozen layout. A layout comparison with the earlier CI build of `3cf2f06` showed only the 15 signature polygons. [Scoreboard generator](../tools/scoreboard.py) · [Test workflow](../.github/workflows/test.yaml) · [GDS workflow](../.github/workflows/gds.yaml)
+The 70 counts are distinct standards. The 75 are recipe scenarios, so extra roles and formats can share a count. In the archived JUnit results, `results_<protocol>.xml` contains the RTL protocol cases, and `results_fault_<protocol>.xml` contains one RTL verdict per selected fault profile. The scoreboard records the protocol verdicts and passing fault names. GitHub Actions passed on `a6c06bc` (tag `milestone-m7-submission`): the [test run](https://github.com/asmit203/WEAVE/actions/runs/51519091469) completed all 16 protocol shards and counted 70 standards, and the [chip build](https://github.com/asmit203/WEAVE/actions/runs/51519091454) passed precheck and the top-level gate test. The committed scoreboard reflects local evidence, and the per-protocol gate campaign runs locally. That campaign uses the netlist from the CI submission artifact, identified by its SHA-256. An earlier campaign on the LibreLane 3.1.0rc1 netlist gave the same verdict for every scenario finished so far. The workflow pins LibreLane 3.1.0 so later builds use the same tool version. [Scoreboard generator](../tools/scoreboard.py) · [Test workflow](../.github/workflows/test.yaml) · [GDS workflow](../.github/workflows/gds.yaml)
 
 ### Independent oracles and controls
 
@@ -31,28 +31,29 @@ A mapped BiSS-C fetch propagated X from the unreset 64-bit register-file window 
 
 ### Routed gate simulation
 
-The raw gate suite uses four-state startup, the normal reset and SPI load sequence, and the same pin-level checks used at RTL. The SRAM model is shared by both simulations. The raw report contains 107 passes and eight X failures. [Gate test setup](../test/Makefile) · [Gate report](gl_scenarios.md)
+The raw gate suite uses four-state startup, the normal reset and SPI load sequence, and the same pin-level checks used at RTL. The SRAM model is shared by both simulations. The raw report contains 105 passes and eight X failures. `nec_ir` and `nec_ir/split_data_mark` simulate for hours and were still running on this netlist at this commit. The scoreboard's raw gate verdict for `nec_ir` comes from the previous netlist, where both scenarios passed. Their new results are added to the evidence bundle when they finish. [Gate test setup](../test/Makefile) · [Gate report](gl_scenarios.md)
 
 | Raw X failures | Binary power-up result |
 | --- | --- |
-| `avr_pdi`, `irig_b`, `lcd_8080`, `mdio`, `mil1553`, `uart_selftest` | 10 of 10 patterns passed for each |
+| `avr_pdi`, `lcd_8080`, `mdio`, `mil1553`, `uart_selftest` | 10 of 10 patterns passed for each |
+| `irig_b` | 1 of 1 passed so far. 10 of 10 passed on the previous netlist |
 | `uart_selftest/framing_flag`, `uart_selftest/parity_flag` | 10 of 10 patterns passed for each |
 
 The diagnostic harness initialises storage to binary values during reset and releases it before reset ends. It checks the submitted netlist's hash and runs the same stimulus and oracle. The patterns were all-zero, all-one and eight seeded assignments from 2401 through 2408. The passes support X-pessimism as the explanation for the raw failures. They cover the tested states. L3 still uses the raw results. [Binary diagnostic harness](../tools/gate_powerup.py) · [Pattern matrix](gl_scenarios.md#binary-power-up-on-raw-failures)
 
-### Local signoff
+### Signoff
 
-| Routed metric for `a64c377` | Value |
+| Routed metric for the CI build of `a6c06bc` | Value |
 | --- | ---: |
-| Utilisation | 71.78% |
-| Worst setup slack at the 60 MHz target | +3.80 ns (+3.796 ns in the routed summary) |
-| Worst hold slack | +0.238 ns |
+| Utilisation | 71.74% |
+| Worst setup slack at the 60 MHz target | +4.198 ns |
+| Worst hold slack | +0.263 ns |
 | Setup / hold violations | 0 / 0 |
-| Max-slew / max-cap violations | 1 / 0 |
+| Max-slew / max-cap violations | 1 / 1 |
 | Routed DRC / LVS / antenna | 0 / 0 / 0 |
-| Tiny Tapeout SG13CMOS5L precheck | Passed locally |
+| Tiny Tapeout SG13CMOS5L precheck | Passed in GitHub Actions and locally |
 
-The remaining slew violation is on the packet SRAM data input `pbuf/A_DIN[31]`. One pin exceeds the limit in two corners. The same run reports 48 violations against the configured fanout limit of eight. The final build with the Metal4 signature reports the same metrics. Its `metrics.log` and `precheck.log` are in `signoff/` in the evidence bundle. [Routed metrics](architecture.md#4-whole-chip-proxy) · [Residual electrical checks](backlog.md#reroute-with-the-unconditional-jump-selector)
+The remaining slew violation is on the packet SRAM data input `pbuf/A_DIN[31]`: 0.637 ns against a 0.595 ns limit, in the slow corner only. The capacitance violation is on the flip-flop output `_61770_/Q`: 0.335 pF against a 0.300 pF limit, in all three corners. The same run reports 54 violations against the configured fanout limit of eight. The metrics, violation report and precheck results are in `signoff/` in the evidence bundle. [Routed metrics](architecture.md#4-whole-chip-proxy) · [Residual electrical checks](backlog.md#reroute-with-the-unconditional-jump-selector)
 
 ## Reproduce the results
 
@@ -130,7 +131,7 @@ yosys -Q -p "read_liberty -ignore_miss_func -ignore_miss_dir -ignore_miss_data_l
 
 ### Gate results and physical signoff
 
-To inspect existing results, set `RAW_RESULTS` to the directory containing the archived `results_gl_*.xml`, `BINARY_RESULTS` to the directory of `binary_*.xml`, and `RTL_RESULTS` to the directory with the RTL XML and scoreboard JSON inputs. The gate report tool checks that the binary results identify the same netlist as the raw reports. All of them are in the [evidence bundle](https://github.com/asmit203/WEAVE/releases/download/milestone-m7-submission/weave-evidence.zip), with the routed netlist and the signoff and precheck logs. Set `RAW_RESULTS` and `RTL_RESULTS` to its `results/` directory, `BINARY_RESULTS` to `binary_powerup/` and `NETLIST` to `signoff/tt_um_asmit203_weave.v`.
+To inspect existing results, set `RAW_RESULTS` to the directory containing the archived `results_gl_*.xml`, `BINARY_RESULTS` to the directory of `binary_*.xml`, and `RTL_RESULTS` to the directory with the RTL XML and scoreboard JSON inputs. The gate report tool checks that the binary results identify the same netlist as the raw reports. All of them are in the [evidence bundle](https://github.com/asmit203/WEAVE/releases/download/milestone-m8-submission/weave-evidence.zip), with the routed netlist and the signoff and precheck logs. Set `RAW_RESULTS` and `RTL_RESULTS` to its `results/` directory, `BINARY_RESULTS` to `binary_powerup/` and `NETLIST` to `signoff/tt_um_asmit203_weave.v`.
 
 ```sh
 python tools/scoreboard.py --results-dir "$RTL_RESULTS" --check
@@ -139,7 +140,7 @@ python tools/gl_scenarios.py "$RAW_RESULTS" --protocols-dir protocols \
   --binary-results "$BINARY_RESULTS" --output test/build/gate-report.md
 ```
 
-For a gate rerun, set `NETLIST` to the submitted `tt_um_asmit203_weave.v` and `PDK_ROOT` to the matching IHP PDK root. The submitted netlist used for the report has SHA-256 `2e9251cffeff425e82e663a56d28ee07893a6011b8590e5cce7d7b814e11fbce`. This raw rerun shows the expected X failure on `uart_selftest`. The follow-up command reproduces the ten binary checks for that scenario. [Gate setup](../test/Makefile) · [Binary harness](../tools/gate_powerup.py)
+For a gate rerun, set `NETLIST` to the submitted `tt_um_asmit203_weave.v` and `PDK_ROOT` to the matching IHP PDK root. The submitted netlist used for the report has SHA-256 `fe32ed028e8702ca228a2a550b33d025be70bed55f4498b3caca8f96608f0acb`. This raw rerun shows the expected X failure on `uart_selftest`. The follow-up command reproduces the ten binary checks for that scenario. [Gate setup](../test/Makefile) · [Binary harness](../tools/gate_powerup.py)
 
 ```sh
 cp "$NETLIST" test/gate_level_netlist.v
@@ -150,7 +151,7 @@ cp "$NETLIST" test/gate_level_netlist.v
   python -m cocotb_tools.check_results results_gl_uart_selftest.xml
 )
 python tools/gate_powerup.py --netlist "$NETLIST" \
-  --netlist-sha256 2e9251cffeff425e82e663a56d28ee07893a6011b8590e5cce7d7b814e11fbce \
+  --netlist-sha256 fe32ed028e8702ca228a2a550b33d025be70bed55f4498b3caca8f96608f0acb \
   --pdk-root "$PDK_ROOT" --results test/build/gate-powerup --scenario uart_selftest
 ```
 
@@ -168,7 +169,7 @@ For the full raw batch, run that Make invocation per recipe with its name in `PR
 
 To combine a new raw batch with binary results, record the verified netlist hash in the `weave_gl_sha256` attribute on each raw JUnit root. The binary harness uses all ten patterns for the eight raw failures. The published binary matrix skips the three long NEC IR cases that already passed raw. [Gate report reader](../tools/gl_scenarios.py)
 
-To regenerate the physical run, use a fresh checkout of `a64c377` with the local Tiny Tapeout environment described in the scripts. The host command uses LibreLane 3.1.0rc1 and the pinned IHP PDK. It hardens, prints metrics, packages the submission, runs precheck and performs a top-level gate smoke test. The output is separate from the gate scenario campaign. [Toolchain setup](../tools/setup_local_harden.sh) · [Harden script](../tools/harden_local.sh) · [Signoff driver](../tools/ci_local.sh)
+To regenerate the physical run, use a fresh checkout of `milestone-m8-submission` with the local Tiny Tapeout environment described in the scripts. The host command uses LibreLane 3.1.0 and the pinned IHP PDK. It hardens, prints metrics, packages the submission, runs precheck and performs a top-level gate smoke test. The output is separate from the gate scenario campaign. [Toolchain setup](../tools/setup_local_harden.sh) · [Harden script](../tools/harden_local.sh) · [Signoff driver](../tools/ci_local.sh)
 
 ```sh
 bash tools/ci_local.sh --signoff --committed asmit/weave_signoff_repro

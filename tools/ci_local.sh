@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Run the whole GitHub Actions flow locally (test.yaml + gds.yaml: gds,
 # precheck, gl_test), with the same tool versions as CI:
-#   LibreLane 3.1.0rc1 image + ciel PDK e73adb40 (tools/harden_local.sh),
+#   LibreLane 3.1.0 image + ciel PDK e73adb40 (tools/harden_local.sh),
 #   tt-support-tools precheck, cocotb in the IIC-OSIC-TOOLS container.
 # GitHub Actions is the final stamp at milestones only (tag milestone-*).
 #
