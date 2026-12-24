@@ -10,7 +10,7 @@ Four protocol kits each have a timer, two edge detectors, a sampler, a counter, 
 
 ### Add Apple Desktop Bus with a YAML recipe
 
-Apple Desktop Bus (ADB) is a single-wire, open-drain bus. Its command and reply timings are different from UART or I²C. The catalogue marks ADB as a factory and census protocol. All the configuration and code that run on WEAVE are in one YAML file. The simulation peripheral and independent decoder live in Python. [ADB recipe](../protocols/apple_adb.yaml) · [Catalogue](../PROTOCOLS.md)
+Apple Desktop Bus (ADB) is a single-wire, open-drain bus. Its command and reply timings are different from UART or I²C. The catalogue marks ADB as a protocol the hardware was not designed around. All the configuration and code that run on WEAVE are in one YAML file. The simulation peripheral and independent decoder live in Python. [ADB recipe](../protocols/apple_adb.yaml) · [Catalogue](../PROTOCOLS.md)
 
 1. Give the host lane one kit and one thread. Route the drive and readback signals to the same pad, `uio0`, in open-drain mode. This lets the program pull the wire low, release it and read the peripheral's response on the same pin.
 2. Set the timer to 300 core clocks per tick. At 60 MHz that is 5 µs. In the YAML program, use `SETP` to pull low or release and `WAIT tick` to count intervals. The attention pulse holds low for 160 ticks. Each command bit takes 20 ticks. A one holds low for seven ticks and a zero holds low for 13.

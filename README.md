@@ -8,4 +8,4 @@ WEAVE is a reprogrammable protocol emulator and hardware fault injector for the 
 
 [Protocol catalogue](PROTOCOLS.md) · [Architecture](docs/architecture.md) · [AI usage](docs/ai_usage.md)
 
-The SRAM power step and example come from Tiny Tapeout B.V. and Ken Pettit. The SRAM behavioural model comes from IHP. Both are Apache-2.0.
+The SRAM power step and example come from Tiny Tapeout B.V. and Ken Pettit. The SRAM behavioural model comes from IHP. Both are Apache-2.0. Ideas adopted from other competition entries are listed in the [credits](docs/architecture.md#credits).

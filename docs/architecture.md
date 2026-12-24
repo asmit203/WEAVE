@@ -10,7 +10,7 @@ design intent; where they differ, this file wins and Â§4 gets a pointer here.
 | D1 | Lane count | **Superseded by D14 (2026-12-15):** shared sequencer, 4 threads, 3 protocol kits | Was 2 lanes. Measured: 2 lanes 38.6%, 3 lanes 53.8% (-10 ps hold, 66.6 MHz), 3 kits + 4 threads 56.9% *including* the packet buffer (77 MHz). Protocol count does not depend on lanes |
 | D2 | Pool | **2 copies** of CRC, pulse codec, fault injector, biphase, stuffer, NRZI; **1** symbol LUT | Two lanes can each run a CRC / pulse / attack protocol at once; USB LS uses both CRCs (CRC5 + CRC16) with no bank switch. A pool copy is ~60k ÂµmÂ², mostly config |
 | D3 | IMEM | **One `RM_IHPSG13_1P_1024x16_c2_bm_bist`** shared by all threads (per-thread base, 16-word steps) | Was one 256x16 per lane. Clock-to-q is 7.7 ns in the slow corner, so the sequencer registers the instruction (IR stage) before decoding |
-| D4 | Deep FIFO SRAM | **Yes: one `RM_IHPSG13_1P_512x32_c2_bm_bist` (2 KB) shared packet buffer**, movable TX/RX split per lane. Hard gate in M3: final utilization <= 45%, else drop it | Costs 79.7k µm² of macro area but only ~4k µm² of logic. Brings back 10BASE-T (a full 1518-byte frame fits), long USB / HUB75 frames, and gives sniffer mode a capture buffer. The 2-lane floorplan has the bottom-edge room (2 x 237 + 417 µm of 1724) |
+| D4 | Deep FIFO SRAM | **Yes: one `RM_IHPSG13_1P_512x32_c2_bm_bist` (2 KB) shared packet buffer**, movable TX/RX split per lane. Hard gate in M3: final utilization <= 45%, else drop it | Costs 79.7k ÂµmÂ² of macro area but only ~4k ÂµmÂ² of logic. Brings back 10BASE-T (a full 1518-byte frame fits), long USB / HUB75 frames, and gives sniffer mode a capture buffer. The 2-lane floorplan has the bottom-edge room (2 x 237 + 417 Âµm of 1724) |
 | D5 | Lane FIFOs | 2 x 32 TX + 2 x 32 RX, flops | Depth 4 costs +10.6k ÂµmÂ² per lane and buys nothing: the host link (SPI <= clk/8, ~4.5 Mbit/s payload) is the bottleneck, not the FIFO |
 | D6 | Config storage | Flops, **one clock-gate cell per byte** (`cfg_store.v`), no reset | 52 ÂµmÂ²/bit instead of 69 (write-enable mux) or 82 (with reset): -25% on ~2700 config bits |
 | D7 | Config banks | Bank B only for the 80-bit **route word** per lane (source selects + coder enables), not all parameters | Doubling every parameter cost +40k ÂµmÂ² per lane. Mid-packet switches (USB SYNC -> data, CAN arbitration -> data) change wiring, not dividers or polynomials. The sequencer's `CFG` writes cover the rest |
@@ -91,7 +91,7 @@ bridge. All of it is observable from the host, so nothing is trimmed. It is not 
 | Synthesis utilization | 39% | 49% |
 
 | **Hardened (LibreLane 3.1.0rc1, CI-exact)** | **3 lanes** | **2 lanes** |
-| LibreLane synthesis area | 471,082 µm² | 335,876 µm² |
+| LibreLane synthesis area | 471,082 ÂµmÂ² | 335,876 ÂµmÂ² |
 | Utilization placed / final (with hold buffers) | 47.1% / 53.8% | 33.3% / 38.6% |
 | Hold buffers | 2,369 | 1,909 |
 | Routing use Metal2 / Metal3 / Metal4 | 51% / 64% / 6% | 33% / 38% / 5% |
@@ -101,8 +101,8 @@ bridge. All of it is observable from the host, so nothing is trimmed. It is not 
 | Worst IR drop | 0.06% | 0.05% |
 
 These two rows use the slimmer proxies (1 pool + 2nd fault injector, no bank B, depth-2 FIFOs,
-lean sequencer; synthesis 361k / 276k µm² in `size.sh`). A first CI run of the fatter 3-lane +
-2-pool proxy (572k µm² LibreLane synthesis, 64% after 2,992 hold buffers) failed in detailed
+lean sequencer; synthesis 361k / 276k ÂµmÂ² in `size.sh`). A first CI run of the fatter 3-lane +
+2-pool proxy (572k ÂµmÂ² LibreLane synthesis, 64% after 2,992 hold buffers) failed in detailed
 routing (Metal3 at 95%).
 
 Per lane ~95k ÂµmÂ² (sequencer 23k, glue 21k, config 19k, FIFOs 11k, shift 10k, timers 7k);
@@ -153,7 +153,7 @@ Every M2 cut checked against `PROTOCOLS.md` (70 core):
 | No config bank B | CAN FD bit-rate switch (stretch S1), USB SYNC -> data | The sequencer writes the 1-3 changed bytes with `CFG` at a fixed point in the bit (deterministic, a few cycles). S1 stays a stretch item | 0 |
 | No deep-FIFO SRAM, lane FIFOs 2 x 32 | 10BASE-T (#61) | 10 Mbit/s each way, frames >= 64 bytes, but the host link carries ~4.5 Mbit/s and the lane holds 3 words. Not reachable without a packet buffer | **1** (#61) |
 | | HUB75 (#70), ARM SWO (#67), UART at 3 Mbaud (#1) | Sustained rate capped by the host link: HUB75 runs with a slower refresh, SWO target lowered to <= 4 Mbit/s, UART 3 Mbaud in bursts. Protocols still count (the speed column is a target, not a counting rule) | 0 |
-| Pulse codec 8-bit durations | WS2812, DShot, NEC/SIRC, 1-Wire, SENT, ARINC 429, CEC, Joybus, J1850, IRIG-B, Wiegand, IrDA | All fit with the tick from a lane timer: e.g. 1-Wire 2 µs tick (reset 240), CEC 50 µs, IRIG-B 100 µs, NEC 562.5 µs unit, WS2812 / DShot 1 clk, J1850 VPW 1 µs (SOF 200) | 0 |
+| Pulse codec 8-bit durations | WS2812, DShot, NEC/SIRC, 1-Wire, SENT, ARINC 429, CEC, Joybus, J1850, IRIG-B, Wiegand, IrDA | All fit with the tick from a lane timer: e.g. 1-Wire 2 Âµs tick (reset 240), CEC 50 Âµs, IRIG-B 100 Âµs, NEC 562.5 Âµs unit, WS2812 / DShot 1 clk, J1850 VPW 1 Âµs (SOF 200) | 0 |
 | LUT forward-only | USB PD 4b5b, DShot GCR | Decoding uses an inverse table (32 entries cover every 5-bit code) | 0 |
 | Lane count (2) | Bridge demo (lane chaining), sniff-while-drive | Protocol count does not depend on lanes: every protocol runs in one lane | 0 |
 
@@ -167,6 +167,21 @@ Every M2 cut checked against `PROTOCOLS.md` (70 core):
    and register the SRAM inputs on the falling edge or add a fixed delay cell.
 2. **Synthesis factor.** LibreLane's synthesis is 1.22-1.30x the area of the plain Yosys+ABC
    flow in `sizing/size.sh`. Use `tools/harden_local.sh` (CI-exact) for real numbers.
-3. **Sequencer area.** The proxy is 23k µm². The real one must land at or below it.
+3. **Sequencer area.** The proxy is 23k ÂµmÂ². The real one must land at or below it.
 4. **Host link bandwidth** (~4.5 Mbit/s) is now the limit for fast streaming protocols; a burst
    push command (fixed-address stream into TXDATA) is worth adding to the bridge in M3.
+
+## Credits
+
+These competition entries published ideas that we adopted. We took ideas from their public descriptions and copied no code.
+
+| Entry | Idea used in WEAVE |
+|---|---|
+| [ProtoSeq](https://github.com/jfabienke/jane-street-challenge) | Several actions in one instruction (`ACT`) |
+| [Lyrebird](https://github.com/xiuruichen/Jane-Street-ASIC) | Table jump (`JTAB`), wait with timeout, switchable routing banks |
+| [MatchWire](https://github.com/UlrikTJ/matchwire-asic) | Shadow table with one commit point, timestamp counter, watchdog |
+| [TSE](https://github.com/Sameerakhatoon/Jane-Street-Protocol-Emulator-ASIC-Competition) | One ISA file that generates the RTL, assembler and model definitions |
+| [openPIO](https://github.com/theotacconi/openPIO) | SRAM packet buffer with a movable TX/RX split |
+| MIMIC, ProtoSeq, Lyrebird | Sigrok decoders as an independent check |
+
+Code we reuse: `odb_stripes.py` and `librelane_plugin_sram_pdn.py` are based on Ken Pettit's [SRAM power scripts](https://github.com/kdp1965/ihp-um-janestreet-prism) (Apache-2.0). The project starts from the Tiny Tapeout IHP Verilog template and its SRAM example. The SRAM macros and behavioural model come from IHP.

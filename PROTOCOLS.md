@@ -2,7 +2,7 @@
 
 This is the single list of protocols. `BUILD_INSTRUCTIONS.md` §4 and §9 refer to it.
 - Core: 70 protocols. Stretch: 11 more.
-- Goal at submission: **≥ 60 counted**. The leaders are ProtoSeq at 62 and Lyrebird at 61 (model only).
+- Goal at submission: **≥ 60 counted**.
 - The 10 spare core protocols are slack for the ones that turn out harder than expected.
 
 ## Counting rule (we publish this in the write-up, so the count can be trusted)
@@ -32,7 +32,7 @@ written from the spec by a different author/session than the YAML, cited by spec
 ## Phases
 - **D = design set** (20): built before the RTL freeze. Together they exercise every block and pin mode, so they shape the RTL.
 - **F = factory** (50): added after the freeze, as YAML + test only. `git diff rtl-freeze -- src/` must stay empty.
-- **C = census** (subset of F, marked C): pre-registered at the freeze tag as "not designed for". This is the post-freeze flexibility proof.
+- **C** (subset of F): marked early in the project as protocols the hardware was not designed around. They were added as YAML recipes with no protocol-specific RTL. All of them were finished before the `rtl-freeze` tag, so they show flexibility but are not a post-freeze trial.
 - **S = stretch** (11): only after 60 are counted.
 
 ## Block key

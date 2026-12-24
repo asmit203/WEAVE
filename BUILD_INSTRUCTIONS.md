@@ -1,12 +1,12 @@
 # Protocol Emulator ASIC: Build Instructions
 
-Master spec for our entry to the Jane Street Protocol Emulator ASIC competition.
+Original plan for our entry to the Jane Street Protocol Emulator ASIC competition, written in December 2026 before the design was built.
+The final chip differs in places. See `docs/architecture.md` for the design as built and `docs/verification.md` for the tests as run.
 Follow this document when building. Section 12 lists the things still to check.
 
 > **WEAVE: a protocol emulator that can also attack the bus.**
 > - A configurable block datapath + a tiny sequencer per lane speaks **60+ protocols** (catalogue: `PROTOCOLS.md`).
 > - A hardware fault injector can corrupt any of them on purpose: bit flips, stuffing and CRC violations, jitter, glitches.
-> - Competitors: `COMPETITORS.md`.
 
 - Source post: https://blog.janestreet.com/protocol-emulator-asic-competition/ (Sep 10, 2026)
 - Questions: asic-competition@janestreet.com
@@ -406,7 +406,7 @@ Style: Verilog-2005/SV subset that yosys + iverilog + verilator all accept, `` `
 ## 8. Toolchain / environment
 
 - Local Windows machine with the **IIC-OSIC-TOOLS** containers (MCP `iic-osic-tools`). Container `/foss/designs` = host `D:\silicon\design\eda\designs`; the repo is copied to `/foss/designs/asmit/weave` for runs. Two containers share that mount: `iic-osic-tools_xvnc` (2026.05, LibreLane 3.0.3: too old for CMOS5L) and `iic-osic-tools_2612` (2026.12). Use the 2026.12 one for Python tooling.
-- **Local hardening = CI, bit for bit** (M2, 2026-12-15: the 2-lane sizing proxy gave the same synthesis area to 0.01 µm² as CI). It copies what `tt-gds-action@ttihp27a` does:
+- **Local hardening = CI, bit for bit** (M2, 2026-12-15: the 2-lane sizing proxy gave the same synthesis area to 0.01 ÂµmÂ² as CI). It copies what `tt-gds-action@ttihp27a` does:
   - LibreLane **3.1.0rc1 in its own Docker image** `ghcr.io/librelane/librelane:3.1.0rc1` (8.3 GB, pulled on the host). CI runs LibreLane `--dockerized`, so the tool versions come from that image, not from IIC-OSIC-TOOLS.
   - IHP PDK from **ciel at commit `e73adb4045731ddec21634146d536380057f6a26`** (the CI commit), in `/foss/designs/.ttlocal/pdk`.
   - tt-support-tools for `--create-user-config`, in a venv at `/foss/designs/.ttlocal/venv` (`unset PYTHONPATH` first, or the container's system pip breaks the venv).
@@ -484,8 +484,8 @@ overlaps marked â‡„ are what make the plan fit.
 4. Whether the template's `PDN_*` names and the SRAM example's `FP_PDN_*` names both work in that version.
 5. How the demo-board MicroPython SDK accesses the project pins and clock (for the host loader).
 6. The final submission form URL (blog page, January).
-7. ~~M2 area numbers~~ Done: `docs/architecture.md` §3-§4 (2 lanes, pool of 1 + 2 fault injectors).
-8. ~~Pulse codec / biphase area~~ Done: 9.0k / 2.4k µm². NRZI is 0.4k µm² (kept). The LUT is kept forward-only (18k µm², the reverse CAM was cut).
+7. ~~M2 area numbers~~ Done: `docs/architecture.md` Â§3-Â§4 (2 lanes, pool of 1 + 2 fault injectors).
+8. ~~Pulse codec / biphase area~~ Done: 9.0k / 2.4k ÂµmÂ². NRZI is 0.4k ÂµmÂ² (kept). The LUT is kept forward-only (18k ÂµmÂ², the reverse CAM was cut).
 9. Which sigrok decoders exist in the installed libsigrokdecode (`sigrok-cli -L`); fix the Oracle column in `PROTOCOLS.md`.
 10. Pin counts for the parallel protocols (HUB75 needs 13 outputs) against the final pin plan in Â§4.9.
 
@@ -493,7 +493,7 @@ overlaps marked â‡„ are what make the plan fit.
 
 ## 13. Ideas adopted from other entries (credit these in the write-up)
 
-Competitor details are in `COMPETITORS.md`. We take ideas, never code. Credit each one in `docs/verification.md` / `docs/architecture.md`:
+We take ideas, never code. This is the planned list. Ideas that reached the final design are credited in `docs/architecture.md`:
 - **Chameleon:** prefetch with zero-cost jumps, SPI burst frames, mutation testing.
 - **openPIO:** program slots, deep FIFOs with a movable split, extra line codes / collision watch.
 - **MatchWire:** atomic commit + run-mode lock, pin safety interlocks + watchdog, timestamp counter, static verifier.

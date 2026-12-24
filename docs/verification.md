@@ -52,7 +52,7 @@ The diagnostic harness initialises storage to binary values during reset and rel
 | Routed DRC / LVS / antenna | 0 / 0 / 0 |
 | Tiny Tapeout SG13CMOS5L precheck | Passed locally |
 
-The remaining slew violation is on the packet SRAM data input `pbuf/A_DIN[31]`. One pin exceeds the limit in two corners. The same run reports 48 violations against the configured fanout limit of eight. The metrics come from `w24_seq_signoff/ci_local/metrics.log` and the precheck verdict from `w24_seq_signoff/ci_local/precheck.log` in the local run archive. [Routed metrics](architecture.md#4-whole-chip-proxy) · [Residual electrical checks](backlog.md#reroute-with-the-unconditional-jump-selector)
+The remaining slew violation is on the packet SRAM data input `pbuf/A_DIN[31]`. One pin exceeds the limit in two corners. The same run reports 48 violations against the configured fanout limit of eight. The final build with the Metal4 signature reports the same metrics. Its `metrics.log` and `precheck.log` are in `signoff/` in the evidence bundle. [Routed metrics](architecture.md#4-whole-chip-proxy) · [Residual electrical checks](backlog.md#reroute-with-the-unconditional-jump-selector)
 
 ## Reproduce the results
 
@@ -119,7 +119,7 @@ yosys -Q -p '
 )
 ```
 
-The mapped fetch check uses the archived `fetch_pc_proof.v` cut, with the captured known inputs already fixed. With `FETCH_PROOF` set to that file and `PDK_ROOT` to the matching PDK installation, run the following. **TODO(author)** Publish the mapped fetch cone and its SAT log with the evidence bundle.
+The mapped fetch check uses the archived `fetch_pc_proof.v` cut, with the captured known inputs already fixed. With `FETCH_PROOF` set to that file and `PDK_ROOT` to the matching PDK installation, run the following. Both files are in `fetch_proof/` in the evidence bundle.
 
 ```sh
 lib="$PDK_ROOT/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib"
@@ -130,7 +130,7 @@ yosys -Q -p "read_liberty -ignore_miss_func -ignore_miss_dir -ignore_miss_data_l
 
 ### Gate results and physical signoff
 
-To inspect existing results, set `RAW_RESULTS` to the directory containing the archived `results_gl_*.xml`, `BINARY_RESULTS` to the directory of `binary_*.xml`, and `RTL_RESULTS` to the directory with the RTL XML and scoreboard JSON inputs. The gate report tool checks that the binary results identify the same netlist as the raw reports. **TODO(author)** Publish the raw and binary JUnit files, scoreboard inputs and the routed netlist with the signoff and precheck logs.
+To inspect existing results, set `RAW_RESULTS` to the directory containing the archived `results_gl_*.xml`, `BINARY_RESULTS` to the directory of `binary_*.xml`, and `RTL_RESULTS` to the directory with the RTL XML and scoreboard JSON inputs. The gate report tool checks that the binary results identify the same netlist as the raw reports. All of them are in the [evidence bundle](https://github.com/asmit203/WEAVE/releases/download/milestone-m7-submission/weave-evidence.zip), with the routed netlist and the signoff and precheck logs. Set `RAW_RESULTS` and `RTL_RESULTS` to its `results/` directory, `BINARY_RESULTS` to `binary_powerup/` and `NETLIST` to `signoff/tt_um_asmit203_weave.v`.
 
 ```sh
 python tools/scoreboard.py --results-dir "$RTL_RESULTS" --check
