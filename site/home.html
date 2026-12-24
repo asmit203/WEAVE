@@ -14,12 +14,15 @@
 <p>A recipe connects the pieces and supplies the program. The host loads it over SPI, so a new protocol needs no new hardware.</p>
 <dl><div><dt>Clock target</dt><dd>60 MHz</dd></div><div><dt>Process</dt><dd>IHP SG13CMOS5L</dd></div><div><dt>Layout</dt><dd>1724 × 711 µm</dd></div><div><dt>SRAM</dt><dd>4 KB</dd></div></dl>
 <p><a href="architecture.html">Read the design decisions</a></p></div>
-<figure><img src="media/floorplan.webp" width="1800" height="1039" loading="lazy" alt="Floorplan with the instruction SRAM at lower left, the packet SRAM at lower right, and colored cells for the sequencer, kits and fault injection"><figcaption>Placed floorplan. Colors mark cells with a clear block assignment. The fourth kit is not colored in this render.</figcaption></figure></div></section>
+<figure><img src="media/floorplan.webp" width="1800" height="1039" loading="lazy" alt="Floorplan with the instruction SRAM at lower left, the packet SRAM at lower right, and colored cells for the sequencer, four kits and fault injection"><figcaption>Placed floorplan. Colors mark cells with a clear block assignment.</figcaption></figure></div></section>
 <section class="band"><h2>What was checked, and what failed</h2>
 <ul class="nums"><li><strong>{{counted}}</strong>standards counted, against a target of {{target}}</li><li><strong>75 + 40</strong>protocol scenarios and fault profiles passed on the Verilog</li><li><strong>{{passed}} of {{total}}</strong>passed on the routed gates with unknown power-up values. {{failed}} failed.{{pending}}</li></ul>
 <p class="lead">The failures stay on record. They happen when the simulator treats an unset bit as unknown, and follow-up runs with real 0 and 1 power-up values support that explanation.</p>
 <p><a href="verification.html">Read the verification report</a></p></section>
 <section class="band tint"><div class="split flip"><figure><img src="media/signature.webp" width="1600" height="900" loading="lazy" alt="Asmit Ganguly, অস্মিত and अस्मित in gold above teal wiring"><figcaption>Metal4 artwork from the layout, with exaggerated relief.</figcaption></figure>
 <div><h2>Signed in three scripts</h2><p>The designer's name is drawn on the top routing layer in English, Bengali and Hindi, next to the instruction SRAM.</p><p><a href="{{viewer}}">Explore the layout in 3D</a></p></div></div></section>
-<section class="band"><h2>Documentation</h2><ul class="cards">{{cards}}</ul>
+<section class="band"><h2>Verilog frozen in under four days</h2>
+<p class="lead">{{counted}} protocols. Roughly $430 of AI usage at API list prices. A new protocol is a YAML file, not new hardware, and that kept the work small.</p>
+<p><a href="ai.html#time-and-cost">See the time and cost</a></p></section>
+<section class="band tint"><h2>Documentation</h2><ul class="cards">{{cards}}</ul>
 <p class="note">The renders show an earlier build of the same Verilog. Routing height is exaggerated.</p></section>

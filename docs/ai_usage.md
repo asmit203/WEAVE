@@ -20,9 +20,15 @@ I made the design decisions for WEAVE. AI agents implemented them, tested them a
 - **Testing in parallel.** Several agents worked at the same time in separate checkouts, each on its own protocols or checks. One agent coordinated them and reviewed their work before merging it.
 - **Fault tracing.** Agents also traced some faults on their own. For example, one traced an unknown value in gate-level simulation to the jump logic in the sequencer. I approved the change before it went into the chip (`a64c377`, decision D28).
 
-The AI tools were Claude Opus 5.5 and Codex (gpt-6.2-sol). Git history records both as co-authors. No other AI tools were used.
+The main AI tools were Claude Opus 5.5 and Codex (gpt-6.2-sol). Claude Opus 5.6 helped with the final verification run, this documentation and the project site. Git history records all three as co-authors.
 
 The chip was built and checked with standard open-source design tools, which are not AI: LibreLane with OpenROAD and Yosys for synthesis and layout, Magic, KLayout and Netgen for physical checks, and Icarus Verilog, Verilator and cocotb for simulation.
+
+## Time and cost
+
+The Verilog went from first commit to frozen in under four days, and the whole project has commits on seven days. I worked mainly with Claude Opus 5.5 and GPT-6.2 Sol. At API list prices, the logged usage comes to roughly $430, or about $6 per protocol. What kept it small was the design: one set of shared blocks, so a new protocol is a YAML file and not new hardware.
+
+The cost is an estimate from local token logs up to 24 December 2026.
 
 ## How AI work was checked
 

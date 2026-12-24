@@ -130,7 +130,7 @@ yosys -Q -p "read_liberty -ignore_miss_func -ignore_miss_dir -ignore_miss_data_l
 
 ### Gate results and physical signoff
 
-To inspect existing results, set `RAW_RESULTS` to the directory containing the archived `results_gl_*.xml`, `BINARY_RESULTS` to the directory of `binary_*.xml`, and `RTL_RESULTS` to the directory with the RTL XML and scoreboard JSON inputs. The gate report tool checks that the binary results identify the same netlist as the raw reports. All of them are in the [evidence bundle](https://github.com/asmit203/WEAVE/releases/download/milestone-m8-submission/weave-evidence.zip), with the routed netlist and the signoff and precheck logs. Set `RAW_RESULTS` and `RTL_RESULTS` to its `results/` directory, `BINARY_RESULTS` to `binary_powerup/` and `NETLIST` to `signoff/tt_um_asmit203_weave.v`.
+To inspect existing results, set `RAW_RESULTS` to the directory containing the archived `results_gl_*.xml`, `BINARY_RESULTS` to the directory of `binary_*.xml`, and `RTL_RESULTS` to the directory with the RTL XML and scoreboard JSON inputs. The gate report tool checks that the binary results identify the same netlist as the raw reports. All of them are in the [evidence bundle](https://github.com/asmit203/WEAVE/releases/download/milestone-m9-submission/weave-evidence.zip), with the routed netlist and the signoff and precheck logs. Set `RAW_RESULTS` and `RTL_RESULTS` to its `results/` directory, `BINARY_RESULTS` to `binary_powerup/` and `NETLIST` to `signoff/tt_um_asmit203_weave.v`.
 
 ```sh
 python tools/scoreboard.py --results-dir "$RTL_RESULTS" --check
@@ -168,7 +168,7 @@ For the full raw batch, run that Make invocation per recipe with its name in `PR
 
 To combine a new raw batch with binary results, record the verified netlist hash in the `weave_gl_sha256` attribute on each raw JUnit root. The binary harness uses all ten patterns for the eight raw failures. The published binary matrix skips the three long NEC IR cases that already passed raw. [Gate report reader](../tools/gl_scenarios.py)
 
-To regenerate the physical run, use a fresh checkout of `milestone-m8-submission` with the local Tiny Tapeout environment described in the scripts. The host command uses LibreLane 3.1.0 and the pinned IHP PDK. It hardens, prints metrics, packages the submission, runs precheck and performs a top-level gate smoke test. The output is separate from the gate scenario campaign. [Toolchain setup](../tools/setup_local_harden.sh) · [Harden script](../tools/harden_local.sh) · [Signoff driver](../tools/ci_local.sh)
+To regenerate the physical run, use a fresh checkout of `milestone-m9-submission` with the local Tiny Tapeout environment described in the scripts. The host command uses LibreLane 3.1.0 and the pinned IHP PDK. It hardens, prints metrics, packages the submission, runs precheck and performs a top-level gate smoke test. The output is separate from the gate scenario campaign. [Toolchain setup](../tools/setup_local_harden.sh) · [Harden script](../tools/harden_local.sh) · [Signoff driver](../tools/ci_local.sh)
 
 ```sh
 bash tools/ci_local.sh --signoff --committed asmit/weave_signoff_repro
