@@ -5,6 +5,7 @@ I made the design decisions for WEAVE. AI agents implemented them, tested them a
 ## My part
 
 - **Architecture.** The main ideas are mine: a pipelined sequencer shared between protocol threads, reusable hardware blocks that any protocol can claim instead of one fixed block per protocol, and on-chip SRAM for programs and packet data. [Design decisions](architecture.md#1-decisions)
+- **Fault injector.** The headline feature was my idea: a chip that can break a bus on purpose, in hardware, to test how the other device reacts. [Fault injection](fault_injection.md)
 - **Flexibility over speed.** I chose to accept a slower implementation where that kept the chip more flexible, because the goal is to load protocols it was not designed for.
   - **USB:** WEAVE targets low-speed USB at 1.5 Mbit/s. Full-speed USB at 12 Mbit/s would leave only 5 core clocks per bit at 60 MHz. [Protocol catalogue](../PROTOCOLS.md)
   - **UART:** the rated top speed is 3 Mbaud, in bursts. All kits share one host link and have two-word FIFOs. Deeper FIFOs would have cost area without removing that limit. [Decision D5](architecture.md#1-decisions)
