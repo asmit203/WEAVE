@@ -1,0 +1,25 @@
+<section class="hero"><div class="say"><h1>The chip that attacks the bus</h1>
+<p class="lead">WEAVE speaks {{counted}} protocols, each loaded from one YAML file. Then it breaks them on purpose, in hardware, so you can see how the other device reacts.</p>
+<p class="go"><a class="btn" href="guide.html">Read the guide</a><a href="protocols.html">Browse the protocols</a></p></div>
+<picture><source media="(max-width: 640px)" srcset="media/hero-mobile.webp"><img src="media/hero.webp" width="2000" height="1125" alt="Angled render of the WEAVE layout, with gold traces over deep teal routing" fetchpriority="high"></picture>
+</section>
+<section class="band"><h2>One tick too long</h2>
+<p class="lead">SENT, a car sensor bus, sends each value as the gap between two falling edges. WEAVE stretches one gap by a single 3 µs tick. The result is still a legal value, but it is the wrong one, and the receiver's CRC check rejects the frame.</p>
+<div class="wave" role="img" aria-label="Two SENT waveforms. The clean gap is 19 ticks and reads as 7. The stretched gap is 20 ticks and reads as 8, and the CRC fails.">
+<div class="row"><b>Clean</b><svg viewBox="0 0 640 64" aria-hidden="true"><path d="M0 12H40V52H120V12H500V52H580V12H640"/><path class="dim" d="M40 60H500"/></svg><span>19 ticks, reads <strong>7</strong><br>Frame accepted</span></div>
+<div class="row hit"><b>Stretched</b><svg viewBox="0 0 640 64" aria-hidden="true"><rect x="500" y="6" width="20" height="50"/><path d="M0 12H40V52H120V12H520V52H600V12H640"/><path class="dim" d="M40 60H520"/></svg><span>20 ticks, reads <strong>8</strong><br>CRC mismatch</span></div></div>
+<p><a href="faults.html">See every fault type</a></p></section>
+<section class="band tint"><div class="split"><div><h2>Shared blocks, wired by the recipe</h2>
+<p>Four protocol kits handle bit timing, sampling and shifting. A sequencer runs six threads from an on-chip SRAM and makes the decisions. CRC, stuffing, line coding and the two fault injectors are shared, and any kit can claim them.</p>
+<p>A recipe connects the pieces and supplies the program. The host loads it over SPI, so a new protocol needs no new hardware.</p>
+<dl><div><dt>Clock target</dt><dd>60 MHz</dd></div><div><dt>Process</dt><dd>IHP SG13CMOS5L</dd></div><div><dt>Layout</dt><dd>1724 × 711 µm</dd></div><div><dt>SRAM</dt><dd>4 KB</dd></div></dl>
+<p><a href="architecture.html">Read the design decisions</a></p></div>
+<figure><img src="media/floorplan.webp" width="1800" height="1039" loading="lazy" alt="Floorplan with the instruction SRAM at lower left, the packet SRAM at lower right, and colored cells for the sequencer, kits and fault injection"><figcaption>Placed floorplan. Colors mark cells with a clear block assignment. The fourth kit is not colored in this render.</figcaption></figure></div></section>
+<section class="band"><h2>What was checked, and what failed</h2>
+<ul class="nums"><li><strong>{{counted}}</strong>standards counted, against a target of {{target}}</li><li><strong>75 + 40</strong>protocol scenarios and fault profiles passed on the Verilog</li><li><strong>{{passed}} of {{total}}</strong>passed on the routed gates with unknown power-up values. {{failed}} failed.{{pending}}</li></ul>
+<p class="lead">The failures stay on record. They happen when the simulator treats an unset bit as unknown, and follow-up runs with real 0 and 1 power-up values support that explanation.</p>
+<p><a href="verification.html">Read the verification report</a></p></section>
+<section class="band tint"><div class="split flip"><figure><img src="media/signature.webp" width="1600" height="900" loading="lazy" alt="Asmit Ganguly, অস্মিত and अस्मित in gold above teal wiring"><figcaption>Metal4 artwork from the layout, with exaggerated relief.</figcaption></figure>
+<div><h2>Signed in three scripts</h2><p>The designer's name is drawn on the top routing layer in English, Bengali and Hindi, next to the instruction SRAM.</p><p><a href="{{viewer}}">Explore the layout in 3D</a></p></div></div></section>
+<section class="band"><h2>Documentation</h2><ul class="cards">{{cards}}</ul>
+<p class="note">The renders show an earlier build of the same Verilog. Routing height is exaggerated.</p></section>

@@ -1,0 +1,44 @@
+name: site
+
+# Publishes the documentation. The gds workflow's viewer job deploys its own
+# Pages content for each milestone, so publish again after every gds run.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/**", "protocols/**", "*.md", ".github/workflows/site.yaml"]
+  workflow_run:
+    workflows: [gds]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site
+  cancel-in-progress: true
+
+jobs:
+  site:
+    runs-on: ubuntu-26.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the pages
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q markdown-it-py==4.3.0
+          /tmp/venv/bin/python site/build.py _site
+      - name: Add the layout for the 3D viewer
+        run: |
+          curl -fsSL --retry 3 -o _site/tinytapeout.oas \
+            https://github.com/asmit203/WEAVE/releases/download/milestone-m8-submission/tt_um_asmit203_weave.oas
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5
