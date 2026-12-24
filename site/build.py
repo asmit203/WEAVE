@@ -89,6 +89,7 @@ def page(out, title, description, body, script=""):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
+<meta name="theme-color" content="#f7f9f8">
 <meta name="description" content="{html.escape(description)}">
 <link rel="canonical" href="{url}">
 <meta property="og:title" content="{html.escape(title)}">
@@ -103,11 +104,12 @@ def page(out, title, description, body, script=""):
 </head>
 <body class="{'home' if out == 'index' else 'inner'}">
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><a class="logo" href="index.html">WEAVE</a>
+<header class="top"><p class="crumb"><a href="https://asmit.pro/">Asmit Ganguly</a><span aria-hidden="true">/</span><a class="logo" href="index.html">WEAVE</a></p>
 <div class="out"><a href="{VIEWER}">3D layout</a><a href="{REPO}">GitHub</a></div></header>
 <nav class="menu" aria-label="Documentation"><ul>{menu}</ul></nav>
 <main id="main" tabindex="-1">{body}</main>
 <footer><p>WEAVE by <a href="https://asmit.pro/">Asmit Ganguly</a>. Apache-2.0. Designed for the Jane Street ASIC competition and laid out for Tiny Tapeout. The chip has not been manufactured.</p></footer>
+<script>{{const m=document.querySelector('.menu'),a=m.querySelector('[aria-current]');m.scrollLeft=a.offsetLeft-m.clientWidth/2+a.offsetWidth/2}}</script>
 {script}</body>
 </html>
 """
